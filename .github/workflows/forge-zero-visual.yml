@@ -38,7 +38,7 @@ jobs:
           retention-days: 7
 
   multiplayer:
-    if: startsWith(github.head_ref, 'lab/forge-zero')
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -50,9 +50,35 @@ jobs:
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
       - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_URL: https://spin-break-forge-rc1.onrender.com
+          QA_EXPECT_VERSION: '11.0-rc1.2'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nextgen-multiplayer-captures
+          name: rc12-public-four-browser
+          path: captures-nextgen/
+          retention-days: 7
+
+  impact-recording:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_MODE: record
+          QA_EXPECT_VERSION: '11.0-rc1.2'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc12-real-impact-audio-video
           path: captures-nextgen/
           retention-days: 7
