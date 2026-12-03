@@ -163,7 +163,14 @@ try{
   phase='four clients pre-start readiness';
   const before=await Promise.all(pages.map(p=>p.evaluate(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return {own:s.ownId,room:s.room,visibility:document.visibilityState,focus:document.activeElement?.id,boot:window.SPINBREAK_BOOT?.state,entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.()};})));
   report.preStart=before;gateCode=code;gateRound=before[0].room.round+1;report.expectedStart={room:gateCode,round:gateRound,at:Date.now()};await save();
-  const ids=before.map(x=>x.own);assert.equal(new Set(ids).size,4,'duplicate client identities');assert(before.every(x=>x.room?.code===code&&x.room?.round===gateRound-1&&x.room?.status==='lobby'&&x.room?.bots===0&&x.room?.players.length===4&&x.room?.players.every(p=>p.ready===true&&p.connected===true)&&ids.every(id=>x.room.players.some(p=>p.id===id))&&x.visibility==='visible'&&x.boot?.renderer==='ready'),'four clients not all ready in same lobby');report.checks.preStartReady=true;
+  const ids=before.map(x=>x.own);assert.equal(new Set(ids).size,4,'duplicate client identities');
+  const lobbyReady=x=>x.room?.code===code&&x.room?.round===gateRound-1&&x.room?.status==='lobby'&&x.room?.bots===0&&x.room?.players.length===4&&x.room?.players.every(p=>p.ready===true&&p.connected===true)&&ids.every(id=>x.room.players.some(p=>p.id===id))&&x.visibility==='visible'&&x.boot?.renderer==='ready';
+  // Record the initial state even if a late lobby update is still in flight.
+  if(!before.every(lobbyReady)){
+   const deadline=Date.now()+10000;while(Date.now()<deadline&&!report.clients.every(c=>c.entryBrowser.some(x=>x.stage==='lobby-ready'&&x.room===code&&x.round===gateRound-1))){await sleep(100);}
+   report.preStartFinal=await Promise.all(pages.map(p=>p.evaluate(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return {own:s.ownId,room:s.room,visibility:document.visibilityState,focus:document.activeElement?.id,boot:window.SPINBREAK_BOOT?.state,entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.()};})));await save();
+  }
+  assert((report.preStartFinal||before).every(lobbyReady),'four clients not all ready in same lobby');report.checks.preStartReady=true;
  }
  phase='start four-client match';await host.locator('#btnStart').click({timeout:20000});
  // A bounded, standalone start gate driven by independently captured evidence.
