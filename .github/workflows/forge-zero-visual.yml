@@ -52,16 +52,16 @@ jobs:
       - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
           QA_URL: https://spin-break-forge-rc1.onrender.com
-          QA_EXPECT_VERSION: '11.0-rc1.3'
+          QA_EXPECT_VERSION: '11.0-rc1.4'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc13-public-four-browser
+          name: rc14-public-four-browser
           path: captures-nextgen/
           retention-days: 7
 
   impact-recording:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'impact-recording')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -75,7 +75,7 @@ jobs:
       - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
           QA_MODE: record
-          QA_EXPECT_VERSION: '11.0-rc1.3'
+          QA_EXPECT_VERSION: '11.0-rc1.4'
       - if: always()
         name: Install FFmpeg for independent media conversion
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
@@ -85,7 +85,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc13-real-impact-audio-video
+          name: rc14-real-impact-audio-video
           path: captures-nextgen/
           retention-days: 7
 
@@ -106,6 +106,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc13-foreground-performance
+          name: rc14-foreground-performance
           path: captures-nextgen/performance.json
           retention-days: 7
