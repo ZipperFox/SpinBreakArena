@@ -511,7 +511,26 @@ const targetIndicator=new THREE.Group();scene.add(targetIndicator);
 const circle=mesh(new THREE.TorusGeometry(.66,.018,6,42),new THREE.MeshBasicMaterial({color:'#ffdf86',transparent:true,opacity:.9,depthTest:false}),targetIndicator);circle.rotation.x=Math.PI/2;
 const marker=mesh(new THREE.ConeGeometry(.12,.25,4),new THREE.MeshBasicMaterial({color:'#ffe8a7',depthTest:false}),targetIndicator);marker.position.y=.65;marker.rotation.z=Math.PI;
 let lastLobbyDraw=0;
-function loop(t){requestAnimationFrame(loop);if(!window.SPIN3D_READY||document.hidden){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
+// Local QA only: compare the same real battle pose/camera with one variable changed.
+// Server clock and inputs continue; no physics injection, no recording, no production override.
+let probeRequest=null,probeRunning=false,lastRaf=null;
+if(perf?.config.isolate&&typeof gl.fenceSync==='function')window.SPINBREAK_RENDER_PROBE={sample(){if(probeRequest||probeRunning)return Promise.reject(Error('Probe busy'));return new Promise((resolve,reject)=>{probeRequest={resolve,reject};});}};
+async function compareRenderPose(state,w,h){
+ const request=probeRequest;probeRequest=null;probeRunning=true;
+ const oldRatio=renderer.getPixelRatio(),oldShadow=renderer.shadowMap.enabled;
+ const fxObjects=[...forgeFx.pool.map(p=>p.o),...forgeFx.flashes.map(p=>p.o),...forgeFx.auras,...forgeFx.shields,...effects.map(p=>p.m)];
+ const visibleFX=fxObjects.filter(o=>o.visible&&o.material?.transparent);
+ const snapshot={round:state.room?.round,time:state.latest?.time,seq:state.latest?.seq,alive:state.latest?.fighters?.filter(f=>f.alive).map(f=>f.id),visibleFX:visibleFX.length,fx:forgeFx.diagnostics,camera:cam.position.toArray(),quality:graphics.level,ratio:oldRatio,gpu:gpuInfo,viewport:[w,h],models:models.size};
+ const results=[];
+ const waitGPU=()=>new Promise((resolve,reject)=>{const t=performance.now(),sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync){reject(Error('fence unavailable'));return;}gl.flush();let polls=0;function check(){const status=gl.clientWaitSync(sync,0,0);polls++;if(status===gl.TIMEOUT_EXPIRED&&performance.now()-t<15000){setTimeout(check,4);return;}gl.deleteSync(sync);if(status===gl.WAIT_FAILED||status===gl.TIMEOUT_EXPIRED)reject(Error('GPU completion timeout'));else resolve({ms:performance.now()-t,polls});}check();});
+ async function draw(mode,measureIt){const ratio=mode==='resolution'?Math.max(.35,oldRatio*.70):oldRatio;const post=mode==='postprocess';const transparent=mode!=='transparent-off';for(const o of visibleFX)o.visible=transparent;const setup=performance.now();if(renderer.getPixelRatio()!==ratio){renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);}if(post){composer.setPixelRatio(ratio);composer.setSize(w,h);}const setupMs=performance.now()-setup;renderer.info.reset();const t=performance.now();if(post)composer.render(0);else renderer.render(scene,cam);const submitMs=performance.now()-t;const info={calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};const gpu=await waitGPU();if(measureIt)results.push({mode,ratio,post,transparent,setupMs,submitMs,completionWaitMs:gpu.ms,endToEndMs:performance.now()-t,polls:gpu.polls,...info});}
+ try{if(document.hidden||state.room?.status!=='playing'||!snapshot.alive?.length)throw Error('No foreground live match pose');await waitGPU();renderer.shadowMap.enabled=false;
+ // Warm each variant separately to avoid counting first shader compile; repeat direct baseline at end to expose drift.
+ for(const mode of ['baseline','postprocess','transparent-off','resolution','baseline-repeat']){await draw(mode,false);await draw(mode,true);}
+ request.resolve({snapshot,results,method:'paired same live pose; one measured draw after warmup and queue drain; fence wait includes timer polling; regular presentation briefly paused locally'});
+ }catch(e){request.reject(e);}finally{for(const o of visibleFX)o.visible=true;renderer.shadowMap.enabled=oldShadow;renderer.setPixelRatio(oldRatio);renderer.setSize(w,h,false);if(graphics.level==='high'){composer.setPixelRatio(oldRatio);composer.setSize(w,h);}baseline=null;probeRunning=false;lastRaf=null;oldFrame=performance.now();windowStart=performance.now();windowFrames=0;}
+}
+function loop(t){requestAnimationFrame(loop);if(probeRunning)return;if(lastRaf!==null)perf?.mark('rafInterval',t-lastRaf);lastRaf=t;if(!window.SPIN3D_READY||document.hidden){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
  const frameBegin=performance.now();pollFences();
  // The lobby must never monopolize a software GPU before the other clients join.
  const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
@@ -613,6 +632,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
   if(legacy||key!==lastProfile||Math.abs(garageAim-garageExplode)>.002||!garageRenderer){const g=performance.now();lastGarageFrame=t;lastProfile=key;updateGarage(state);measure('garageRender',g);}
  }
  // Count successful arena draw submissions only; the garage is never included.
+ if(probeRequest&&state.room?.status==='playing'&&fighters.length===4&&models.size===4){void compareRenderPose(state,w,h);return;}
  renderer.info.reset();const drawStart=performance.now();if(graphics.level==='high')composer.render(dt);else renderer.render(scene,cam);
  const drawEnd=performance.now(),info=renderer.info.render;if(fenceQA&&fences.length<8){const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)fences.push({fence,time:drawEnd});}
  perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,gpu:gpuInfo,pendingGpuFences:fences.length,gpuFenceMeasurement:fenceQA});
@@ -638,7 +658,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
 stage.style.visibility='hidden';window.SPIN3D_READY=true;
 boot?.update({renderer:'ready'});
 // Context loss is reported separately; do not reload a live room.
-document.addEventListener('visibilitychange',()=>{windowStart=performance.now();windowFrames=0;oldFrame=performance.now();if(document.hidden&&fpsLabel){fpsLabel.textContent='暫停';fpsLabel.title='背景分頁停止戰場渲染';}});
+document.addEventListener('visibilitychange',()=>{lastRaf=null;windowStart=performance.now();windowFrames=0;oldFrame=performance.now();if(document.hidden&&fpsLabel){fpsLabel.textContent='暫停';fpsLabel.title='背景分頁停止戰場渲染';}});
 surface.addEventListener('webglcontextlost',e=>{e.preventDefault();window.SPIN3D_READY=false;stage.style.visibility='visible';surface.style.visibility='hidden';boot?.update({renderer:'failed',detail:'WebGL 畫面中斷，已切換 2D 備援；連線及房間保留。'});});
 surface.addEventListener('webglcontextrestored',()=>{stage.style.visibility='hidden';surface.style.visibility='visible';window.SPIN3D_READY=true;boot?.update({renderer:'ready',detail:''});});
 requestAnimationFrame(loop);
