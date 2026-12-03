@@ -49,22 +49,23 @@ jobs:
       - run: npm install --omit=dev --no-audit --no-fund
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - name: Single foreground desktop public comparison
+      - name: Single foreground desktop public comparison (retained opt-in baseline)
+        if: contains(github.event.pull_request.labels.*.name, 'entry-baselines')
         run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
           QA_MODE: solo
           QA_OUT: captures-nextgen/solo
           QA_URL: https://spin-break-forge-rc1.onrender.com
           QA_EXPECT_VERSION: '11.0-rc1.7'
-      - name: Short public four-browser entry gate
-        if: always() && !cancelled()
+      - name: Short public four-browser entry gate (retained opt-in baseline)
+        if: contains(github.event.pull_request.labels.*.name, 'entry-baselines') && !cancelled()
         run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
           QA_MODE: start
           QA_OUT: captures-nextgen/entry-gate
           QA_URL: https://spin-break-forge-rc1.onrender.com
           QA_EXPECT_VERSION: '11.0-rc1.7'
-      - name: Full public four-browser match only after entry gate passes
+      - name: One full public four-browser match with per-client live entry gate
         if: success()
         run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
@@ -74,7 +75,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc17-public-four-browser
+          name: rc18-qa-public-four-browser
           path: captures-nextgen/
           retention-days: 7
 
