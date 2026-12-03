@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {batchRigidMeshes} from './rigid-batch.mjs';
+const perf=window.SPINBREAK_PERF,legacy=!!perf?.config.legacy,measure=(k,t)=>perf?.mark(k,performance.now()-t);
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -25,7 +27,8 @@ catch(e){console.warn('[SpinBreak 3D] WebGL unsupported, displaying fallback ren
 const mobile=(navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches||matchMedia('(max-width: 720px)').matches||matchMedia('(max-width: 950px) and (max-height: 520px)').matches);
 const qualitySelect=document.getElementById('graphicsQuality'),fpsLabel=document.getElementById('graphicsFps');
 const allowedQualities=new Set(['auto','low','medium','high']);
-let qualityChoice='auto';
+let qualityChoice='auto',autoTier=null,slowWindows=0,fastWindows=0;
+let stageBatch=null,lastBattleFrame=null,windowStart=performance.now(),windowFrames=0,lastProfile='';
 try {const saved=localStorage.getItem('spinbreak-graphics-quality');if(allowedQualities.has(saved))qualityChoice=saved;}catch{}
 if(qualitySelect)qualitySelect.value=qualityChoice;
 const graphics={level:'medium',ratio:1.2,initialRatio:1.2,fxScale:1,trail:18,shadows:false,frames:0,elapsed:0,averageFps:60};
@@ -34,21 +37,21 @@ const scene=new THREE.Scene();scene.background=new THREE.Color('#070e1e');scene.
 renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const deviceRatio=Math.min(devicePixelRatio||1,2.5);
-function graphicsTier(){return qualityChoice==='auto'?(mobile?'medium':'high'):qualityChoice;}
+function graphicsTier(){return qualityChoice==='auto'?(autoTier||(mobile?'medium':'high')):qualityChoice;}
 function applyGraphicsProfile(){
  const tier=graphicsTier();graphics.level=tier;
  const cap=tier==='low'?(mobile?1.05:1.1):tier==='medium'?(mobile?1.3:1.5):(mobile?1.55:1.85);
- graphics.initialRatio=Math.min(deviceRatio,cap);graphics.ratio=graphics.initialRatio;
+ graphics.initialRatio=Math.min(deviceRatio,cap);if(!legacy&&tier==='low')graphics.initialRatio=Math.min(graphics.initialRatio,mobile?.85:.70);graphics.ratio=graphics.initialRatio;
  graphics.trail=tier==='low'?9:tier==='medium'?17:28;
  graphics.fxScale=tier==='low'?.58:tier==='medium'?.80:1;
  graphics.shadows=tier==='high'&&!mobile;
  renderer.setPixelRatio(graphics.ratio);renderer.shadowMap.enabled=graphics.shadows;
- renderer.toneMappingExposure=.98;composer.setPixelRatio(graphics.ratio);
+ renderer.toneMappingExposure=.98;if(legacy||tier==='high')composer.setPixelRatio(graphics.ratio);
  ensureEnvironment();
  if(typeof garageKey!=='undefined')garageKey='';
 }
 qualitySelect?.addEventListener('change',()=>{
- qualityChoice=allowedQualities.has(qualitySelect.value)?qualitySelect.value:'auto';
+ qualityChoice=allowedQualities.has(qualitySelect.value)?qualitySelect.value:'auto';autoTier=null;slowWindows=fastWindows=0;
  try{localStorage.setItem('spinbreak-graphics-quality',qualityChoice);}catch{}
  applyGraphicsProfile();
 });
@@ -231,9 +234,10 @@ function createStage(name){
    const core=mesh(new THREE.CylinderGeometry(r,r,.7,20),mat('#293c53',.74,.33),battleground);core.position.set(x,.35,z);core.castShadow=!mobile;
    const trim=mesh(new THREE.TorusGeometry(r,.052,7,36),mat(hot,.73,.29,hot,.65),battleground);trim.rotation.x=Math.PI/2;trim.position.set(x,.7,z);
  }
- for(let i=0;i<48;i++){const a=i*Math.PI*2/48;const stud=mesh(new THREE.BoxGeometry(.22,.08,.5),mat('#24435e',.72,.3,cyan,.15),battleground);stud.position.set(Math.cos(a)*6.22,-.19,Math.sin(a)*6.22);stud.rotation.y=-a;}
+ const studMaterial=mat('#24435e',.72,.3,cyan,.15);for(let i=0;i<48;i++){const a=i*Math.PI*2/48;const stud=mesh(new THREE.BoxGeometry(.22,.08,.5),legacy?mat('#24435e',.72,.3,cyan,.15):studMaterial,battleground);stud.position.set(Math.cos(a)*6.22,-.19,Math.sin(a)*6.22);stud.rotation.y=-a;}
  const middle=mesh(new THREE.CylinderGeometry(1.16,1.16,.015,40),new THREE.MeshBasicMaterial({color:hot,transparent:true,opacity:.06}),battleground);middle.position.y=.029;
  if(name==='volcano'||name==='eclipse')stageScenery(name,hot,cyan);
+ stageBatch=legacy?null:batchRigidMeshes(battleground);
 }
 const models=new Map(),effects=[];
 // Roster badges are independent of spinning/tilting models, so every competitor
@@ -258,7 +262,7 @@ function releaseFighter(obj){
 
 // V9.3 visual-only redesign: game-scale layered mechanical spinning tops.
 // Keep every mesh inside the original ~0.5 m collision footprint; Rapier remains authoritative.
-function buildTop(top,parts={}){return makeMechanicalTop(THREE,top,parts,{high:graphics.level==='high',shadows:!mobile});}
+function buildTop(top,parts={}){const t=makeMechanicalTop(THREE,top,parts,{high:graphics.level==='high',shadows:!mobile});if(!legacy)t.userData.batch=batchRigidMeshes(t);return t;}
 // Garage preview uses the same procedural artwork as battle; Rapier colliders remain simplified for performance.
 const garageCanvas=document.getElementById('garage3d');
 let garageRenderer=null,garagePreview=null,garageKey='',garageExplode=0,garageAim=0,garageYaw=.65,garagePitch=.52,garageDrag=null,garagePrev=performance.now(),garageW=0,garageH=0;const garageScene=new THREE.Scene();
@@ -332,6 +336,7 @@ function spawnFx(x,y,z,color,power,ev={}){
 }
 let cameraYaw=.1,camPitch=.8,zoom=15,shake=0,freeze=0,oldFrame=performance.now(),lastGarageFrame=0,lastArena='',time=0,baseline=null;
 const source=()=>window.SPINBREAK_3D_BRIDGE?.getState?.()||{};
+const metadata=()=>window.SPINBREAK_3D_BRIDGE?.getMeta?.()||{};
 window.addEventListener('spinbreak-impact',e=>{
  const ev=e.detail;if(!ev)return;
  if(ev.kind==='start')forgeFx.reset();
@@ -501,13 +506,14 @@ const targetIndicator=new THREE.Group();scene.add(targetIndicator);
 const circle=mesh(new THREE.TorusGeometry(.66,.018,6,42),new THREE.MeshBasicMaterial({color:'#ffdf86',transparent:true,opacity:.9,depthTest:false}),targetIndicator);circle.rotation.x=Math.PI/2;
 const marker=mesh(new THREE.ConeGeometry(.12,.25,4),new THREE.MeshBasicMaterial({color:'#ffe8a7',depthTest:false}),targetIndicator);marker.position.y=.65;marker.rotation.z=Math.PI;
 let lastLobbyDraw=0;
-function loop(t){requestAnimationFrame(loop);if(!window.SPIN3D_READY)return;
+function loop(t){requestAnimationFrame(loop);if(!window.SPIN3D_READY||document.hidden){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
+ const frameBegin=performance.now();
  // The lobby must never monopolize a software GPU before the other clients join.
- const idleRoom=source().room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
+ const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
  const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
- const state=source(),s=state.latest;const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);
- const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height));if(w!==baseline?.w||h!==baseline?.h){renderer.setSize(w,h,false);composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
- updateAnomaly3D(s,dt);
+ const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);
+ const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height));if(w!==baseline?.w||h!==baseline?.h){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
+ const sceneStart=performance.now();updateAnomaly3D(s,dt);
  const active=new Set();const fighters=s?.fighters||[];
  for(const [index,p] of fighters.entries()){active.add(p.id);let obj=models.get(p.id);
    // Never silently lose a competitor merely because a top definition arrives late.
@@ -594,27 +600,40 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
   p.m.material.opacity=fade;
  }
  if(freeze>0)freeze-=dt;
- if(t-lastGarageFrame>95&&state.room?.status!=='playing'&&garageCanvas?.getBoundingClientRect().bottom>0&&garageCanvas?.getBoundingClientRect().top<innerHeight){lastGarageFrame=t;updateGarage(state);}
- // Auto-quality avoids sustained GPU overload. Render scaling affects only pixels, never 30Hz server state.
- graphics.frames++;graphics.elapsed+=elapsed;
- if(graphics.elapsed>=5){
-   const fps=graphics.frames/graphics.elapsed;graphics.averageFps=Math.round(fps);
-   if(fpsLabel)fpsLabel.textContent=String(graphics.averageFps)+' FPS';
-   if(qualityChoice==='auto'){
-     const floor=mobile?.73:.90;
-     let next=graphics.ratio;
-     if(fps<(mobile?39:46))next=Math.max(floor,graphics.ratio-.12);
-     else if(fps>57)next=Math.min(graphics.initialRatio,graphics.ratio+.06);
-     if(Math.abs(next-graphics.ratio)>.03){graphics.ratio=next;renderer.setPixelRatio(next);renderer.setSize(w,h,false);composer.setPixelRatio(next);composer.setSize(w,h);}
-   }
-   graphics.frames=0;graphics.elapsed=0;
+ measure('sceneUpdate',sceneStart);
+ const garageRect=garageCanvas?.getBoundingClientRect();
+ const garageVisible=garageRect&&garageRect.bottom>0&&garageRect.top<innerHeight&&garageRect.width>0&&garageRect.height>0;
+ if(t-lastGarageFrame>95&&state.room?.status!=='playing'&&garageVisible&&!perf?.config.stopGarage){
+  const key=[state.selected,state.build?.ratchet,state.build?.bit,state.build?.core,state.build?.paint,garageYaw,garagePitch,garageRect.width,garageRect.height].join('|');
+  if(legacy||key!==lastProfile||Math.abs(garageAim-garageExplode)>.002||!garageRenderer){const g=performance.now();lastGarageFrame=t;lastProfile=key;updateGarage(state);measure('garageRender',g);}
  }
- if(graphics.level==='high')composer.render(dt);else renderer.render(scene,cam);
+ // Count successful arena draw submissions only; the garage is never included.
+ const drawStart=performance.now();if(graphics.level==='high')composer.render(dt);else renderer.render(scene,cam);
+ const drawEnd=performance.now(),info=renderer.info.render;
+ perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,renderer:renderer.getContext().getParameter(renderer.getContext().RENDERER)});
+ measure('arenaFrameCPU',frameBegin);
+ windowFrames++;
+ if(drawEnd-windowStart>=2000){
+   const fps=windowFrames*1000/(drawEnd-windowStart);graphics.averageFps=Math.round(fps);
+   if(fpsLabel){fpsLabel.textContent=fps.toFixed(fps<10?1:0)+' FPS';fpsLabel.title='戰場成功送出渲染次數／前景秒數；非螢幕刷新率。'+(state.room?.status==='playing'?' 對戰車庫停渲染。':' 大廳可能限幀。');}
+   if(qualityChoice==='auto'){
+     if(legacy){const floor=mobile?.73:.90;let next=graphics.ratio;if(fps<(mobile?39:46))next=Math.max(floor,graphics.ratio-.12);else if(fps>57)next=Math.min(graphics.initialRatio,graphics.ratio+.06);if(Math.abs(next-graphics.ratio)>.03){graphics.ratio=next;renderer.setPixelRatio(next);renderer.setSize(w,h,false);composer.setPixelRatio(next);composer.setSize(w,h);}}
+     else if(!idleRoom){
+       slowWindows=fps<28?slowWindows+1:0;fastWindows=fps>54?fastWindows+1:0;
+       if(slowWindows>=1&&graphics.level!=='low'){autoTier=graphics.level==='high'?'medium':'low';applyGraphicsProfile();baseline=null;slowWindows=fastWindows=0;}
+       else if(slowWindows>=2&&graphics.level==='low'&&graphics.ratio>(mobile?.65:.48)){graphics.ratio=Math.max(mobile?.65:.48,graphics.ratio-.08);renderer.setPixelRatio(graphics.ratio);renderer.setSize(w,h,false);slowWindows=0;}
+       else if(fastWindows>=5){if(graphics.level==='low'&&graphics.ratio<graphics.initialRatio-.01){graphics.ratio=Math.min(graphics.initialRatio,graphics.ratio+.08);renderer.setPixelRatio(graphics.ratio);renderer.setSize(w,h,false);}else if(graphics.level!=='high'){autoTier=graphics.level==='low'?'medium':'high';applyGraphicsProfile();baseline=null;}fastWindows=0;}
+     }
+   }
+   windowFrames=0;windowStart=drawEnd;
+ }
+
 }
 // Preserve the existing 2D renderer as a fallback only if WebGL setup fails.
 stage.style.visibility='hidden';window.SPIN3D_READY=true;
 boot?.update({renderer:'ready'});
 // Context loss is reported separately; do not reload a live room.
+document.addEventListener('visibilitychange',()=>{windowStart=performance.now();windowFrames=0;oldFrame=performance.now();if(document.hidden&&fpsLabel){fpsLabel.textContent='暫停';fpsLabel.title='背景分頁停止戰場渲染';}});
 surface.addEventListener('webglcontextlost',e=>{e.preventDefault();window.SPIN3D_READY=false;stage.style.visibility='visible';surface.style.visibility='hidden';boot?.update({renderer:'failed',detail:'WebGL 畫面中斷，已切換 2D 備援；連線及房間保留。'});});
 surface.addEventListener('webglcontextrestored',()=>{stage.style.visibility='hidden';surface.style.visibility='visible';window.SPIN3D_READY=true;boot?.update({renderer:'ready',detail:''});});
 requestAnimationFrame(loop);
