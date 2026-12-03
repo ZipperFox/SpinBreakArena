@@ -17,9 +17,9 @@ function presentationState(){return timeline.sample()||latest;}
 function showSyncedEvents(){
  const now=Date.now(),visualTime=timeline.visualTime;
  for(let i=0;i<pendingEvents.length;){const x=pendingEvents[i];
-  if(x.round===timeline.round&&(visualTime+0.005>=x.at||now-x.receivedAt>850)){
+  if(x.round===timeline.round&&visualTime+0.005>=x.at){
    pendingEvents.splice(i,1);handleEvent(x);
-  }else if(now-x.receivedAt>1500||x.round!==timeline.round){pendingEvents.splice(i,1);}else i++;
+  }else if(timeline.round!==null&&x.round!==timeline.round&&now-x.receivedAt>1500){pendingEvents.splice(i,1);}else i++;
  }
 }
 const storageKey='spinbreak-session-v2';
