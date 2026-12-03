@@ -500,7 +500,11 @@ myTopSilhouette.visible=false;
 const targetIndicator=new THREE.Group();scene.add(targetIndicator);
 const circle=mesh(new THREE.TorusGeometry(.66,.018,6,42),new THREE.MeshBasicMaterial({color:'#ffdf86',transparent:true,opacity:.9,depthTest:false}),targetIndicator);circle.rotation.x=Math.PI/2;
 const marker=mesh(new THREE.ConeGeometry(.12,.25,4),new THREE.MeshBasicMaterial({color:'#ffe8a7',depthTest:false}),targetIndicator);marker.position.y=.65;marker.rotation.z=Math.PI;
-function loop(t){requestAnimationFrame(loop);if(!window.SPIN3D_READY)return;const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
+let lastLobbyDraw=0;
+function loop(t){requestAnimationFrame(loop);if(!window.SPIN3D_READY)return;
+ // The lobby must never monopolize a software GPU before the other clients join.
+ const idleRoom=source().room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
+ const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
  const state=source(),s=state.latest;const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);
  const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height));if(w!==baseline?.w||h!==baseline?.h){renderer.setSize(w,h,false);composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  updateAnomaly3D(s,dt);
@@ -590,7 +594,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
   p.m.material.opacity=fade;
  }
  if(freeze>0)freeze-=dt;
- if(t-lastGarageFrame>45&&source().room?.status!=='playing'){lastGarageFrame=t;updateGarage(state);}
+ if(t-lastGarageFrame>95&&state.room?.status!=='playing'&&garageCanvas?.getBoundingClientRect().bottom>0&&garageCanvas?.getBoundingClientRect().top<innerHeight){lastGarageFrame=t;updateGarage(state);}
  // Auto-quality avoids sustained GPU overload. Render scaling affects only pixels, never 30Hz server state.
  graphics.frames++;graphics.elapsed+=elapsed;
  if(graphics.elapsed>=5){
