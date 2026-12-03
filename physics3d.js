@@ -335,6 +335,11 @@ function makeEngine(tops,parts,callbacks){
    const approach=Math.max(0,(before.x-otherBefore.x)*normal[0]+(before.z-otherBefore.z)*normal[1]);
    const rel=other?Math.max(approach,Math.min(length(vx.x-ov.x,vx.z-ov.z),approach+2.0)):Math.max(approach,length(vx.x,vx.z));
    const contactX=other?(pos.x+bb.x)*U/2:pos.x*U,contactY=other?(pos.z+bb.z)*U/2:pos.z*U;
+   // Observation only: retain the actual approach, tangential component and post-contact velocities.
+   const tangentSpeed=Math.abs((before.x-otherBefore.x)*(-normal[1])+(before.z-otherBefore.z)*normal[0]);
+   const planarRelative=Math.hypot(before.x-otherBefore.x,before.z-otherBefore.z);
+   const round2=n=>Math.round(n*100)/100;
+   const contactTelemetry=()=>{const after=who.body.linvel(),afterOther=other?.body.linvel()||V(0,0,0);return {approach:round2(approach),tangent:round2(tangentSpeed),alignment:round2(planarRelative>0.001?approach/planarRelative:0),rebound:round2(((afterOther.x-after.x)*normal[0]+(afterOther.z-after.z)*normal[1])),before:[round2(before.x),round2(before.z)],after:[round2(after.x),round2(after.z)],otherBefore:other?[round2(otherBefore.x),round2(otherBefore.z)]:null,otherAfter:other?[round2(afterOther.x),round2(afterOther.z)]:null};};
    if(fallingDebris&&!other){
      if(r.age-(who.lastDebrisHitAt??-99)>.55){who.lastDebrisHitAt=r.age;
        who.spinEnergy=Math.max(0,who.spinEnergy-1.6);
@@ -373,7 +378,7 @@ function makeEngine(tops,parts,callbacks){
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
      const amount=Math.round(rel*40),heavy=amount>=160;
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1]});
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],contact:contactTelemetry()});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
@@ -387,7 +392,7 @@ function makeEngine(tops,parts,callbacks){
        if(outward>0.6)who.body.applyImpulse(V(-nx*(outward*1.55)*who.body.mass(),0,-nz*(outward*1.55)*who.body.mass()),true);
        if(wv.y>1.65)who.body.setLinvel(V(wv.x,1.65,wv.z),true);
      }
-     if((guard||laneWall)&&approach>1.6)callbacks.event(r,'wall',approach>=4?'護欄重撞反彈！':'護欄擦碰',who.id,Math.round(approach*40),{x:contactX,y:contactY,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',dx:-normal[0],dz:-normal[1]});
+     if((guard||laneWall)&&approach>1.6)callbacks.event(r,'wall',approach>=4?'護欄重撞反彈！':'護欄擦碰',who.id,Math.round(approach*40),{x:contactX,y:contactY,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',dx:-normal[0],dz:-normal[1],contact:contactTelemetry()});
    }
   });
   phy.queue.drainCollisionEvents(()=>{});
