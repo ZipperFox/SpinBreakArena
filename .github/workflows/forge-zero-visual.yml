@@ -49,14 +49,24 @@ jobs:
       - run: npm install --omit=dev --no-audit --no-fund
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+      - name: Short public four-browser entry gate
+        run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
+          QA_MODE: start
+          QA_OUT: captures-nextgen/entry-gate
           QA_URL: https://spin-break-forge-rc1.onrender.com
-          QA_EXPECT_VERSION: '11.0-rc1.5'
+          QA_EXPECT_VERSION: '11.0-rc1.6'
+      - name: Full public four-browser match only after entry gate passes
+        if: success()
+        run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_OUT: captures-nextgen/full-match
+          QA_URL: https://spin-break-forge-rc1.onrender.com
+          QA_EXPECT_VERSION: '11.0-rc1.6'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc15-public-four-browser
+          name: rc16-public-four-browser
           path: captures-nextgen/
           retention-days: 7
 
@@ -75,7 +85,7 @@ jobs:
       - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
           QA_MODE: record
-          QA_EXPECT_VERSION: '11.0-rc1.5'
+          QA_EXPECT_VERSION: '11.0-rc1.6'
       - if: always()
         name: Install FFmpeg for independent media conversion
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
@@ -85,7 +95,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc15-real-impact-audio-video
+          name: rc16-real-impact-audio-video
           path: captures-nextgen/
           retention-days: 7
 
@@ -106,6 +116,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc15-foreground-performance
+          name: rc16-foreground-performance
           path: captures-nextgen/performance.json
           retention-days: 7
