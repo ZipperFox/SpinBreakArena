@@ -23,7 +23,15 @@ function showSyncedEvents(){
  }
 }
 const storageKey='spinbreak-session-v2';
-let reconnectTimer=null,everConnected=false,waitForResume=false,lastServerSeen=Date.now();
+let reconnectTimer=null,everConnected=false,waitForResume=false,lastServerSeen=Date.now(),helloTimer=null,connectTimer=null,helloSocket=null;
+const boot=window.SPINBREAK_BOOT;const bootUpdate=v=>boot?.update(v);
+const touchDevice=()=>navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches||matchMedia('(max-width: 720px)').matches||matchMedia('(max-width: 950px) and (max-height: 520px)').matches;
+let portraitHintSeen=false,wasPlaying=false;
+try{portraitHintSeen=localStorage.getItem('spinbreak-portrait-hint-v1')==='1'}catch{}
+function applyOrientation(){document.body.classList.toggle('touch-device',touchDevice());if(innerWidth>=innerHeight||!touchDevice())$('rotateHint').hidden=true;}
+function dismissPortraitHint(){$('rotateHint').hidden=true;}
+function updateBattleLayout(playing){document.body.classList.toggle('round-playing',playing);applyOrientation();if(playing&&!wasPlaying&&touchDevice()&&innerHeight>innerWidth&&!portraitHintSeen){portraitHintSeen=true;try{localStorage.setItem('spinbreak-portrait-hint-v1','1')}catch{}$('rotateHint').hidden=false;}if(!playing)dismissPortraitHint();wasPlaying=playing;}
+$('continuePortrait').addEventListener('click',dismissPortraitHint);window.addEventListener('resize',applyOrientation,{passive:true});applyOrientation();
 const queryRoom=(new URLSearchParams(location.search).get('room')||'').slice(0,5).toUpperCase();
 const saveSession=(token,code)=>{try{sessionStorage.setItem(storageKey,JSON.stringify({token,code}));}catch{}};
 const readSession=()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{return null;}};
@@ -41,17 +49,19 @@ const send=obj=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(obj));};
 function network(){
  if(ws&&(ws.readyState===WebSocket.OPEN||ws.readyState===WebSocket.CONNECTING))return;
  const scheme=location.protocol==='https:'?'wss:':'ws:';
- status='connecting';netUI();clearTimeout(reconnectTimer);
- let sock;try{sock=new WebSocket(`${scheme}//${location.host}/ws`);}catch{status='offline';netUI();reconnectTimer=setTimeout(network,2300);return;}
+ status='connecting';netUI();clearTimeout(reconnectTimer);clearTimeout(helloTimer);clearTimeout(connectTimer);helloSocket=null;bootUpdate({network:'connecting',catalog:'waiting',detail:'正在連接多人伺服器。'});
+ let sock;try{sock=new WebSocket(`${scheme}//${location.host}/ws`);}catch{status='offline';netUI();bootUpdate({network:'offline',detail:'無法建立 WebSocket。請確認網路並重試。'});reconnectTimer=setTimeout(network,2300);return;}
  ws=sock;
- sock.onopen=()=>{if(ws!==sock)return;status='online';everConnected=true;lastServerSeen=Date.now();netUI();send({t:'ping',sentAt:Date.now()});};
- sock.onclose=()=>{if(ws!==sock)return;status='offline';netUI();if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
+ connectTimer=setTimeout(()=>{if(ws===sock&&sock.readyState===WebSocket.CONNECTING){bootUpdate({network:'offline',detail:'伺服器握手逾時，正在自動重試。'});sock.close();}},10000);
+ sock.onopen=()=>{if(ws!==sock)return;clearTimeout(connectTimer);status='online';everConnected=true;lastServerSeen=Date.now();netUI();bootUpdate({network:'socket',detail:'WebSocket 已連線，等待陀螺及零件資料。'});send({t:'ping',sentAt:Date.now()});helloTimer=setTimeout(()=>{if(ws!==sock||helloSocket===sock)return;bootUpdate({detail:'伺服器未送達陀螺資料，重新請求選單。'});send({t:'catalog'});helloTimer=setTimeout(()=>{if(ws===sock&&helloSocket!==sock){bootUpdate({detail:'陀螺資料仍未到達，正在重連。'});sock.close();}},5000);},3500);};
+ sock.onclose=()=>{if(ws!==sock)return;clearTimeout(helloTimer);clearTimeout(connectTimer);status='offline';netUI();bootUpdate({network:'offline',detail:'伺服器連線已中斷，正在重試。'});if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
  else if(!everConnected)showMsg('伺服器啟動中，正在自動重試…','error');
  reconnectTimer=setTimeout(network,2300);
  };
- sock.onerror=()=>{};
- sock.onmessage=e=>{if(ws!==sock)return;lastServerSeen=Date.now();try{onMessage(JSON.parse(e.data));}catch(err){console.error(err);}};
+ sock.onerror=()=>{if(ws===sock)bootUpdate({network:'offline',detail:'WebSocket 連線錯誤，將自動重試。'});};
+ sock.onmessage=e=>{if(ws!==sock)return;lastServerSeen=Date.now();let m;try{m=JSON.parse(e.data);onMessage(m);}catch(err){console.error(err);if(m?.t==='hello')bootUpdate({catalog:'failed',detail:'陀螺選單初始化錯誤：'+String(err.message).slice(0,100),error:String(err.message)});}};
 }
+boot?.setRetry(()=>{clearTimeout(reconnectTimer);clearTimeout(helloTimer);clearTimeout(connectTimer);const old=ws;ws=null;try{old?.close()}catch{}network();});
 function inviteOverlay(){
  if(!queryRoom)return;
  els.roomInput.value=queryRoom;
@@ -60,7 +70,7 @@ function inviteOverlay(){
 }
 function netUI(){els.netState.textContent=({online:'伺服器已連線',offline:'伺服器未連線',connecting:'正在連線'})[status];els.netDot.className='live-dot '+(status==='online'?'online':status==='offline'?'offline':'');}
 function onMessage(m){switch(m.t){
- case 'hello':ownId=m.id;tops=m.tops;arenas=m.arenas;parts=m.parts||parts;if(!tops.some(t=>t.id===selected))selected='phoenix';renderBuildOptions();renderRoster();renderProfile();renderArenaOptions();{const old=readSession();if(old?.token&&(!queryRoom||old.code===queryRoom)){waitForResume=true;send({t:'resume',token:old.token});}else{waitForResume=false;inviteOverlay();}}return;
+ case 'hello':if(helloSocket===ws&&boot?.state.catalog==='ready')return;helloSocket=ws;clearTimeout(helloTimer);bootUpdate({network:'ready',catalog:'loading',helloCount:(boot?.state.helloCount||0)+1,detail:'正在建立陀螺及零件選單。'});if(!Array.isArray(m.tops)||m.tops.length!==12||!Array.isArray(m.arenas)||!m.parts?.cores||!m.parts?.ratchets||!m.parts?.bits)throw Error('伺服器選單資料不完整');ownId=m.id;tops=m.tops;arenas=m.arenas;parts=m.parts||parts;if(!tops.some(t=>t.id===selected))selected='phoenix';renderBuildOptions();renderRoster();renderProfile();renderArenaOptions();bootUpdate({catalog:'ready',topCount:tops.length,detail:''});{const old=readSession();if(old?.token&&(!queryRoom||old.code===queryRoom)){waitForResume=true;send({t:'resume',token:old.token});}else{waitForResume=false;inviteOverlay();}}return;
  case 'resume_failed':waitForResume=false;clearSession();timeline.reset();pendingEvents.length=0;room=null;latest=null;renderLobby();if(queryRoom)inviteOverlay();else showOverlay('準備進入戰場','點擊建立房間，即可與 AI 練習或邀請朋友','立即開始對戰',()=>els.btnCreate.click());return;
  case 'joined':ownId=m.id;room=m.room;waitForResume=false;{const mine=room.players.find(p=>p.id===ownId);if(mine){selected=mine.top;build=mine.build||build;launch=mine.launch||launch;syncGarageControls();renderBuildOptions();renderRoster();renderProfile();}}if(m.token)saveSession(m.token,room.code);if(m.resumed){timeline.reset();pendingEvents.length=0;}if(!m.resumed){timeline.reset();pendingEvents.length=0;latest=null;vis={};trails={};particles=[];logEntries=[];gameOverShown=false;targetId=null;}renderLobby();
  if(room.status==='lobby'){showOverlay(m.resumed?'歡迎回到競技場！':'集結！準備開戰','分享邀請連結給朋友，所有玩家選好陀螺後由房主開戰',room.host===ownId?'開始戰鬥':'等待房主開始',()=>room?.host===ownId?send({t:'start'}):notify('等待房主開始戰鬥'));}
@@ -130,12 +140,12 @@ syncGarageControls();
 els.typeFilters.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b)return;filter=b.dataset.filter;for(const x of els.typeFilters.querySelectorAll('[data-filter]'))x.classList.toggle('active',x===b);renderRoster();});
 function renderArenaOptions(){els.arenaSelect.innerHTML=arenas.map(a=>`<option value="${a.id}">${a.name}</option>`).join('');}
 function showMsg(s,type=''){els.roomMessage.textContent=s;els.roomMessage.className='room-message '+type;}
-function renderLobby(){els.stageFrame.classList.toggle('playing',room?.status==='playing');els.touchController?.classList.toggle('active',room?.status==='playing');document.body.classList.toggle('round-playing',room?.status==='playing');const inRoom=!!room;const isHost=inRoom&&room.host===ownId;els.roomCode.textContent=room?.code||'-----';els.lobbyHeading.textContent=inRoom?(room.status==='lobby'?'挑戰者集結中':room.status==='playing'?'戰鬥進行中':'本局對戰結束'):'尚未加入房間';els.lobbyStatus.textContent=room?.status==='playing'?'FIGHT':room?.status==='results'?'RESULT':'WAITING';els.btnStart.disabled=!(isHost&&room.status==='lobby'&&room.players.length+room.bots>=2&&room.players.every(p=>p.connected!==false));els.btnStart.classList.toggle('hidden',!isHost||room.status!=='lobby');els.btnAgain.classList.toggle('hidden',!isHost||room.status!=='results');els.btnLeave.classList.toggle('hidden',!inRoom);els.arenaSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.value=room?.chaos===false?'off':'on';els.botCount.disabled=!isHost||room.status!=='lobby';els.btnCopy.disabled=!inRoom;els.btnShare.disabled=!inRoom;els.arenaSelect.value=room?.arena||'colosseum';els.arenaDescription.textContent=getArena(room?.arena)?.desc||'每座競技場都有不同的規則。';els.stageTitle.innerHTML=escapeHTML(getArena(room?.arena)?.name||'王者競技場')+' <span>· ARENA</span>';if(room){const maxBots=Math.max(0,4-room.players.length);els.botCount.innerHTML=Array.from({length:maxBots+1},(_,n)=>`<option value="${n}">${n} 位</option>`).join('');els.botCount.value=String(Math.min(room.bots,maxBots));}
+function renderLobby(){els.stageFrame.classList.toggle('playing',room?.status==='playing');els.touchController?.classList.toggle('active',room?.status==='playing');updateBattleLayout(room?.status==='playing');const inRoom=!!room;const isHost=inRoom&&room.host===ownId;els.roomCode.textContent=room?.code||'-----';els.lobbyHeading.textContent=inRoom?(room.status==='lobby'?'挑戰者集結中':room.status==='playing'?'戰鬥進行中':'本局對戰結束'):'尚未加入房間';els.lobbyStatus.textContent=room?.status==='playing'?'FIGHT':room?.status==='results'?'RESULT':'WAITING';els.btnStart.disabled=!(isHost&&room.status==='lobby'&&room.players.length+room.bots>=2&&room.players.every(p=>p.connected!==false));els.btnStart.classList.toggle('hidden',!isHost||room.status!=='lobby');els.btnAgain.classList.toggle('hidden',!isHost||room.status!=='results');els.btnLeave.classList.toggle('hidden',!inRoom);els.arenaSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.value=room?.chaos===false?'off':'on';els.botCount.disabled=!isHost||room.status!=='lobby';els.btnCopy.disabled=!inRoom;els.btnShare.disabled=!inRoom;els.arenaSelect.value=room?.arena||'colosseum';els.arenaDescription.textContent=getArena(room?.arena)?.desc||'每座競技場都有不同的規則。';els.stageTitle.innerHTML=escapeHTML(getArena(room?.arena)?.name||'王者競技場')+' <span>· ARENA</span>';if(room){const maxBots=Math.max(0,4-room.players.length);els.botCount.innerHTML=Array.from({length:maxBots+1},(_,n)=>`<option value="${n}">${n} 位</option>`).join('');els.botCount.value=String(Math.min(room.bots,maxBots));}
  els.participants.innerHTML=inRoom?room.players.map((p,i)=>{const t=getTop(p.top);return `<div class="participant"><span class="p-number">0${i+1}</span><div class="p-detail"><strong>${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</strong><small>${escapeHTML(t?.name||'未知陀螺')} · ${escapeHTML(partCode('ratchets',p.build?.ratchet))} / ${escapeHTML(partCode('bits',p.build?.bit))}${p.id===room.host?' · 房主':''}</small></div><span class="p-tag ${p.connected===false?'disconnected':''}">${p.connected===false?'重連中':'READY'}</span></div>`;}).join('')+Array.from({length:room.bots},(_,i)=>`<div class="participant"><span class="p-number">AI</span><div class="p-detail"><strong>AI 對手 #${i+1}</strong><small>自動選角 · 智慧對戰</small></div><span class="p-tag">CPU</span></div>`).join(''):'<div class="placeholder-person">◎ 建立房間，準備開戰</div>';
  if(room?.status==='lobby'){els.roundState.textContent='STANDBY';els.gameTimer.textContent='01:30';}if(room?.status==='results')els.roundState.textContent='FINISHED';updateRosterStatus();
 }
-els.btnCreate.addEventListener('click',()=>{if(status!=='online'){showMsg('伺服器尚未連線','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'create',name:els.playerName.value,top:selected,build,launch});});
-els.btnJoin.addEventListener('click',()=>{const code=els.roomInput.value.toUpperCase().trim();if(code.length!==5){showMsg('請輸入五位房間代碼','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'join',code,name:els.playerName.value,top:selected,build,launch});});
+els.btnCreate.addEventListener('click',()=>{if(status!=='online'||boot?.state.catalog!=='ready'){showMsg('請先完成伺服器連線及陀螺選單載入','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'create',name:els.playerName.value,top:selected,build,launch});});
+els.btnJoin.addEventListener('click',()=>{if(status!=='online'||boot?.state.catalog!=='ready'){showMsg('請先完成伺服器連線及陀螺選單載入','error');return;}const code=els.roomInput.value.toUpperCase().trim();if(code.length!==5){showMsg('請輸入五位房間代碼','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'join',code,name:els.playerName.value,top:selected,build,launch});});
 els.roomInput.addEventListener('keydown',e=>{if(e.key==='Enter')els.btnJoin.click();});
 els.btnStart.addEventListener('click',()=>{if(!audioOn&&soundEngine){audioOn=soundEngine.enable();els.soundText.textContent=audioOn?'音效開':'音效關';}send({t:'start'});});els.btnAgain.addEventListener('click',()=>{send({t:'again'});gameOverShown=false;showOverlay('下一場，突破極限','重新選擇戰鬥陀螺與競技場，迎接下一場決戰','準備再戰',()=>send({t:'start'}));});els.btnLeave.addEventListener('click',()=>{send({t:'leave'});clearSession();room=null;latest=null;vis={};trails={};renderLobby();showOverlay('準備好燃燒鬥志了嗎？','建立房間即可與 AI 對戰，或邀請朋友加入 2～4 人競技','立即開始對戰',()=>els.btnCreate.click());});
 els.arenaSelect.addEventListener('change',()=>send({t:'arena',id:els.arenaSelect.value}));els.chaosSelect.addEventListener('change',()=>send({t:'chaos',enabled:els.chaosSelect.value==='on'}));els.botCount.addEventListener('change',()=>send({t:'bots',count:+els.botCount.value}));els.playerName.addEventListener('change',()=>{if(room?.status==='lobby')send({t:'set',top:selected,build,launch,name:els.playerName.value});});
@@ -180,7 +190,7 @@ function selectNextTarget(){
  if(!alive.length){targetId=null;return;}
  const i=alive.findIndex(p=>p.id===targetId);
  targetId=alive[(i+1)%alive.length].id;
- notify('鎖定 '+alive.find(p=>p.id===targetId).name);
+ notify('鎖定 '+alive.find(p=>p.id===targetId).name);updateChargeUI();
 }
 function sendAction(type){
  if(room?.status!=='playing')return;
@@ -202,7 +212,7 @@ function updateChargeUI(){
 window.addEventListener('keydown',e=>{
  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
  const k=e.key.toLowerCase();
- if([' ','j','k','tab'].includes(k)){e.preventDefault();if(e.repeat)return;
+ if(room?.status==='playing'&&[' ','j','k','tab'].includes(k)){e.preventDefault();if(e.repeat)return;
  if(k===' ')sendAction('charge');else if(k==='tab')selectNextTarget();else if(k==='k')sendAction('counter');else sendAction('burst');}
 });
 els.touchGuard.addEventListener('click',()=>sendAction('charge'));els.touchCounter.addEventListener('click',()=>sendAction('counter'));
