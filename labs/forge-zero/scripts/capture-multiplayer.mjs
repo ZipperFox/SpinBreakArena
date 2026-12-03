@@ -12,7 +12,7 @@ const expectedVersion=process.env.QA_EXPECT_VERSION||'11.0-rc1.4';
 await fs.mkdir(out,{recursive:true});
 const report={mode:recordMode?'single-renderer real match with 3 server bots':'four independent browsers, NO recording',device:'Chromium touch/mobile emulation ONLY; no real iPhone',url,checks:{},clients:[],rotations:[],events:[],clips:{},errors:[]};
 const server=process.env.QA_URL?null:spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});
-const browsers=[],pages=[],contexts=[],wire=[];
+const browsers=[],pages=[],contexts=[],wire=[];let entryCaptures=null;
 const tops=['phoenix','behemoth','lynx','solar'];
 const key=e=>e.round+':'+e.seq;
 const captureFile=path.join(out,'actual-game-with-audio.webm');
@@ -116,13 +116,15 @@ try{
  if(recordMode){await host.locator('#musicVolume').fill('0');await host.locator('#btnSound').click();await wait(host,()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics?.context==='running'&&window.SPINBREAK_FORGE_AUDIO.diagnostics.decoded>0&&window.__qaAudioTap?.stream?.getAudioTracks().length);await host.locator('#stageFrame').scrollIntoViewIfNeeded();await startAudioVideo(host);}
  phase='start four-client match';await host.locator('#btnStart').scrollIntoViewIfNeeded();report.entryBefore=await host.evaluate(rectTest);await host.locator('#btnStart').click();
  // Inspect immediately after the real transition; never manually scroll or blur after start.
- if(!recordMode){await Promise.all(pages.map(p=>wait(p,()=>document.body.classList.contains('round-playing')&&document.activeElement?.id==='stageFrame')));report.entry=await Promise.all(pages.map(p=>p.evaluate(rectTest)));await save();
+ if(!recordMode){await Promise.all(pages.map(p=>wait(p,()=>document.body.classList.contains('round-playing')&&document.activeElement?.id==='stageFrame'&&document.querySelectorAll('#fightHud .hud-card').length===4)));report.entry=await Promise.all(pages.map(p=>p.evaluate(rectTest)));await save();
  for(let i=0;i<clientCount;i++){const v=report.entry[i];if(!(v.stage.y>=-1&&v.stage.bottom<=v.viewport.h+1&&v.hud.bottom<=v.stage.y+1&&v.banner.bottom<=v.stage.y+1)){await snapshot(pages[i],i,'entry-overlap');}assert(v.stage.y>=-1&&v.stage.bottom<=v.viewport.h+1,'stage outside viewport after start client '+i+': '+JSON.stringify(v));assert(v.hud.bottom<=v.stage.y+1,'HUD overlaps arena');assert(v.banner.bottom<=v.stage.y+1,'banner overlaps arena');}
  const mobile=pages[3];const rect=report.entry[3];try{validateRect(rect);}catch(e){await snapshot(mobile,3,'portrait-entry-failure');throw e;}report.checks.mobileDock=true;report.checks.autoEntry=true;report.checks.stageKeyboardFocus=true;
  // Save actual screenshots before changing orientation; don't block the live room on capture.
- const screenshots=Promise.all([snapshot(host,0,'desktop-entry'),snapshot(mobile,3,'portrait-entry')]);
- const hint=mobile.locator('#continuePortrait');if(await hint.isVisible())await hint.tap();
- await screenshots;
+ const hint=mobile.locator('#continuePortrait');
+ // Initiate genuine desktop keyboard / mobile input before evidence capture can stall a live round.
+ await Promise.all(pages.slice(0,3).map(async p=>{await p.keyboard.press('Tab');await p.keyboard.press('Space');}));
+ if(await hint.isVisible())await hint.tap();await mobile.locator('#touchTarget').tap();await mobile.locator('#touchGuard').tap();
+ entryCaptures=Promise.all([snapshot(host,0,'desktop-entry'),snapshot(mobile,3,'portrait-entry')]);
  }
  await Promise.all(pages.map(p=>wait(p,()=>{let d=window.SPINBREAK_RENDER_DIAGNOSTICS;return d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model},undefined,18000)));
  for(let i=0;i<clientCount;i++){const d=await pages[i].evaluate(()=>window.SPINBREAK_RENDER_DIAGNOSTICS);assert.equal(d.missingModels.length,0);assert(d.own.meshCount>0);if(d.own.alive)assert(d.own.visible);report.clients[i].initial=d;}
@@ -141,7 +143,7 @@ try{
     else{if(wave%3===0)await p.keyboard.press('Tab');if(s.me.chargeCd<.08)await p.keyboard.press('Space');if(wave%5===0&&s.me.cool<.08)await p.keyboard.press('j');if(wave%7===0&&s.me.counterCd<.08)await p.keyboard.press('k');}
    }));wave++;await sleep(750);
  }
- assert(wire.every(w=>w.results.length),'not all four clients received results');
+ assert(wire.every(w=>w.results.length),'not all four clients received results');await entryCaptures;
  await Promise.all(pages.map(p=>wait(p,()=>window.SPINBREAK_3D_BRIDGE.getState().room?.status==='results'&&!document.querySelector('#centerOverlay').classList.contains('hidden'))));await sleep(900);
  report.checks.desktopKeyboardInput=wire.slice(0,3).every(w=>w.sent.some(m=>m.t==='input'));report.checks.mobileTouchInput=recordMode?null:wire[3].sent.some(m=>m.t==='input');if(!recordMode){assert(report.checks.desktopKeyboardInput,'desktop did not send keyboard action');assert(report.checks.mobileTouchInput,'mobile did not send touch action');}
  const ranks=wire.map(w=>JSON.stringify(w.results.at(-1).results));assert(ranks.every(x=>x===ranks[0]));assert.equal(wire[0].results.at(-1).results.length,4);report.ranks=wire[0].results.at(-1).results;report.checks.sameRanks=true;
