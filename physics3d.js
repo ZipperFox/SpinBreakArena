@@ -158,7 +158,7 @@ function makeEngine(tops,parts,callbacks){
   const s=stats(p),strength=(7.6+topBy[p.top].s*.33)*s.drive;
   p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
-  p.chargeCd=4.5;p.chargeUntil=r.age+.75;p.chargeCount++;
+  p.chargeCd=4.0;p.chargeUntil=r.age+.75;p.chargeCount++;
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · 極限衝鋒！`,p.id,Math.round(strength*40),{x:p.x,y:p.y,targetId:q.id});return true;
  }
@@ -215,7 +215,7 @@ function makeEngine(tops,parts,callbacks){
   if(r.chaos!==true||r.status!=='playing')return;
   const e=r.anomaly;
   if(e.phase==='idle'&&r.age>=r.nextAnomalyAt){
-    let kinds=ANOMALY_IDS.filter(k=>k!==r.lastAnomaly),kind=kinds[Math.floor(Math.random()*kinds.length)];
+    let kinds=ANOMALY_IDS.filter(k=>k!==r.lastAnomaly),kind=r.arena==='colosseum'&&!r.lastAnomaly?'blackhole':kinds[Math.floor(Math.random()*kinds.length)];
     const pos=kind==='blackhole'?{x:0,z:0}:randomPoint();
     Object.assign(e,{kind,x:pos.x,z:pos.z,spawns:kind==='meteor'?Array.from({length:5},randomPoint):[],phase:'warning',until:r.age+2.2});
     callbacks.event(r,'anomaly_warning',ANOMALIES[kind].warning,'',0,{anomaly:anomalyInfo(r)});
@@ -306,6 +306,8 @@ function makeEngine(tops,parts,callbacks){
    const decay=(.005+(p.bladeUntil>r.age?.002:0)+Math.max(0,1-st.stamina*.11)*.003)*st.drain;
    b.applyTorqueImpulse(V(-w.x*.003*TICK,-w.y*decay*TICK,-w.z*.003*TICK),true);
   }
+  // Capture approach velocity before the solver reverses it; hit feedback must follow contact, not separation.
+  const preContact=new Map(r.fighters.filter(p=>p.alive).map(p=>[p.id,p.body.linvel()]));
   phy.world.step(phy.queue);
   for(const p of r.fighters){
    if(!p.alive)continue;
@@ -328,7 +330,11 @@ function makeEngine(tops,parts,callbacks){
    const who=a||b,other=b||a;
    const pos=who.body.translation(),bb=other?.body.translation();
    const vx=who.body.linvel(),ov=other?.body.linvel()||V(0,0,0);
-   const rel=length(vx.x-ov.x,vx.z-ov.z);
+   const before=preContact.get(who.id)||vx,otherBefore=other?(preContact.get(other.id)||ov):V(0,0,0);
+   const normal=other?norm(bb.x-pos.x,bb.z-pos.z):norm(pos.x,pos.z);
+   const approach=Math.max(0,(before.x-otherBefore.x)*normal[0]+(before.z-otherBefore.z)*normal[1]);
+   const rel=other?Math.max(approach,Math.min(length(vx.x-ov.x,vx.z-ov.z),approach+2.0)):Math.max(approach,length(vx.x,vx.z));
+   const contactX=other?(pos.x+bb.x)*U/2:pos.x*U,contactY=other?(pos.z+bb.z)*U/2:pos.z*U;
    if(fallingDebris&&!other){
      if(r.age-(who.lastDebrisHitAt??-99)>.55){who.lastDebrisHitAt=r.age;
        who.spinEnergy=Math.max(0,who.spinEnergy-1.6);
@@ -338,7 +344,7 @@ function makeEngine(tops,parts,callbacks){
      // Arcade amplification on top of *real* rigid body contact impulse.
      const charged=(a.chargeUntil>r.age||b.chargeUntil>r.age);
      const bladeFactor=clamp(((topBy[a.top].blade?.reach||.39)+(topBy[b.top].blade?.reach||.39))/.78,.8,1.25);
-     let extra=clamp((rel*.32+(charged?2.4:0)+impulse*.000055)*bladeFactor,1.1,6.2);
+     let extra=clamp((rel*.32+(charged&&rel>2?2.4:0)+impulse*.000055)*bladeFactor,.35,6.2);
      // Counter rewards reading a charge, not button spamming.
      let parrier=null,attacker=null;
      if(a.counterUntil>r.age&&b.chargeUntil>r.age){parrier=a;attacker=b;}
@@ -366,7 +372,8 @@ function makeEngine(tops,parts,callbacks){
      const loss=clamp(rel*.20+(charged?3.0:0)+impulse*.0002,.6,9.0);
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
-     callbacks.event(r,'hit',`${a.name} ⚡ ${b.name} · 3D 重擊！`,a.id,Math.round(rel*40),{x:(a.x+b.x)/2,y:(a.y+b.y)/2,critical:charged,force:Math.round(impulse)});
+     const amount=Math.round(rel*40),heavy=amount>=160;
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1]});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
@@ -380,7 +387,7 @@ function makeEngine(tops,parts,callbacks){
        if(outward>0.6)who.body.applyImpulse(V(-nx*(outward*1.55)*who.body.mass(),0,-nz*(outward*1.55)*who.body.mass()),true);
        if(wv.y>1.65)who.body.setLinvel(V(wv.x,1.65,wv.z),true);
      }
-     if(rel>2.7)callbacks.event(r,'wall','3D 護欄強力反彈！',who.id,Math.round(rel*40),{x:who.x,y:who.y});
+     if((guard||laneWall)&&approach>1.6)callbacks.event(r,'wall',approach>=4?'護欄重撞反彈！':'護欄擦碰',who.id,Math.round(approach*40),{x:contactX,y:contactY,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',dx:-normal[0],dz:-normal[1]});
    }
   });
   phy.queue.drainCollisionEvents(()=>{});
@@ -416,7 +423,7 @@ function makeEngine(tops,parts,callbacks){
      const outward=v.z*sign;
      if(gateImpact(r,p)&&outward>EXIT_MIN_OUTWARD_SPEED){
        callbacks.ko(r,p,'擊出場外');
-     }else if(!gateImpact(r,p)){
+     }else{
        // Returning from a missed shot is a controlled impact, not teleportation.
        // Keep the rigid body in the lane and reflect only excessive outward speed.
        if(outward>0.0){
@@ -439,7 +446,7 @@ function makeEngine(tops,parts,callbacks){
   }
   for(let i=0;i<3&&r.status==='playing';i++)physicsStep(r);
   if(r.status!=='playing')return;
-  if(r.age>=90){const alive=r.fighters.filter(p=>p.alive).sort((a,b)=>b.spin-a.spin||a.wobble-b.wobble);for(const p of alive.slice(1)){p.alive=false;p.koReason='時間到：轉速判定';}callbacks.finish(r);return;}
+  if(r.age>=90){callbacks.finish(r);return;} // A time-limit decision is not a physical KO.
   if(r.fighters.filter(p=>p.alive).length<=1)callbacks.finish(r);
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
