@@ -1,5 +1,6 @@
 import {chromium} from 'playwright';
 import fs from 'node:fs/promises';
+import {appendFileSync} from 'node:fs';
 import path from 'node:path';
 import {spawn,execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -13,8 +14,11 @@ const expectedVersion=process.env.QA_EXPECT_VERSION||'11.0-rc1.7';
 await fs.mkdir(out,{recursive:true});
 const report={mode:recordMode?'single-renderer real match with 3 server bots':startOnly?'four public 3D browsers: short start gate only':solo?'single desktop foreground, NO recording':'four independent browsers, NO recording',device:'Chromium touch/mobile emulation ONLY; no real iPhone',url,checks:{},clients:[],rotations:[],events:[],clips:{},errors:[]};
 const server=process.env.QA_URL?null:spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});
-const browsers=[],pages=[],contexts=[],wire=[];let entryCaptures=null;const entryLog=entryRecorder(out,report);let gateCode=null,gateRound=null;
-const tops=['phoenix','behemoth','lynx','solar'];
+const browsers=[],pages=[],contexts=[],wire=[],touchSessions=[];let entryCaptures=null;const entryLog=entryRecorder(out,report);let gateCode=null,gateRound=null;
+const inputQA=!recordMode&&!solo&&!startOnly;
+const tops=inputQA?['phoenix','behemoth','glacier','solar']:['phoenix','behemoth','lynx','solar'];
+const auditFile=path.join(out,'input-events.ndjson');
+function audit(i,row){const record={client:i+1,receivedAt:Date.now(),...row};(report.clients[i].audit??=[]).push(record);appendFileSync(auditFile,JSON.stringify(record)+'\n');return record;}
 const key=e=>e.round+':'+e.seq;
 const captureFile=path.join(out,'actual-game-with-audio.webm');
 let audioWrite=Promise.resolve(),recording=false,recordingPage,phase='health';
@@ -44,17 +48,30 @@ async function hitSample(p,id){
 function sameRound(a,b){return a.room===b.room&&a.round===b.round&&a.own===b.own&&b.status==='playing';}
 async function checkedTap(p,id,identity){
  const deadline=Date.now()+4500;let prev=null;
- const attempt={id,samples:[]};(report.mobileTouches??=[]).push(attempt);
+ const attempt={id,samples:[],commands:[],startedAt:Date.now()};(report.mobileTouches??=[]).push(attempt);
  while(Date.now()<deadline){
   const now=await hitSample(p,id);attempt.samples.push(now);
   if(!sameRound(identity,now)||!now.alive||now.visibility!=='visible'||!now.hasFocus)throw Error('Touch '+id+' left live round or fighter eliminated');
   if(now.visible&&now.enabled&&now.hit&&!now.animations&&prev&&prev.visible&&prev.enabled&&prev.hit&&!prev.animations&&Math.abs(now.x-prev.x)<.5&&Math.abs(now.y-prev.y)<.5&&Math.abs(now.w-prev.w)<.5&&Math.abs(now.h-prev.h)<.5){
     // Native touchscreen event; no force or synthetic click; verify actual trusted event after it.
-    const before=await bounded(p.evaluate(()=>window.__qaTouches.length),Math.max(1,deadline-Date.now()),'touch baseline');
-    // Native touchscreen at independently measured stable unobstructed coordinates; no force or synthetic DOM click.
-    await bounded(p.touchscreen.tap(now.x,now.y),Math.max(1,deadline-Date.now()),'native touch '+id);
-    let clicks=[];while(Date.now()<deadline){clicks=await bounded(p.evaluate(n=>window.__qaTouches.slice(n),before),Math.max(1,deadline-Date.now()),'trusted touch '+id);if(clicks.some(c=>c.id===id&&c.trusted))break;await sleep(50);}
-    attempt.clicks=clicks;assert(clicks.some(c=>c.id===id&&c.trusted),'no trusted click on '+id);attempt.accepted=true;return now;
+    // CDP uses Chromium's actual touch input pipeline, not DOM dispatch or force.
+    // Log each command before invoking it, and its eventual acknowledgement separately.
+    const i=pages.indexOf(p),session=touchSessions[i],rows=report.clients[i].audit;
+    const startIndex=rows.length;attempt.sentAt=Date.now();attempt.point={x:now.x,y:now.y};attempt.auditStart=startIndex;await save();
+    const command=async(type,touchPoints)=>{
+      const item={type,requestedAt:Date.now(),touchPoints};attempt.commands.push(item);audit(i,{kind:'cdp-request',id,...item});
+      const pending=session.send('Input.dispatchTouchEvent',{type,touchPoints}).then(()=>{item.ackAt=Date.now();audit(i,{kind:'cdp-ack',id,type,ackAt:item.ackAt});},e=>{item.error=e.message;audit(i,{kind:'cdp-error',id,type,error:e.message});throw e;});
+      await bounded(pending,Math.max(1,deadline-Date.now()),type+' '+id);
+    };
+    try{
+      await command('touchStart',[{x:now.x,y:now.y,id:1,radiusX:1,radiusY:1,force:1}]);
+      await command('touchEnd',[]);
+      while(Date.now()<deadline&&!rows.slice(startIndex).some(x=>x.kind==='dom-input'&&x.type==='click'&&x.id===id&&x.trusted))await sleep(40);
+      attempt.domEvents=rows.slice(startIndex).filter(x=>x.kind==='dom-input');
+      assert(attempt.domEvents.some(x=>x.type==='click'&&x.id===id&&x.trusted),'native touch acknowledged but no trusted click on '+id);
+      attempt.accepted=true;return now;
+    }catch(e){attempt.error=e.message;attempt.domEvents=rows.slice(startIndex).filter(x=>x.kind==='dom-input');await save();throw e;}
+    finally{attempt.finishedAt=Date.now();await save();}
   }
   prev=now;await sleep(90);
  }
@@ -102,13 +119,12 @@ async function mobileFlow(p,i=3){
  report.checks.orientationLayout=true;report.checks.mobileTouchInput=true;report.checks.mobileServerActions=true;
 }
 async function foregroundDesktop(i){
- const p=pages[i],w=wire[i];await bounded(p.bringToFront(),2500,'desktop foreground');const before=await bounded(p.evaluate(readEntryPage),2500,'desktop live checkpoint');
+ const p=pages[i],w=wire[i];if(!inputQA)await bounded(p.bringToFront(),2500,'desktop foreground');const before=await bounded(p.evaluate(readEntryPage),2500,'desktop live checkpoint');
  const proof={client:i+1,before};(report.desktopForeground??=[]).push(proof);await save();
  assert(before.status==='playing'&&before.visibility==='visible'&&before.hasFocus&&before.hudVisible&&before.arenaVisible,'foreground desktop is not visible/focused');
  // Do not inject element focus or click the canvas to hide an entry regression.
  assert(before.activeElement==='stageFrame','desktop stage does not retain entry focus');
- const s=await p.evaluate(()=>{const b=window.SPINBREAK_3D_BRIDGE.getMeta();return {me:b.latest?.fighters?.find(f=>f.id===b.ownId),target:b.targetId};});
- assert(s.me?.alive,'desktop fighter eliminated before foreground verification');
+ assert(before.actor?.alive,'desktop fighter eliminated before foreground verification');
  const sendStart=w.sent.length,eventStart=w.events.length;
  await bounded(p.keyboard.press('Tab'),2500,'desktop lock key');await bounded(p.keyboard.press('Space'),2500,'desktop charge key');
  const deadline=Date.now()+4500;
@@ -157,25 +173,38 @@ try{
  for(let i=0;i<clientCount;i++){
   const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--autoplay-policy=no-user-gesture-required']});browsers.push(browser);
   const ctx=await browser.newContext({viewport:i===3?{width:390,height:844}:recordMode?{width:1000,height:680}:{width:850,height:560},deviceScaleFactor:1,isMobile:i===3,hasTouch:i===3});contexts.push(ctx);
-  const data={events:[],ticks:new Map(),results:[],sent:[],connections:0,errors:[],requests:[]};wire.push(data);report.clients.push({client:i+1,errors:data.errors,requests:data.requests,entryWire:[],entryBrowser:[]});
+  const data={events:[],ticks:new Map(),results:[],sent:[],connections:0,errors:[],requests:[]};wire.push(data);report.clients.push({client:i+1,errors:data.errors,requests:data.requests,entryWire:[],entryBrowser:[],audit:[]});
+  if(inputQA)await ctx.exposeBinding('__qaAudit',(_,row)=>audit(i,row));
   if(!recordMode){await ctx.exposeBinding('__qaEntryTrace',(_,row)=>entryLog.browser(i,row));await ctx.addInitScript({content:'('+observeEntryBrowser.toString()+')('+readEntryPage.toString()+');'});if(!solo&&!startOnly)await ctx.addInitScript({content:'('+directEntryBrowser.toString()+')('+readEntryPage.toString()+');'});}
   if(recordMode&&i===0)await ctx.exposeBinding('__qaChunk',(_,b64)=>{audioWrite=audioWrite.then(()=>fs.appendFile(captureFile,Buffer.from(b64,'base64')));return audioWrite});
   await ctx.addInitScript(({host})=>{
     // Low quality before WebGL initialization prevents four software renderers competing during lobby startup.
     localStorage.setItem('spinbreak-graphics-quality','low');window.__qaPresented=[];window.__qaRenderSamples=[];window.__qaTouches=[];
-    document.addEventListener('click',e=>{const id=e.target.closest?.('#continuePortrait,#touchTarget,#touchCounter,#touchGuard,#touchBurst')?.id;if(id)window.__qaTouches.push({id,trusted:e.isTrusted,at:performance.now(),entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.()});},true);
-    setInterval(()=>{const d=window.SPINBREAK_RENDER_DIAGNOSTICS,s=window.SPINBREAK_3D_BRIDGE?.getMeta?.();if(s?.room?.status==='playing'&&d?.serverFighters===4&&window.__qaRenderSamples.length<1200){window.__qaRenderSamples.push({t:s.latest?.time,models:d.models,alive:[...d.activeModels],framed:[...(d.framedIds||[])],missing:[...d.missingModels],own:d.own});}},200);
-    window.addEventListener('spinbreak-impact',e=>window.__qaPresented.push({...e.detail,receivedPerformance:performance.now()}));
+    const emit=row=>{if(window.__qaAudit)Promise.resolve(window.__qaAudit({browserAt:Date.now(),browserMs:performance.now(),visibility:document.visibilityState,hasFocus:document.hasFocus(),...row})).catch(()=>{});};
+    const controls='#continuePortrait,#touchTarget,#touchCounter,#touchGuard,#touchBurst';
+    for(const type of ['touchstart','touchend','touchcancel','pointerdown','pointerup','pointercancel','click','keydown','keyup'])document.addEventListener(type,e=>{
+      const id=e.target.closest?.(controls)?.id??null;
+      if(type==='click'&&id)window.__qaTouches.push({id,trusted:e.isTrusted,at:performance.now(),entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.()});
+      const state=window.SPINBREAK_3D_BRIDGE?.getMeta?.();if(state?.room?.status!=='playing')return;
+      if(type.startsWith('key')&&![' ','Tab','j','k'].includes(e.key))return;
+      const p=e.changedTouches?.[0]??e;
+      emit({kind:'dom-input',type,id,target:e.target.id||e.target.tagName,trusted:e.isTrusted,x:p.clientX,y:p.clientY,key:e.key,pointerType:e.pointerType,room:state.room.code,round:state.room.round,playerId:state.ownId,entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.()});
+    },{capture:true,passive:true});
+    // Observe native WebSocket delivery before application handling. No mutation, delay, or replay of messages.
+    if(window.__qaAudit){const Native=window.WebSocket;window.WebSocket=new Proxy(Native,{construct(target,args,newTarget){const socket=Reflect.construct(target,args,newTarget);socket.addEventListener('message',e=>{try{const m=JSON.parse(e.data);if(m.t==='event'||m.t==='result')emit({kind:'browser-wire',message:m});}catch{}});return socket;}});}
+
+    setInterval(()=>{const d=window.SPINBREAK_RENDER_DIAGNOSTICS,s=window.SPINBREAK_3D_BRIDGE?.getMeta?.();if(s?.room?.status==='playing'&&d?.serverFighters===4&&window.__qaRenderSamples.length<1200){window.__qaRenderSamples.push({t:s.latest?.time,seq:s.latest?.seq,renderCount:window.SPINBREAK_PERF?.snapshot?.().renderCount,models:d.models,alive:[...d.activeModels],framed:[...(d.framedIds||[])],missing:[...d.missingModels],own:d.own});}},200);
+    window.addEventListener('spinbreak-impact',e=>{const m={...e.detail,receivedPerformance:performance.now()};window.__qaPresented.push(m);emit({kind:'presented',message:m});});
     // Test-only audio tap: same actual compressor output, not replacement/synthetic QA audio.
     if(host){const C=window.AudioContext||window.webkitAudioContext;if(C){const make=C.prototype.createDynamicsCompressor;C.prototype.createDynamicsCompressor=function(){const compressor=make.call(this);const dest=this.createMediaStreamDestination();compressor.connect(dest);window.__qaAudioTap=dest;return compressor;};}}
   },{host:recordMode&&i===0});
-  const p=await ctx.newPage();pages.push(p);
+  const p=await ctx.newPage();pages.push(p);if(inputQA&&i===3)touchSessions[i]=await ctx.newCDPSession(p);
   p.on('pageerror',e=>data.errors.push('page: '+e.message));p.on('console',m=>{if(m.type()==='error')data.errors.push('console: '+m.text().slice(0,250));});
   p.on('requestfailed',r=>data.requests.push({url:r.url(),failure:r.failure()?.errorText}));
   p.on('response',r=>{if(r.status()>=400)data.requests.push({url:r.url(),status:r.status()});});
-  p.on('websocket',ws=>{data.connections++;ws.on('framereceived',frame=>{try{let m=JSON.parse(String(frame.payload));entryLog.wire(i,'received',m);if(m.t==='event')data.events.push(m);if(m.t==='tick')data.ticks.set(m.seq,m);if(m.t==='result')data.results.push(m);if(m.t==='hello')report.clients[i].wireHello={id:m.id,tops:m.tops?.length};}catch{}});ws.on('framesent',frame=>{try{const m=JSON.parse(String(frame.payload));data.sent.push(m);entryLog.wire(i,'sent',m)}catch{}});});
+  p.on('websocket',ws=>{data.connections++;ws.on('framereceived',frame=>{try{let m=JSON.parse(String(frame.payload));entryLog.wire(i,'received',m);if(m.t==='event'){data.events.push(m);if(inputQA)audit(i,{kind:'wire-received',message:m});}if(m.t==='tick')data.ticks.set(m.seq,m);if(m.t==='result')data.results.push(m);if(m.t==='hello')report.clients[i].wireHello={id:m.id,tops:m.tops?.length};}catch{}});ws.on('framesent',frame=>{try{const m=JSON.parse(String(frame.payload));data.sent.push(m);if(inputQA&&m.t==='input')audit(i,{kind:'wire-sent',message:m});entryLog.wire(i,'sent',m)}catch{}});});
   phase='client '+(i+1)+' navigation';await p.goto(url,{waitUntil:'commit',timeout:15000});await ready(p,i);
-  await p.locator('#playerName').fill('QA-'+(i+1));await p.selectOption('#bladeSelect',tops[i]);await p.selectOption('#coreSelect',['tungsten','alloy','carbon','alloy'][i]);await p.selectOption('#cameraMode','arena');
+  await p.locator('#playerName').fill('QA-'+(i+1));await p.selectOption('#bladeSelect',tops[i]);await p.selectOption('#coreSelect',inputQA?'tungsten':['tungsten','alloy','carbon','alloy'][i]);if(inputQA){await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','needle');await p.locator('#launchPower').fill('55');await p.locator('#launchAngle').fill('0');await p.selectOption('#launchLane','0');}await p.selectOption('#cameraMode','arena');
   await save();
  }
  report.checks.startup=true;
@@ -184,7 +213,8 @@ try{
  const code=await host.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getState().room.code);
  for(let i=1;i<clientCount;i++){await pages[i].locator('#roomInput').fill(code);await pages[i].locator('#btnJoin').click();await wait(pages[i],c=>window.SPINBREAK_3D_BRIDGE.getState().room?.code===c,code);}
  if(recordMode||solo){await host.selectOption('#botCount','3');await wait(host,()=>{const r=window.SPINBREAK_3D_BRIDGE.getState().room;return r?.players.length===1&&r.bots===3});}else await wait(host,()=>{let r=window.SPINBREAK_3D_BRIDGE.getState().room;return r?.players.length===4&&r.bots===0});
- await host.selectOption('#arenaSelect','colosseum');await host.selectOption('#chaosSelect','on');
+ await host.selectOption('#arenaSelect',inputQA?'vortex':'colosseum');await host.selectOption('#chaosSelect',inputQA?'off':'on');
+ if(inputQA){report.testConfig={arena:'vortex',chaos:false,launch:{power:55,angle:0,lane:0},ratchet:'wide7',bit:'needle',core:'tungsten',tops,reason:'existing low-drive stable equipment and four bumpers; no guarantee against KO'};report.preStartForeground=[];for(let i=0;i<clientCount;i++){await bounded(pages[i].bringToFront(),2500,'pre-start foreground '+(i+1));report.preStartForeground.push({client:i+1,...await bounded(pages[i].evaluate(()=>({visible:document.visibilityState,hasFocus:document.hasFocus(),own:window.SPINBREAK_3D_BRIDGE.getMeta().ownId})),2500,'pre-start focus '+(i+1))});}await save();assert(report.preStartForeground.every(x=>x.visible==='visible'&&x.hasFocus),'separate browser not focused before start');}
  if(recordMode){await host.locator('#musicVolume').fill('0');await host.locator('#btnSound').click();await wait(host,()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics?.context==='running'&&window.SPINBREAK_FORGE_AUDIO.diagnostics.decoded>0&&window.__qaAudioTap?.stream?.getAudioTracks().length);await host.locator('#stageFrame').scrollIntoViewIfNeeded();await startAudioVideo(host);}
  phase='start four-client match';await host.locator('#btnStart').scrollIntoViewIfNeeded();report.entryBefore=await host.evaluate(rectTest);
  if(!recordMode){
@@ -198,7 +228,7 @@ try{
    const deadline=Date.now()+10000;while(Date.now()<deadline&&!report.clients.every(c=>c.entryBrowser.some(x=>x.stage==='lobby-ready'&&x.room===code&&x.round===gateRound-1))){await sleep(100);}
    report.preStartFinal=await Promise.all(pages.map(p=>p.evaluate(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return {own:s.ownId,room:s.room,visibility:document.visibilityState,focus:document.activeElement?.id,boot:window.SPINBREAK_BOOT?.state,entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.()};})));await save();
   }
-  assert((report.preStartFinal||before).every(lobbyReady),'four clients not all ready in same lobby');report.checks.preStartReady=true;
+  assert((report.preStartFinal||before).every(lobbyReady),'four clients not all ready in same lobby');if(inputQA){const actual=(report.preStartFinal||before).map(x=>x.room);assert(actual.every(room=>room.arena==='vortex'&&room.chaos===false&&room.players.every(p=>p.build.core==='tungsten'&&p.build.bit==='needle'&&p.build.ratchet==='wide7'&&p.launch.power===55&&p.launch.angle===0&&p.launch.lane===0)),'server did not confirm test configuration');}report.checks.preStartReady=true;
  }
  phase='start four-client match';await host.locator('#btnStart').click({timeout:20000});
  // A bounded, standalone start gate driven by independently captured evidence.
@@ -212,7 +242,7 @@ try{
   const actionTasks=full?pages.map(async(p,i)=>{try{
     let direct;while(Date.now()<deadline){direct=report.clients[i].entryBrowser.find(x=>x.event==='direct-live-checkpoint'&&x.room===gateCode&&x.round===gateRound&&x.receivedAt<=deadline);if(direct)break;await sleep(50);}
     assert(direct,'no timely direct live checkpoint');assert(direct.detail.inputReady,'fighter or controls not ready at checkpoint');
-    if(i===3){await bounded(p.bringToFront(),2500,'mobile foreground');report.mobileForeground=await bounded(p.evaluate(readEntryPage),2500,'mobile live foreground');assert(report.mobileForeground.room===gateCode&&report.mobileForeground.round===gateRound&&report.mobileForeground.status==='playing'&&report.mobileForeground.visibility==='visible'&&report.mobileForeground.hasFocus&&report.mobileForeground.hudVisible&&report.mobileForeground.arenaVisible,'mobile foreground not live and visible');await mobileFlow(p);report.checks.mobileDock=true;}
+    if(i===3){report.mobileForeground=await bounded(p.evaluate(readEntryPage),2500,'mobile live foreground');assert(report.mobileForeground.room===gateCode&&report.mobileForeground.round===gateRound&&report.mobileForeground.status==='playing'&&report.mobileForeground.visibility==='visible'&&report.mobileForeground.hasFocus&&report.mobileForeground.hudVisible&&report.mobileForeground.arenaVisible,'mobile foreground not live and visible');await mobileFlow(p);report.checks.mobileDock=true;}
     else await foregroundDesktop(i);
   }catch(err){(report.actionFailures??=[]).push({client:i+1,error:err.message,last:report.clients[i].entryBrowser.filter(x=>x.event.startsWith('direct-')).at(-1)});report.errors.push('client '+(i+1)+' live input: '+err.message);if(i===3){try{report.mobileFailure={rect:await bounded(p.evaluate(rectTest),2500,'mobile failure geometry'),touches:await bounded(p.evaluate(()=>window.__qaTouches),2500,'mobile failure clicks')};}catch(e){report.mobileFailureReadError=e.message;}}await save();}}):[];
   let gate=summarizeEntry(report,gateCode,gateRound);
@@ -256,15 +286,19 @@ try{
  const common=[...wire[0].ticks.keys()].filter(seq=>wire.every(w=>w.ticks.has(seq)));assert(common.length>=10);
  for(const seq of common.filter((_,i)=>i%15===0)){const p=JSON.stringify(wire[0].ticks.get(seq));assert(wire.every(w=>JSON.stringify(w.ticks.get(seq))===p),'snapshot mismatch '+seq);}
  report.checks.commonSnapshots=common.length;
- const important=wire[0].events.filter(e=>e.kind==='ko'||(e.kind==='hit'&&e.impactTier==='heavy')||(['anomaly_warning','anomaly_start','anomaly_end'].includes(e.kind)&&e.anomaly?.kind==='blackhole'));report.events=important;
+ const allEvents=[...new Map(wire.flatMap(w=>w.events).map(e=>[key(e),e])).values()];const important=allEvents.filter(e=>e.kind==='ko'||(e.kind==='hit'&&e.impactTier==='heavy')||(['anomaly_warning','anomaly_start','anomaly_end'].includes(e.kind)&&e.anomaly?.kind==='blackhole'));report.events=important;
  for(let i=0;i<clientCount;i++){
-  const p=pages[i],received=new Set(wire[i].events.map(key)),presented=await p.evaluate(()=>window.__qaPresented),shown=new Set(presented.map(key));const missingWire=important.filter(e=>!received.has(key(e))),missingPresented=important.filter(e=>!shown.has(key(e)));
-  report.clients[i].sync={missingWire,missingPresented};if(missingWire.length||missingPresented.length)report.errors.push('Missing event on client '+i);
+  const p=pages[i],client=report.clients[i],received=new Set(wire[i].events.map(key)),browserReceived=new Set(client.audit.filter(x=>x.kind==='browser-wire'&&x.message.t==='event').map(x=>key(x.message))),presented=await p.evaluate(()=>window.__qaPresented),shown=new Set(presented.map(key));
+  const missingWire=important.filter(e=>!received.has(key(e))),missingBrowser=inputQA?important.filter(e=>!browserReceived.has(key(e))):[],missingPresented=important.filter(e=>!shown.has(key(e)));
+  const payloadMismatch=important.filter(e=>wire[i].events.some(x=>key(x)===key(e)&&JSON.stringify(x)!==JSON.stringify(e)));
+  client.rawWireEvents=wire[i].events;client.rawPresentedEvents=presented;
+  client.sync={playerId:client.wireHello?.id,missingWire,missingBrowser,missingPresented,payloadMismatch};
+  if(missingWire.length||missingBrowser.length||missingPresented.length||payloadMismatch.length)report.errors.push('Client '+(i+1)+' ('+client.wireHello?.id+') event mismatch: '+JSON.stringify({wire:missingWire.map(key),browser:missingBrowser.map(key),presented:missingPresented.map(key),payload:payloadMismatch.map(key)}));
   const samples=await p.evaluate(()=>window.__qaRenderSamples);report.clients[i].samples=samples;report.clients[i].frameVisibility={samples:samples.length,allFourAliveAndFramed:samples.filter(s=>s.alive?.length===4&&s.framed?.length===4).length,notFramed:samples.filter(s=>s.alive?.some(id=>!s.framed?.includes(id))).length,missingModels:samples.filter(s=>s.missing?.length).length,connections:wire[i].connections};
   assert(!report.clients[i].frameVisibility.missingModels,'missing living model '+i);
   
  }
- report.checks.eventsSynchronized=report.clients.every(c=>!c.sync?.missingWire?.length&&!c.sync?.missingPresented?.length);report.checks.completeRound=true;
+ report.checks.eventsSynchronized=report.clients.every(c=>c.sync&&!c.sync.missingWire.length&&!c.sync.missingBrowser.length&&!c.sync.missingPresented.length&&!c.sync.payloadMismatch.length);report.checks.completeRound=true;
  report.checks.allFourVisiblePerClient=report.clients.every(c=>c.frameVisibility?.allFourAliveAndFramed>0);if(!report.checks.allFourVisiblePerClient)report.errors.push('Missing evidence of all four live framed rotors on at least one client');
  if(recordMode){const presented=await host.evaluate(()=>window.__qaPresented);const recordStart=await host.evaluate(()=>window.__qaRecordStart);
  await stopAudioVideo();report.rawRecording={file:path.basename(captureFile),recordStart,bytes:(await fs.stat(captureFile)).size};
@@ -287,5 +321,5 @@ try{
  const failIndex=report.startGate?.clients?.findIndex(c=>!c.ready);const i=failIndex>=0?failIndex:Math.min(3,pages.length-1);const p=pages[i];if(p){try{await p.screenshot({path:path.join(out,'failure-client-'+(i+1)+'.png'),timeout:3000});report.failureScreenshot={client:i+1,captured:true};}catch(err){report.failureScreenshot={client:i+1,captured:false,error:err.message};}}
 }
 finally{try{await stopAudioVideo();}catch(e){report.errors.push('recording: '+e.message)}if(recordMode){try{report.rawRecording={...(report.rawRecording||{}),file:path.basename(captureFile),bytes:(await fs.stat(captureFile)).size};}catch(e){report.rawRecording={error:e.message};}report.rawServerEvents=wire[0]?.events||[];try{report.rawPresentedEvents=await recordingPage?.evaluate(()=>window.__qaPresented)||[];report.rawRecording.recordStart=await recordingPage?.evaluate(()=>window.__qaRecordStart);}catch(e){report.captureEvidenceError=e.message;}}await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await Promise.all(browsers.map(b=>b.close().catch(()=>{})));server?.kill();await save();}
-console.log('RC1.8 QA ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
+console.log('RC1.9 QA ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
 if(report.errors.length)process.exitCode=1;
