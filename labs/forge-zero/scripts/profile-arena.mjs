@@ -18,7 +18,7 @@ async function run(legacy,quality){
  try{
   browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding']});
   const ctx=await browser.newContext({viewport:{width:1000,height:680},deviceScaleFactor:1});
-  await ctx.addInitScript(({legacy,quality})=>{window.__SPINBREAK_PERF_TEST={legacy};localStorage.setItem('spinbreak-graphics-quality',quality);},{legacy,quality});
+  await ctx.addInitScript(({legacy,quality})=>{window.__SPINBREAK_PERF_TEST={legacy,gpuFences:true};localStorage.setItem('spinbreak-graphics-quality',quality);},{legacy,quality});
   const p=await ctx.newPage();p.on('pageerror',e=>entry.errors.push(e.message));
   await p.goto(url,{waitUntil:'commit'});await wait(p,()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&window.SPINBREAK_BOOT?.state.renderer==='ready'&&window.SPINBREAK_RENDER_DIAGNOSTICS?.visualPipeline==='FORGE_SHARED_V11');
   await p.bringToFront();await p.selectOption('#graphicsQuality',quality);await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#cameraMode','arena');
