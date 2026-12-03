@@ -11,13 +11,14 @@ export function observeEntryBrowser(){
  };
  const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect(),c=getComputedStyle(e);return {x:r.x,y:r.y,w:r.width,h:r.height,bottom:r.bottom,right:r.right,display:c.display,visibility:c.visibility,opacity:c.opacity,text:e.textContent?.trim().slice(0,300)};};
  const visible=r=>r&&r.w>0&&r.h>0&&r.display!=='none'&&r.visibility==='visible'&&Number(r.opacity)>0&&r.x>=-1&&r.y>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&!document.hidden;
- let lastRAFKey=null;
+ let lastRAFKey=null,completedKey=null;
  function sample(){
   const s=window.SPINBREAK_3D_BRIDGE?.getMeta?.();if(!s?.room)return;
   const r=s.room;
   if(r.status==='lobby'&&r.players?.length===4&&r.players.every(p=>p.connected!==false&&p.ready!==false))report('lobby-ready',s,{players:r.players.map(p=>({id:p.id,ready:p.ready,connected:p.connected})),bots:r.bots});
   if(r.status==='results'){report('results',s);return;}
   if(r.status!=='playing')return;
+  const roundKey=r.code+':'+r.round;if(completedKey===roundKey)return;
   report('room-applied',s,{players:r.players?.map(p=>p.id),visibility:document.visibilityState});
   if(s.latest?.round===r.round&&s.latest?.fighters?.length===4)report('snapshot-applied',s,{seq:s.latest.seq,serverNow:s.latest.serverNow,time:s.latest.time,fighters:s.latest.fighters.map(f=>f.id)});
   const cards=[...document.querySelectorAll('#fightHud .hud-card')];
@@ -36,6 +37,7 @@ export function observeEntryBrowser(){
   }
   const d=window.SPINBREAK_RENDER_DIAGNOSTICS,p=window.SPINBREAK_PERF?.snapshot?.();
   if(d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model&&p?.scene?.room==='playing'&&p.renderCount>0)report('four-model-render-submitted',s,{seq:s.latest?.seq,models:d.models,own:d.own,activeModels:d.activeModels,missingModels:d.missingModels,scene:p.scene,renderCount:p.renderCount,method:'completed Three.js submission, not display refresh'});
+  if(good&&info.focus==='stageFrame'&&seen.has([r.code,r.round,'four-model-render-submitted'].join(':'))&&seen.has([r.code,r.round,'snapshot-applied'].join(':')))completedKey=roundKey;
  }
  // Independent DOM sampling. No await or screenshots in this loop.
  let scheduled=false;
@@ -69,7 +71,7 @@ export function summarizeEntry(report,code,round,expected=4){
   const rows=c.entryBrowser.filter(x=>x.room===code&&x.round===round);
   const milestone=k=>rows.find(x=>x.stage===k);
   const browser={roomApplied:milestone('room-applied'),snapshotApplied:milestone('snapshot-applied'),hudDOM:milestone('hud-dom'),hudVisible:milestone('hud-visible-layout'),stageFocused:milestone('stage-focused'),entryReady:milestone('entry-layout-ready'),entryRAF:milestone('entry-raf'),fourModels:milestone('four-model-render-submitted')};
-  const ready=!!(room&&tick&&start&&browser.roomApplied&&browser.snapshotApplied&&browser.hudDOM&&browser.hudVisible&&browser.stageFocused&&browser.entryReady&&browser.fourModels&&browser.fourModels.missingModels?.length===0&&browser.fourModels.own?.meshCount>0);
+  const ready=!!(room&&tick&&start&&browser.roomApplied&&browser.snapshotApplied&&browser.hudDOM&&browser.hudVisible&&browser.stageFocused&&browser.entryReady&&browser.fourModels&&browser.fourModels.missingModels?.length===0&&browser.fourModels.own?.meshCount>0&&(!browser.fourModels.own?.alive||browser.fourModels.own?.visible));
   return {client:c.client,startSent:sent.find(x=>x.stage==='start'),room,tick,start,browser,ready,missing:[...(!room?['wire-playing']:[]),...(!tick?['wire-first-tick']:[]),...(!start?['wire-start-event']:[]),...Object.entries(browser).filter(([k,v])=>!v&&k!=='entryRAF').map(([k])=>k)]};
  });
  return {room:code,round,clients,passed:clients.length===4&&clients.every(c=>c.ready)};
