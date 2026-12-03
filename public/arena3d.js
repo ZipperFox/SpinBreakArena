@@ -337,13 +337,15 @@ window.addEventListener('spinbreak-impact',e=>{
   const z=Number.isFinite(ev.y)?ev.y/40:(fighter?.y||0)/40;
   const top=st.tops?.find(t=>t.id===fighter?.top);
   const palette={wall:'#8de7ff',charge:'#d2fcff',counter:'#8fffe0',ko:'#ffcc82'};
-  const strength=ev.kind==='hit'?(ev.amount||100):ev.kind==='ko'?250:ev.kind==='charge'?185:ev.kind==='skill'?200:ev.kind==='counter'?215:86;
+  const contact=ev.kind==='hit'||ev.kind==='wall';
+  const strength=contact?(Number.isFinite(ev.amount)?ev.amount:0):ev.kind==='ko'?250:ev.kind==='charge'?185:ev.kind==='skill'?200:ev.kind==='counter'?215:86;
+  const power=contact?(ev.impactTier==='heavy'?Math.max(.98,Math.min(1.8,strength/160)):ev.impactTier==='medium'?.60:.25):Math.min(1.8,Math.max(.16,strength/135));
   const kind=ev.kind==='counter_ready'?'guard':ev.kind==='counter_success'?'counter':['rail','return'].includes(ev.kind)?'charge':ev.kind;
-  const velocity=Math.hypot(fighter?.vx||0,fighter?.vy||0);forgeFx.event(kind,{x,z,power:Math.min(1.8,Math.max(.16,strength/135)),color:palette[ev.kind]||top?.accent||'#ffd392',dx:velocity?(fighter.vx||0)/velocity:1,dz:velocity?(fighter.vy||0)/velocity:0});
-  if(['hit','wall','ko','counter','skill'].includes(kind))spawnFx(x,.48,z,palette[ev.kind]||top?.accent||'#ffd392',strength*.72,ev);
-  shake=Math.max(shake,Math.min(mobile?.23:.48,strength/650));
+  const velocity=Math.hypot(fighter?.vx||0,fighter?.vy||0);forgeFx.event(kind,{x,z,power,color:palette[ev.kind]||top?.accent||'#ffd392',dx:Number.isFinite(ev.dx)?ev.dx:velocity?(fighter.vx||0)/velocity:1,dz:Number.isFinite(ev.dz)?ev.dz:velocity?(fighter.vy||0)/velocity:0});
+  if(['hit','wall','ko','counter','skill'].includes(kind)&&(!contact||ev.impactTier==='heavy'))spawnFx(x,.48,z,palette[ev.kind]||top?.accent||'#ffd392',strength*.72,ev);
+  if(!contact||ev.impactTier==='heavy')shake=Math.max(shake,Math.min(mobile?.14:.32,strength/1000));
   // Render pause is cosmetic only, and must never alter the server-synchronized physics clock.
-  if(strength>175){freeze=Math.max(freeze,.055);impactFocus={x,z,life:.48,max:.48};}
+  if(contact&&ev.impactTier==='heavy'&&strength>=220){freeze=Math.max(freeze,.035);impactFocus={x,z,life:.32,max:.32};}
  }
 });
 document.getElementById('cameraMode')?.addEventListener('change',e=>{let v=e.target.value;camPitch=v==='top'?1.25:v==='low'?.48:.8;zoom=v==='top'?15.8:v==='low'?13.5:15;});
@@ -512,7 +514,7 @@ function loop(t){requestAnimationFrame(loop);const elapsed=Math.max(.001,(t-oldF
      group.userData.fighterId=p.id;scene.add(group);
      obj={group,targetP:new THREE.Vector3(),targetQ:new THREE.Quaternion(),motion:makeMotionLayer(top.color||'#6fefff'),
        badge:createFighterBadge(p,index,p.id===state.ownId?'#6af6ff':top.accent||top.color,p.id===state.ownId),lastX:0,lastZ:0};models.set(p.id,obj);}
-   obj.group.visible=!!p.alive||s?.time<5; // The UI now explicitly explains an early local KO.
+   obj.group.visible=!!p.alive; // The UI now explicitly explains an early local KO.
    obj.targetP.set((p.x||0)/40,visibleTopHeight(p),(p.y||0)/40);
    if(Array.isArray(p.q)){
       const q=new THREE.Quaternion(...p.q).normalize();
@@ -557,7 +559,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
  const framing=combatants===2?Math.min(zoom,13.8):zoom;
  // Keep *every living fighter*, including the local player, inside the camera.
  // High-speed rail returns at the rim otherwise disappear from the narrow phone view.
- const baseDist=(mobile?framing*1.05:framing)-push*(mobile?.35:.85);
+ const baseDist=(mobile?framing*1.05:framing)-push*(mobile?.15:.35);
  const dist=fitDistance(fighters,{yaw:cameraYaw,pitch,fov:cam.fov,aspect:cam.aspect,baseDistance:baseDist,maxDistance:36});
  const desired=new THREE.Vector3(Math.sin(cameraYaw)*Math.cos(pitch)*dist,Math.sin(pitch)*dist,Math.cos(cameraYaw)*Math.cos(pitch)*dist).add(center);
  if(shake>.001){desired.x+=(Math.random()-.5)*shake;desired.y+=(Math.random()-.5)*shake;shake*=Math.pow(.03,dt);}else shake=0;
@@ -568,6 +570,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
    const projection=projectPoint({x:myActor.x/40,y:visibleTopHeight(myActor),z:myActor.y/40},
        {yaw:cameraYaw,pitch,dist:cam.position.distanceTo(center),fov:cam.fov,aspect:cam.aspect,center});
    window.SPINBREAK_RENDER_DIAGNOSTICS.own.withinFrame=projection.visible;
+   window.SPINBREAK_RENDER_DIAGNOSTICS.framedIds=fighters.filter(p=>p.alive&&models.get(p.id)?.group.visible).filter(p=>{const v=models.get(p.id).group.position.clone().project(cam);return v.z>=-1&&v.z<=1&&Math.abs(v.x)<=.94&&Math.abs(v.y)<=.94;}).map(p=>p.id);
  }
  battleground.rotation.y=0;
  for(let i=effects.length-1;i>=0;i--){const p=effects[i];p.life-=dt;
