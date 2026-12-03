@@ -1,6 +1,7 @@
 'use strict';
 (() => {
 const $ = id => document.getElementById(id);
+const perf=window.SPINBREAK_PERF,legacy=!!perf?.config.legacy;let lastHudUpdate=-Infinity;let hudPending=false;
 const els = Object.fromEntries(['roster','profile','topType','bigTop','topName','topSkill','topStats','statTotal','typeFilters','netDot','netState','btnSound','soundText','bladeSelect','ratchetSelect','bitSelect','coreSelect','buildInfo','garage3d','paintSelect','paintReset','presetSelect','presetSave','presetLoad','launchPower','launchAngle','launchLane','launchPowerValue','launchAngleValue','stage','stageFrame','stageTitle','gameTimer','roundState','fightHud','centerOverlay','overlayPlay','impactBanner','eventToast','playerName','roomInput','btnCreate','btnJoin','roomMessage','lobbyHeading','lobbyStatus','roomCode','btnCopy','btnShare','participants','arenaSelect','arenaDescription','botCount','btnStart','btnAgain','btnLeave','scoreboard','combatLog','touchTarget','touchBurst','touchGuard','touchCounter','touchController','chaosSelect','anomalyStatus','arenaRosterStatus'].map(x=>[x,$(x)]));
 const ctx=els.stage.getContext('2d',{alpha:false});
 let soundEngine=window.SPINBREAK_FORGE_AUDIO||window.SPINBREAK_AUDIO?.create?.();
@@ -30,7 +31,7 @@ let portraitHintSeen=false,wasPlaying=false;
 try{portraitHintSeen=localStorage.getItem('spinbreak-portrait-hint-v1')==='1'}catch{}
 function applyOrientation(){document.body.classList.toggle('touch-device',touchDevice());if(innerWidth>=innerHeight||!touchDevice())$('rotateHint').hidden=true;}
 function dismissPortraitHint(){$('rotateHint').hidden=true;}
-function updateBattleLayout(playing){document.body.classList.toggle('round-playing',playing);applyOrientation();if(playing&&!wasPlaying&&touchDevice()&&innerHeight>innerWidth&&!portraitHintSeen){portraitHintSeen=true;try{localStorage.setItem('spinbreak-portrait-hint-v1','1')}catch{}$('rotateHint').hidden=false;}if(!playing)dismissPortraitHint();wasPlaying=playing;}
+function updateBattleLayout(playing){document.body.classList.toggle('round-playing',playing);if(playing&&!wasPlaying)lastHudUpdate=-Infinity;applyOrientation();if(playing&&!wasPlaying&&touchDevice()&&innerHeight>innerWidth&&!portraitHintSeen){portraitHintSeen=true;try{localStorage.setItem('spinbreak-portrait-hint-v1','1')}catch{}$('rotateHint').hidden=false;}if(!playing)dismissPortraitHint();wasPlaying=playing;}
 $('continuePortrait').addEventListener('click',dismissPortraitHint);window.addEventListener('resize',applyOrientation,{passive:true});applyOrientation();
 const queryRoom=(new URLSearchParams(location.search).get('room')||'').slice(0,5).toUpperCase();
 const saveSession=(token,code)=>{try{sessionStorage.setItem(storageKey,JSON.stringify({token,code}));}catch{}};
@@ -38,7 +39,7 @@ const readSession=()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)|
 const clearSession=()=>{try{sessionStorage.removeItem(storageKey);}catch{}};
 try{const previousName=localStorage.getItem('spinbreak-player-name');if(previousName)els.playerName.value=previousName;const b=JSON.parse(localStorage.getItem('spinbreak-build-v4')||'null');if(b?.top)selected=b.top;if(b?.ratchet)build.ratchet=b.ratchet;if(b?.bit)build.bit=b.bit;if(b?.core)build.core=b.core;if(/^#[0-9a-f]{6}$/i.test(b?.paint||''))build.paint=b.paint;const l=JSON.parse(localStorage.getItem('spinbreak-launch-v9')||'null');if(l)launch={power:Math.max(55,Math.min(100,+l.power||85)),angle:Math.max(-40,Math.min(40,+l.angle||0)),lane:[-1,0,1].includes(+l.lane)?+l.lane:0};}catch{}
 const input={charge:false,burst:false};let targetId=null;
-window.SPINBREAK_3D_BRIDGE={getState:()=>{const visual=presentationState();showSyncedEvents();return {latest:visual,room,tops,parts,selected,build,launch,ownId,targetId};},setTarget:id=>{if(latest?.fighters?.some(p=>p.id===id&&p.alive&&id!==ownId)){targetId=id;notify('鎖定 '+latest.fighters.find(p=>p.id===id).name);updateChargeUI();}}};
+window.SPINBREAK_3D_BRIDGE={getMeta:()=>({latest,room,tops,parts,selected,build,launch,ownId,targetId}),getState:()=>{const visual=presentationState();showSyncedEvents();return {latest:visual,room,tops,parts,selected,build,launch,ownId,targetId};},setTarget:id=>{if(latest?.fighters?.some(p=>p.id===id&&p.alive&&id!==ownId)){targetId=id;notify('鎖定 '+latest.fighters.find(p=>p.id===id).name);updateChargeUI();}}};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const hypot=(x,y)=>Math.hypot(x,y);
 const escapeHTML = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -59,7 +60,7 @@ function network(){
  reconnectTimer=setTimeout(network,2300);
  };
  sock.onerror=()=>{if(ws===sock)bootUpdate({network:'offline',detail:'WebSocket 連線錯誤，將自動重試。'});};
- sock.onmessage=e=>{if(ws!==sock)return;lastServerSeen=Date.now();let m;try{m=JSON.parse(e.data);onMessage(m);}catch(err){console.error(err);if(m?.t==='hello')bootUpdate({catalog:'failed',detail:'陀螺選單初始化錯誤：'+String(err.message).slice(0,100),error:String(err.message)});}};
+ sock.onmessage=e=>{if(ws!==sock)return;lastServerSeen=Date.now();let m;const begin=performance.now();try{m=JSON.parse(e.data);const parsed=performance.now();perf?.mark('networkJSON',parsed-begin);onMessage(m);perf?.mark(m.t==='tick'?'networkTickHandler':'networkEventHandler',performance.now()-parsed);}catch(err){console.error(err);if(m?.t==='hello')bootUpdate({catalog:'failed',detail:'陀螺選單初始化錯誤：'+String(err.message).slice(0,100),error:String(err.message)});}finally{perf?.mark('networkTotal',performance.now()-begin);}};
 }
 boot?.setRetry(()=>{clearTimeout(reconnectTimer);clearTimeout(helloTimer);clearTimeout(connectTimer);const old=ws;ws=null;try{old?.close()}catch{}network();});
 function inviteOverlay(){
@@ -77,12 +78,13 @@ function onMessage(m){switch(m.t){
  else if(room.status==='playing')hideOverlay();
  showMsg((m.resumed?'已恢復連線：':'已進入房間：')+room.code,'success');return;
  case 'room':{const oldStatus=room?.status,oldRound=room?.round;room=m.room;if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;}if(room.status==='playing'&&oldRound!==room.round){timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;}renderLobby();if(room.status==='playing')hideOverlay();return;}
- case 'tick':if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){renderAnomaly();els.gameTimer.textContent=formatTime(90-m.time);els.roundState.textContent='BATTLE LIVE';renderScores();renderHud();updateChargeUI();}return;
+ case 'tick':if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){refreshBattleHUD();}}}return;
  case 'event':if(m.kind==='start'){handleEvent(m);return;}if(Number.isFinite(m.at)&&Number.isFinite(m.round)){pendingEvents.push({...m,receivedAt:Date.now()});}else handleEvent(m);return;
  case 'result':clearTimeout(resultTimer);resultTimer=setTimeout(()=>showResults(m.results),Math.max(280,timeline.delayMs+140));return;
  case 'error':showMsg(m.msg,'error');notify(m.msg);if(queryRoom&&!room)inviteOverlay();return;
  case 'pong':timeline.pong(m);return;
 }}
+function refreshBattleHUD(){const t=performance.now();lastHudUpdate=t;hudPending=false;renderAnomaly();const timer=formatTime(90-latest.time);if(els.gameTimer.textContent!==timer)els.gameTimer.textContent=timer;if(els.roundState.textContent!=='BATTLE LIVE')els.roundState.textContent='BATTLE LIVE';renderScores();renderHud();updateChargeUI();perf?.mark('battleHUD',performance.now()-t);}
 function renderAnomaly(){
  const a=latest?.anomaly;
  if(!els.anomalyStatus)return;
@@ -182,7 +184,7 @@ function updateRosterStatus(){
  }else{el.textContent=`★ 你的陀螺在場上 · ${alive}/${count} 顆仍在旋轉`;}
  el.classList.toggle('warn',warning);
 }
-function renderScores(){updateRosterStatus();if(!latest?.fighters)return;els.scoreboard.innerHTML=[...latest.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin).map(p=>{const t=getTop(p.top);return `<div class="score-item ${p.alive?'':'dead'}" style="--sc:${t?.color||'#fff'}"><span class="score-name">${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</span><span class="score-value">${p.alive?p.spin+'% SPIN':'OUT'}</span></div>`;}).join('');}
+function renderScores(){updateRosterStatus();if(!latest?.fighters)return;const markup=[...latest.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin).map(p=>{const t=getTop(p.top);return `<div class="score-item ${p.alive?'':'dead'}" style="--sc:${t?.color||'#fff'}"><span class="score-name">${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</span><span class="score-value">${p.alive?p.spin+'% SPIN':'OUT'}</span></div>`;}).join('');if(legacy||els.scoreboard.dataset.lastMarkup!==markup){els.scoreboard.innerHTML=markup;els.scoreboard.dataset.lastMarkup=markup;}}
 function renderHud(){if(!latest?.fighters)return;const live=latest.fighters.filter(p=>p.alive);soundEngine?.speed?.(live.reduce((n,p)=>n+(p.rpm||0),0)/Math.max(1,live.length));els.fightHud.innerHTML=latest.fighters.map(p=>{const t=getTop(p.top);return `<div class="hud-card ${p.id===ownId?'me':''} ${p.alive?'':'dead'}" style="--pcolor:${t?.color||'#fff'}"><div class="hud-name">${p.id===ownId?'★ ':''}${escapeHTML(p.name)}</div><div class="hud-meters"><div class="hud-meter spin"><i style="width:${p.spin}%"></i></div></div><div class="hud-nums"><span>${Number.isFinite(p.rpm)?Math.round(p.rpm)+' RPM':'轉速 '+p.spin+'%'}</span><span>${p.alive?(p.wobble>45?'不穩定':'旋轉中'):(p.reason||'淘汰')}</span></div></div>`;}).join('');}
 // V5: no movement controls. Each command is a one-shot, server-authoritative skill.
 function selectNextTarget(){
@@ -326,6 +328,6 @@ function frame(now){if(window.SPIN3D_READY){requestAnimationFrame(frame);return;
  const visual=presentationState();if(visual?.fighters&&(room?.status==='playing'||room?.status==='results')){const ids=new Set();for(const p of visual.fighters){ids.add(p.id);let v=vis[p.id];if(!v){v=vis[p.id]={x:p.x,y:p.y};}v.x=p.x;v.y=p.y;const t=getTop(p.top);if(t)drawTop({...p,x:v.x,y:v.y},t,playTime,dt);}
  for(const id of Object.keys(trails))if(!ids.has(id))delete trails[id];}else if(tops.length)introDuel(playTime);
  drawWaves(dt);drawParticles(dt);ctx.restore();if(flash>0){flash-=dt;ctx.save();ctx.fillStyle=`rgba(255,246,227,${flash*.4})`;ctx.fillRect(0,0,W,H);ctx.restore();}requestAnimationFrame(frame);}
-window.addEventListener('visibilitychange',()=>{if(!document.hidden&&ws?.readyState===WebSocket.OPEN)send({t:'ping',sentAt:Date.now()});});
+window.addEventListener('visibilitychange',()=>{if(!document.hidden&&ws?.readyState===WebSocket.OPEN){send({t:'ping',sentAt:Date.now()});if(hudPending&&room?.status==='playing'&&latest)refreshBattleHUD();}});
 network();setInterval(()=>{if(ws?.readyState===WebSocket.OPEN){if(Date.now()-lastServerSeen>50000)ws.close();else send({t:'ping',sentAt:Date.now()});}},8000);requestAnimationFrame(frame);
 })();
