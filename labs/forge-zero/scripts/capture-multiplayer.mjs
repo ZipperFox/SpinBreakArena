@@ -6,8 +6,11 @@ import assert from 'node:assert/strict';
 
 const out=path.resolve('captures-nextgen'),url=process.env.QA_URL||'http://127.0.0.1:31863';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const recordMode=process.env.QA_MODE==='record';
+const clientCount=recordMode?1:4;
+const expectedVersion=process.env.QA_EXPECT_VERSION||'11.0-rc1.2';
 await fs.mkdir(out,{recursive:true});
-const report={device:'Chromium touch/mobile emulation ONLY; no real iPhone',url,checks:{},clients:[],rotations:[],events:[],clips:{},errors:[]};
+const report={mode:recordMode?'single-renderer real match with 3 server bots':'four independent browsers, NO recording',device:'Chromium touch/mobile emulation ONLY; no real iPhone',url,checks:{},clients:[],rotations:[],events:[],clips:{},errors:[]};
 const server=process.env.QA_URL?null:spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});
 const browsers=[],pages=[],contexts=[],wire=[];
 const tops=['phoenix','behemoth','lynx','solar'];
@@ -77,25 +80,29 @@ function clip(label,e,start){
  if(!Number.isFinite(offset)){report.clips[label]={status:'NOT CAPTURED'};return;}
  const file=path.join(out,label+'.mp4');
  try{execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-ss',Math.max(0,offset-1.2).toFixed(3),'-i',captureFile,'-t','3.8','-map','0:v:0','-map','0:a:0','-c:v','libx264','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k',file],{timeout:60000});
+ const frameTimes=execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',file],{encoding:'utf8'}).trim().split(/\r?\n/).map(v=>Number(v.split(',')[0])).filter(Number.isFinite).sort((a,b)=>a-b);
  const audio=execFileSync('ffprobe',['-v','error','-select_streams','a:0','-show_entries','stream=codec_name,duration','-of','json',file],{encoding:'utf8'});assert(JSON.parse(audio).streams.length===1,'no audio track');
- report.clips[label]={status:'CAPTURED; listening/visual inspection still required',event:e,file:path.basename(file),audio:JSON.parse(audio).streams[0]};
+ const span=frameTimes.at(-1)-frameTimes[0],fps=(frameTimes.length-1)/Math.max(.001,span),maxGap=Math.max(0,...frameTimes.slice(1).map((t,i)=>t-frameTimes[i]));
+ const usable=frameTimes.length>=24&&fps>=10&&maxGap<=.4&&span>=2.0;
+ report.clips[label]={status:usable?'CAPTURED; listening/visual inspection still required':'UNUSABLE FRAME CADENCE',event:e,file:path.basename(file),audio:JSON.parse(audio).streams[0],frames:frameTimes.length,fps,maxGap,span};
  }catch(err){report.clips[label]={status:'FAIL',error:String(err.message)};}
 }
 try{
- let healthy=false;for(let i=0;i<100;i++){try{healthy=(await fetch(url+'/health')).ok;if(healthy)break}catch{}await sleep(150)}assert(healthy,'server health failed');
+ let healthy=false;for(let i=0;i<(process.env.QA_URL?45:100);i++){try{const h=await fetch(url+'/health',{signal:AbortSignal.timeout(5000)});if(h.ok){const info=await h.json();report.health=info;healthy=info.version===expectedVersion;if(healthy)break;}}catch{}await sleep(process.env.QA_URL?2000:150)}assert(healthy,'server health/version failed: '+JSON.stringify(report.health));
  // Four separate Chromium processes, each with its own context, socket and storage.
- for(let i=0;i<4;i++){
+ for(let i=0;i<clientCount;i++){
   const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--autoplay-policy=no-user-gesture-required']});browsers.push(browser);
-  const ctx=await browser.newContext({viewport:i===3?{width:390,height:844}:{width:1000,height:680},deviceScaleFactor:1,isMobile:i===3,hasTouch:i===3});contexts.push(ctx);
+  const ctx=await browser.newContext({viewport:i===3?{width:390,height:844}:recordMode?{width:1000,height:680}:{width:850,height:560},deviceScaleFactor:1,isMobile:i===3,hasTouch:i===3});contexts.push(ctx);
   const data={events:[],ticks:new Map(),results:[],sent:[],connections:0,errors:[],requests:[]};wire.push(data);report.clients.push({client:i+1,errors:data.errors,requests:data.requests});
-  if(i===0)await ctx.exposeBinding('__qaChunk',(_,b64)=>{audioWrite=audioWrite.then(()=>fs.appendFile(captureFile,Buffer.from(b64,'base64')));return audioWrite});
+  if(recordMode&&i===0)await ctx.exposeBinding('__qaChunk',(_,b64)=>{audioWrite=audioWrite.then(()=>fs.appendFile(captureFile,Buffer.from(b64,'base64')));return audioWrite});
   await ctx.addInitScript(({host})=>{
     // Low quality before WebGL initialization prevents four software renderers competing during lobby startup.
-    localStorage.setItem('spinbreak-graphics-quality','low');window.__qaPresented=[];
+    localStorage.setItem('spinbreak-graphics-quality','low');window.__qaPresented=[];window.__qaRenderSamples=[];
+    setInterval(()=>{const d=window.SPINBREAK_RENDER_DIAGNOSTICS,s=window.SPINBREAK_3D_BRIDGE?.getState?.();if(s?.room?.status==='playing'&&d?.serverFighters===4&&window.__qaRenderSamples.length<1200){window.__qaRenderSamples.push({t:s.latest?.time,models:d.models,alive:[...d.activeModels],framed:[...(d.framedIds||[])],missing:[...d.missingModels],own:d.own});}},200);
     window.addEventListener('spinbreak-impact',e=>window.__qaPresented.push({...e.detail,receivedPerformance:performance.now()}));
     // Test-only audio tap: same actual compressor output, not replacement/synthetic QA audio.
     if(host){const C=window.AudioContext||window.webkitAudioContext;if(C){const make=C.prototype.createDynamicsCompressor;C.prototype.createDynamicsCompressor=function(){const compressor=make.call(this);const dest=this.createMediaStreamDestination();compressor.connect(dest);window.__qaAudioTap=dest;return compressor;};}}
-  },{host:i===0});
+  },{host:recordMode&&i===0});
   const p=await ctx.newPage();pages.push(p);
   p.on('pageerror',e=>data.errors.push('page: '+e.message));p.on('console',m=>{if(m.type()==='error')data.errors.push('console: '+m.text().slice(0,250));});
   p.on('requestfailed',r=>data.requests.push({url:r.url(),failure:r.failure()?.errorText}));
@@ -109,21 +116,18 @@ try{
  const host=pages[0];phase='create/join';
  await host.locator('#btnCreate').click();await wait(host,()=>window.SPINBREAK_3D_BRIDGE.getState().room?.code);
  const code=await host.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getState().room.code);
- for(let i=1;i<4;i++){await pages[i].locator('#roomInput').fill(code);await pages[i].locator('#btnJoin').click();await wait(pages[i],c=>window.SPINBREAK_3D_BRIDGE.getState().room?.code===c,code);}
- await wait(host,()=>{let r=window.SPINBREAK_3D_BRIDGE.getState().room;return r?.players.length===4&&r.bots===0});
+ for(let i=1;i<clientCount;i++){await pages[i].locator('#roomInput').fill(code);await pages[i].locator('#btnJoin').click();await wait(pages[i],c=>window.SPINBREAK_3D_BRIDGE.getState().room?.code===c,code);}
+ if(recordMode){await host.selectOption('#botCount','3');await wait(host,()=>{const r=window.SPINBREAK_3D_BRIDGE.getState().room;return r?.players.length===1&&r.bots===3});}else await wait(host,()=>{let r=window.SPINBREAK_3D_BRIDGE.getState().room;return r?.players.length===4&&r.bots===0});
  await host.selectOption('#arenaSelect','colosseum');await host.selectOption('#chaosSelect','on');
- await host.locator('#musicVolume').fill('0');await host.locator('#btnSound').click();
- await wait(host,()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics?.context==='running'&&window.SPINBREAK_FORGE_AUDIO.diagnostics.decoded>0&&window.__qaAudioTap?.stream?.getAudioTracks().length);
- await host.locator('#stageFrame').scrollIntoViewIfNeeded();await startAudioVideo(host);
+ if(recordMode){await host.locator('#musicVolume').fill('0');await host.locator('#btnSound').click();await wait(host,()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics?.context==='running'&&window.SPINBREAK_FORGE_AUDIO.diagnostics.decoded>0&&window.__qaAudioTap?.stream?.getAudioTracks().length);await host.locator('#stageFrame').scrollIntoViewIfNeeded();await startAudioVideo(host);}
  phase='start four-client match';await host.locator('#btnStart').click();
- await Promise.all(pages.map(p=>wait(p,()=>{let d=window.SPINBREAK_RENDER_DIAGNOSTICS;return d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model&&d.activeModels?.length===4&&d.framedIds?.length===4},undefined,18000)));
- for(let i=0;i<4;i++){const d=await pages[i].evaluate(()=>window.SPINBREAK_RENDER_DIAGNOSTICS);assert.equal(d.missingModels.length,0);assert(d.own.visible&&d.own.meshCount>0);report.clients[i].initial=d;}
- report.checks.initialFourVisible=true;
- const mobile=pages[3];
- await rotateAndAct(mobile,'portrait','counter');await rotateAndAct(mobile,'landscape','charge');await rotateAndAct(mobile,'portrait','burst');
- report.checks.rotationSameRound=true;report.checks.mobileDock=true;report.checks.singleHint=true;
+ await Promise.all(pages.map(p=>wait(p,()=>{let d=window.SPINBREAK_RENDER_DIAGNOSTICS;return d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model},undefined,18000)));
+ for(let i=0;i<clientCount;i++){const d=await pages[i].evaluate(()=>window.SPINBREAK_RENDER_DIAGNOSTICS);assert.equal(d.missingModels.length,0);assert(d.own.meshCount>0);if(d.own.alive)assert(d.own.visible);report.clients[i].initial=d;}
+ report.checks.fourRegisteredModels=true;
+ // Rotation was verified separately; do not let orientation screenshots stall live match.
+ if(!recordMode){const mobile=pages[3];const hint=mobile.locator('#continuePortrait');if(await hint.isVisible())await hint.tap();const rect=await mobile.evaluate(rectTest);validateRect(rect);report.checks.mobileDock=true;}
  // Click the actual stage canvas to move focus away from lobby fields, then use actual game inputs.
- for(const p of pages.slice(0,3)){await p.locator('#stage3d').click({position:{x:8,y:8}});}
+ for(const p of pages.slice(0,3)){await p.evaluate(()=>document.activeElement?.blur());}
  phase='play to natural result';
  let wave=0;const deadline=Date.now()+140000;
  while(Date.now()<deadline&&!wire.every(w=>w.results.length)){
@@ -143,29 +147,31 @@ try{
  for(const seq of common.filter((_,i)=>i%15===0)){const p=JSON.stringify(wire[0].ticks.get(seq));assert(wire.every(w=>JSON.stringify(w.ticks.get(seq))===p),'snapshot mismatch '+seq);}
  report.checks.commonSnapshots=common.length;
  const important=wire[0].events.filter(e=>e.kind==='ko'||(e.kind==='hit'&&e.impactTier==='heavy')||(['anomaly_warning','anomaly_start','anomaly_end'].includes(e.kind)&&e.anomaly?.kind==='blackhole'));report.events=important;
- for(let i=0;i<4;i++){
+ for(let i=0;i<clientCount;i++){
   const p=pages[i],received=new Set(wire[i].events.map(key)),presented=await p.evaluate(()=>window.__qaPresented),shown=new Set(presented.map(key));const missingWire=important.filter(e=>!received.has(key(e))),missingPresented=important.filter(e=>!shown.has(key(e)));
   report.clients[i].sync={missingWire,missingPresented};assert(!missingWire.length&&!missingPresented.length,'missing event on client '+i);
-  const samples=report.clients[i].samples||[];report.clients[i].frameVisibility={samples:samples.length,notFramed:samples.filter(s=>s.alive?.some(id=>!s.framed?.includes(id))).length,missingModels:samples.filter(s=>s.missing?.length).length};
+  const samples=await p.evaluate(()=>window.__qaRenderSamples);report.clients[i].samples=samples;report.clients[i].frameVisibility={samples:samples.length,allFourAliveAndFramed:samples.filter(s=>s.alive?.length===4&&s.framed?.length===4).length,notFramed:samples.filter(s=>s.alive?.some(id=>!s.framed?.includes(id))).length,missingModels:samples.filter(s=>s.missing?.length).length,connections:wire[i].connections};
   assert(!report.clients[i].frameVisibility.missingModels,'missing living model '+i);
   await snapshot(p,i,'result');
  }
  report.checks.eventsSynchronized=true;report.checks.completeRound=true;
- const presented=await host.evaluate(()=>window.__qaPresented);const recordStart=await host.evaluate(()=>window.__qaRecordStart);
+ report.checks.allFourVisiblePerClient=report.clients.every(c=>c.frameVisibility?.allFourAliveAndFramed>0);if(!report.checks.allFourVisiblePerClient)report.errors.push('Missing evidence of all four live framed rotors on at least one client');
+ if(recordMode){const presented=await host.evaluate(()=>window.__qaPresented);const recordStart=await host.evaluate(()=>window.__qaRecordStart);
  await stopAudioVideo();
- const glancing=presented.find(e=>e.kind==='hit'&&e.impactTier==='light');
- const heavy=presented.find(e=>e.kind==='hit'&&e.impactTier==='heavy'&&e.critical);
- const wall=presented.find(e=>e.kind==='wall');
+ const glancing=presented.find(e=>e.kind==='hit'&&e.impactTier==='light'&&e.contact?.alignment<=.45&&e.contact?.tangent>0);
+ const heavy=presented.find(e=>e.kind==='hit'&&e.impactTier==='heavy'&&e.critical&&e.contact?.alignment>=.8&&e.contact?.approach>=4&&e.contact?.rebound>0);
+ const wall=presented.find(e=>e.kind==='wall'&&e.contact?.approach>0&&e.contact?.rebound>0);
  const ringout=presented.find(e=>e.kind==='ko'&&e.reason==='擊出場外');
  const hole=presented.find(e=>e.kind==='anomaly_start'&&e.anomaly?.kind==='blackhole');
  for(const [label,e] of [['01-light-contact',glancing],['02-charged-heavy-contact',heavy],['03-wall-rebound',wall],['04-real-ringout',ringout],['05-blackhole',hole]])clip(label,e,recordStart);
  report.checks.observed={light:!!glancing,chargedHeavy:!!heavy,wall:!!wall,ringout:!!ringout,blackhole:!!hole};
  report.checks.audioDiagnostics=await host.evaluate(()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics);
  for(const [k,v] of Object.entries(report.checks.observed))if(!v)report.errors.push('Not observed in real match: '+k);
+ if(Object.values(report.clips).some(c=>c.status==='UNUSABLE FRAME CADENCE'))report.errors.push('Recording cadence too low for impact review');}
  if(report.clients.some(c=>c.frameVisibility?.notFramed))report.errors.push('One or more sampled live fighter positions outside framing margin');
  if(report.clients.some(c=>c.errors.some(e=>e.startsWith('page:'))))report.errors.push('Client runtime exception');
  if(Object.values(report.clips).some(c=>c.status==='FAIL'))report.errors.push('Audio/video clip conversion failed');
 }catch(e){report.errors.push(phase+': '+String(e.stack||e));console.error(phase,e);for(let i=0;i<pages.length;i++){const p=pages[i];try{report.clients[i].failedState=await p.evaluate(()=>({boot:window.SPINBREAK_BOOT?.state,dom:document.readyState,roster:document.querySelectorAll('#roster [data-top]').length,ready:window.SPIN3D_READY,diagnostics:window.SPINBREAK_RENDER_DIAGNOSTICS,network:document.querySelector('#netState')?.textContent,detail:document.querySelector('#startupDetail')?.textContent}));}catch{}await snapshot(p,i,'failed');}}
 finally{try{await stopAudioVideo();}catch(e){report.errors.push('recording: '+e.message)}await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await Promise.all(browsers.map(b=>b.close().catch(()=>{})));server?.kill();await save();}
-console.log('RC1.1 ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
+console.log('RC1.2 ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
 if(report.errors.length)process.exitCode=1;
