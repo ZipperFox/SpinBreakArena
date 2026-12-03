@@ -64,7 +64,7 @@ async function checkedTap(p,id,identity){
       await bounded(pending,Math.max(1,deadline-Date.now()),type+' '+id);
     };
     try{
-      await command('touchStart',[{x:now.x,y:now.y,id:1,radiusX:1,radiusY:1,force:1}]);
+      await command('touchStart',[{x:now.x,y:now.y,id:1,radiusX:1,radiusY:1}]);
       await command('touchEnd',[]);
       while(Date.now()<deadline&&!rows.slice(startIndex).some(x=>x.kind==='dom-input'&&x.type==='click'&&x.id===id&&x.trusted))await sleep(40);
       attempt.domEvents=rows.slice(startIndex).filter(x=>x.kind==='dom-input');
@@ -286,15 +286,17 @@ try{
  const common=[...wire[0].ticks.keys()].filter(seq=>wire.every(w=>w.ticks.has(seq)));assert(common.length>=10);
  for(const seq of common.filter((_,i)=>i%15===0)){const p=JSON.stringify(wire[0].ticks.get(seq));assert(wire.every(w=>JSON.stringify(w.ticks.get(seq))===p),'snapshot mismatch '+seq);}
  report.checks.commonSnapshots=common.length;
- const allEvents=[...new Map(wire.flatMap(w=>w.events).map(e=>[key(e),e])).values()];const important=allEvents.filter(e=>e.kind==='ko'||(e.kind==='hit'&&e.impactTier==='heavy')||(['anomaly_warning','anomaly_start','anomaly_end'].includes(e.kind)&&e.anomaly?.kind==='blackhole'));report.events=important;
+ const allEvents=[...new Map(wire.flatMap(w=>w.events).filter(e=>recordMode||e.round===gateRound).map(e=>[key(e),e])).values()];const important=allEvents.filter(e=>e.kind==='ko'||(e.kind==='hit'&&e.impactTier==='heavy')||(['anomaly_warning','anomaly_start','anomaly_end'].includes(e.kind)&&e.anomaly?.kind==='blackhole'));report.events=important;
  for(let i=0;i<clientCount;i++){
-  const p=pages[i],client=report.clients[i],received=new Set(wire[i].events.map(key)),browserReceived=new Set(client.audit.filter(x=>x.kind==='browser-wire'&&x.message.t==='event').map(x=>key(x.message))),presented=await p.evaluate(()=>window.__qaPresented),shown=new Set(presented.map(key));
+  const p=pages[i],client=report.clients[i],received=new Set(wire[i].events.map(key)),browserMessages=client.audit.filter(x=>x.kind==='browser-wire'&&x.message.t==='event').map(x=>x.message),browserReceived=new Set(browserMessages.map(key));
+  let presented;try{presented=await bounded(p.evaluate(()=>window.__qaPresented),2500,'read presented events client '+(i+1));}catch(e){client.presentationReadError=e.message;presented=client.audit.filter(x=>x.kind==='presented').map(x=>x.message);report.errors.push('Client '+(i+1)+' final presentation read failed: '+e.message);}
+  const shown=new Set(presented.map(key));
   const missingWire=important.filter(e=>!received.has(key(e))),missingBrowser=inputQA?important.filter(e=>!browserReceived.has(key(e))):[],missingPresented=important.filter(e=>!shown.has(key(e)));
-  const payloadMismatch=important.filter(e=>wire[i].events.some(x=>key(x)===key(e)&&JSON.stringify(x)!==JSON.stringify(e)));
+  const payloadMismatch=important.filter(e=>[...wire[i].events,...browserMessages].some(x=>key(x)===key(e)&&JSON.stringify(x)!==JSON.stringify(e)));
   client.rawWireEvents=wire[i].events;client.rawPresentedEvents=presented;
   client.sync={playerId:client.wireHello?.id,missingWire,missingBrowser,missingPresented,payloadMismatch};
   if(missingWire.length||missingBrowser.length||missingPresented.length||payloadMismatch.length)report.errors.push('Client '+(i+1)+' ('+client.wireHello?.id+') event mismatch: '+JSON.stringify({wire:missingWire.map(key),browser:missingBrowser.map(key),presented:missingPresented.map(key),payload:payloadMismatch.map(key)}));
-  const samples=await p.evaluate(()=>window.__qaRenderSamples);report.clients[i].samples=samples;report.clients[i].frameVisibility={samples:samples.length,allFourAliveAndFramed:samples.filter(s=>s.alive?.length===4&&s.framed?.length===4).length,notFramed:samples.filter(s=>s.alive?.some(id=>!s.framed?.includes(id))).length,missingModels:samples.filter(s=>s.missing?.length).length,connections:wire[i].connections};
+  let samples;try{samples=await bounded(p.evaluate(()=>window.__qaRenderSamples),2500,'render samples client '+(i+1));}catch(e){client.renderSampleReadError=e.message;samples=[];report.errors.push('Client '+(i+1)+' render sample read failed: '+e.message);}report.clients[i].samples=samples;report.clients[i].frameVisibility={samples:samples.length,allFourAliveAndFramed:samples.filter(s=>s.alive?.length===4&&s.framed?.length===4).length,notFramed:samples.filter(s=>s.alive?.some(id=>!s.framed?.includes(id))).length,missingModels:samples.filter(s=>s.missing?.length).length,connections:wire[i].connections,distinctRenderSubmissions:new Set(samples.map(s=>s.renderCount).filter(Number.isFinite)).size,distinctAllFourFramedSubmissions:new Set(samples.filter(s=>s.alive?.length===4&&s.framed?.length===4).map(s=>s.renderCount).filter(Number.isFinite)).size};
   assert(!report.clients[i].frameVisibility.missingModels,'missing living model '+i);
   
  }
