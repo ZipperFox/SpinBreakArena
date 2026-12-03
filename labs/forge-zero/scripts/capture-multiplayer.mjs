@@ -80,10 +80,11 @@ function clip(label,e,start){
  if(!Number.isFinite(offset)){report.clips[label]={status:'NOT CAPTURED'};return;}
  const file=path.join(out,label+'.mp4');
  try{execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-ss',Math.max(0,offset-1.2).toFixed(3),'-i',captureFile,'-t','3.8','-map','0:v:0','-map','0:a:0','-c:v','libx264','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k',file],{timeout:60000});
- const frameTimes=execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',file],{encoding:'utf8'}).trim().split(/\r?\n/).map(v=>Number(v.split(',')[0])).filter(Number.isFinite).sort((a,b)=>a-b);
+ const from=Math.max(0,offset-1.2),until=from+3.8;
+ const frameTimes=execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',captureFile],{encoding:'utf8'}).trim().split(/\r?\n/).map(v=>Number(v.split(',')[0])).filter(v=>Number.isFinite(v)&&v>=from&&v<=until).sort((a,b)=>a-b);
  const audio=execFileSync('ffprobe',['-v','error','-select_streams','a:0','-show_entries','stream=codec_name,duration','-of','json',file],{encoding:'utf8'});assert(JSON.parse(audio).streams.length===1,'no audio track');
  const span=frameTimes.at(-1)-frameTimes[0],fps=(frameTimes.length-1)/Math.max(.001,span),maxGap=Math.max(0,...frameTimes.slice(1).map((t,i)=>t-frameTimes[i]));
- const usable=frameTimes.length>=24&&fps>=10&&maxGap<=.4&&span>=2.0;
+ const usable=frameTimes.length>=24&&fps>=10&&maxGap<=.4&&span>=2.0; // count source frames, never interpolated/duplicated MP4 frames
  report.clips[label]={status:usable?'CAPTURED; listening/visual inspection still required':'UNUSABLE FRAME CADENCE',event:e,file:path.basename(file),audio:JSON.parse(audio).streams[0],frames:frameTimes.length,fps,maxGap,span};
  }catch(err){report.clips[label]={status:'FAIL',error:String(err.message)};}
 }
@@ -149,12 +150,12 @@ try{
  const important=wire[0].events.filter(e=>e.kind==='ko'||(e.kind==='hit'&&e.impactTier==='heavy')||(['anomaly_warning','anomaly_start','anomaly_end'].includes(e.kind)&&e.anomaly?.kind==='blackhole'));report.events=important;
  for(let i=0;i<clientCount;i++){
   const p=pages[i],received=new Set(wire[i].events.map(key)),presented=await p.evaluate(()=>window.__qaPresented),shown=new Set(presented.map(key));const missingWire=important.filter(e=>!received.has(key(e))),missingPresented=important.filter(e=>!shown.has(key(e)));
-  report.clients[i].sync={missingWire,missingPresented};assert(!missingWire.length&&!missingPresented.length,'missing event on client '+i);
+  report.clients[i].sync={missingWire,missingPresented};if(missingWire.length||missingPresented.length)report.errors.push('Missing event on client '+i);
   const samples=await p.evaluate(()=>window.__qaRenderSamples);report.clients[i].samples=samples;report.clients[i].frameVisibility={samples:samples.length,allFourAliveAndFramed:samples.filter(s=>s.alive?.length===4&&s.framed?.length===4).length,notFramed:samples.filter(s=>s.alive?.some(id=>!s.framed?.includes(id))).length,missingModels:samples.filter(s=>s.missing?.length).length,connections:wire[i].connections};
   assert(!report.clients[i].frameVisibility.missingModels,'missing living model '+i);
-  await snapshot(p,i,'result');
+  if(recordMode)await snapshot(p,i,'result');
  }
- report.checks.eventsSynchronized=true;report.checks.completeRound=true;
+ report.checks.eventsSynchronized=report.clients.every(c=>!c.sync?.missingWire?.length&&!c.sync?.missingPresented?.length);report.checks.completeRound=true;
  report.checks.allFourVisiblePerClient=report.clients.every(c=>c.frameVisibility?.allFourAliveAndFramed>0);if(!report.checks.allFourVisiblePerClient)report.errors.push('Missing evidence of all four live framed rotors on at least one client');
  if(recordMode){const presented=await host.evaluate(()=>window.__qaPresented);const recordStart=await host.evaluate(()=>window.__qaRecordStart);
  await stopAudioVideo();
