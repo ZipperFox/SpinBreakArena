@@ -345,11 +345,11 @@ window.addEventListener('spinbreak-impact',e=>{
   const strength=contact?(Number.isFinite(ev.amount)?ev.amount:0):ev.kind==='ko'?250:ev.kind==='charge'?185:ev.kind==='skill'?200:ev.kind==='counter'?215:86;
   const power=contact?(ev.impactTier==='heavy'?Math.max(.98,Math.min(1.8,strength/160)):ev.impactTier==='medium'?.60:.25):Math.min(1.8,Math.max(.16,strength/135));
   const kind=ev.kind==='counter_ready'?'guard':ev.kind==='counter_success'?'counter':['rail','return'].includes(ev.kind)?'charge':ev.kind;
-  const velocity=Math.hypot(fighter?.vx||0,fighter?.vy||0);forgeFx.event(kind,{x,z,power,color:palette[ev.kind]||top?.accent||'#ffd392',dx:Number.isFinite(ev.dx)?ev.dx:velocity?(fighter.vx||0)/velocity:1,dz:Number.isFinite(ev.dz)?ev.dz:velocity?(fighter.vy||0)/velocity:0});
+  const velocity=Math.hypot(fighter?.vx||0,fighter?.vy||0);forgeFx.event(kind,{x,z,power,color:palette[ev.kind]||top?.accent||'#ffd392',dx:Number.isFinite(ev.dx)?(ev.contact?.alignment<.45&&ev.kind==='hit'?-ev.dz:ev.dx):velocity?(fighter.vx||0)/velocity:1,dz:Number.isFinite(ev.dz)?(ev.contact?.alignment<.45&&ev.kind==='hit'?ev.dx:ev.dz):velocity?(fighter.vy||0)/velocity:0});
   if(['hit','wall','ko','counter','skill'].includes(kind)&&(!contact||ev.impactTier==='heavy'))spawnFx(x,.48,z,palette[ev.kind]||top?.accent||'#ffd392',strength*.72,ev);
-  if(!contact||ev.impactTier==='heavy')shake=Math.max(shake,Math.min(mobile?.14:.32,strength/1000));
+  if(!contact)shake=Math.max(shake,Math.min(mobile?.14:.32,strength/1000));
   // Render pause is cosmetic only, and must never alter the server-synchronized physics clock.
-  if(contact&&ev.impactTier==='heavy'&&strength>=220){freeze=Math.max(freeze,.035);impactFocus={x,z,life:.32,max:.32};}
+  // Keep contact camera stable: real rebound and directional metal sparks carry impact weight.
  }
 });
 document.getElementById('cameraMode')?.addEventListener('change',e=>{let v=e.target.value;camPitch=v==='top'?1.25:v==='low'?.48:.8;zoom=v==='top'?15.8:v==='low'?13.5:15;});
