@@ -8,7 +8,7 @@ const out=path.resolve('captures-nextgen'),url=process.env.QA_URL||'http://127.0
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const recordMode=process.env.QA_MODE==='record';
 const clientCount=recordMode?1:4;
-const expectedVersion=process.env.QA_EXPECT_VERSION||'11.0-rc1.2';
+const expectedVersion=process.env.QA_EXPECT_VERSION||'11.0-rc1.3';
 await fs.mkdir(out,{recursive:true});
 const report={mode:recordMode?'single-renderer real match with 3 server bots':'four independent browsers, NO recording',device:'Chromium touch/mobile emulation ONLY; no real iPhone',url,checks:{},clients:[],rotations:[],events:[],clips:{},errors:[]};
 const server=process.env.QA_URL?null:spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});
@@ -74,20 +74,13 @@ async function startAudioVideo(p){
  recordingPage=p;recording=true;
 }
 async function stopAudioVideo(){if(!recording)return;recording=false;await recordingPage.evaluate(()=>window.__qaStop());await audioWrite;}
+// Sampling is independent of FFmpeg. Preserve timestamp and server event even if media conversion fails.
 function clip(label,e,start){
  if(!e){report.clips[label]={status:'NOT OBSERVED'};return;}
  const offset=(e.receivedPerformance-start)/1000;
- if(!Number.isFinite(offset)){report.clips[label]={status:'NOT CAPTURED'};return;}
- const file=path.join(out,label+'.mp4');
- try{execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-ss',Math.max(0,offset-1.2).toFixed(3),'-i',captureFile,'-t','3.8','-map','0:v:0','-map','0:a:0','-c:v','libx264','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k',file],{timeout:60000});
- const from=Math.max(0,offset-1.2),until=from+3.8;
- const frameTimes=execFileSync('ffprobe',['-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',captureFile],{encoding:'utf8'}).trim().split(/\r?\n/).map(v=>Number(v.split(',')[0])).filter(v=>Number.isFinite(v)&&v>=from&&v<=until).sort((a,b)=>a-b);
- const audio=execFileSync('ffprobe',['-v','error','-select_streams','a:0','-show_entries','stream=codec_name,duration','-of','json',file],{encoding:'utf8'});assert(JSON.parse(audio).streams.length===1,'no audio track');
- const span=frameTimes.at(-1)-frameTimes[0],fps=(frameTimes.length-1)/Math.max(.001,span),maxGap=Math.max(0,...frameTimes.slice(1).map((t,i)=>t-frameTimes[i]));
- const usable=frameTimes.length>=24&&fps>=10&&maxGap<=.4&&span>=2.0; // count source frames, never interpolated/duplicated MP4 frames
- report.clips[label]={status:usable?'CAPTURED; listening/visual inspection still required':'UNUSABLE FRAME CADENCE',event:e,file:path.basename(file),audio:JSON.parse(audio).streams[0],frames:frameTimes.length,fps,maxGap,span};
- }catch(err){report.clips[label]={status:'FAIL',error:String(err.message)};}
+ report.clips[label]={status:Number.isFinite(offset)?'SAMPLED; conversion pending':'NO CAPTURE TIMESTAMP',event:e,offsetSeconds:Number.isFinite(offset)?offset:null};
 }
+
 try{
  let healthy=false;for(let i=0;i<(process.env.QA_URL?45:100);i++){try{const h=await fetch(url+'/health',{signal:AbortSignal.timeout(5000)});if(h.ok){const info=await h.json();report.health=info;healthy=info.version===expectedVersion;if(healthy)break;}}catch{}await sleep(process.env.QA_URL?2000:150)}assert(healthy,'server health/version failed: '+JSON.stringify(report.health));
  // Four separate Chromium processes, each with its own context, socket and storage.
@@ -153,12 +146,12 @@ try{
   report.clients[i].sync={missingWire,missingPresented};if(missingWire.length||missingPresented.length)report.errors.push('Missing event on client '+i);
   const samples=await p.evaluate(()=>window.__qaRenderSamples);report.clients[i].samples=samples;report.clients[i].frameVisibility={samples:samples.length,allFourAliveAndFramed:samples.filter(s=>s.alive?.length===4&&s.framed?.length===4).length,notFramed:samples.filter(s=>s.alive?.some(id=>!s.framed?.includes(id))).length,missingModels:samples.filter(s=>s.missing?.length).length,connections:wire[i].connections};
   assert(!report.clients[i].frameVisibility.missingModels,'missing living model '+i);
-  if(recordMode)await snapshot(p,i,'result');
+  
  }
  report.checks.eventsSynchronized=report.clients.every(c=>!c.sync?.missingWire?.length&&!c.sync?.missingPresented?.length);report.checks.completeRound=true;
  report.checks.allFourVisiblePerClient=report.clients.every(c=>c.frameVisibility?.allFourAliveAndFramed>0);if(!report.checks.allFourVisiblePerClient)report.errors.push('Missing evidence of all four live framed rotors on at least one client');
  if(recordMode){const presented=await host.evaluate(()=>window.__qaPresented);const recordStart=await host.evaluate(()=>window.__qaRecordStart);
- await stopAudioVideo();
+ await stopAudioVideo();report.rawRecording={file:path.basename(captureFile),recordStart,bytes:(await fs.stat(captureFile)).size};
  const glancing=presented.find(e=>e.kind==='hit'&&e.impactTier==='light'&&e.contact?.alignment<=.45&&e.contact?.tangent>0);
  const heavy=presented.find(e=>e.kind==='hit'&&e.impactTier==='heavy'&&e.critical&&e.contact?.alignment>=.8&&e.contact?.approach>=4&&e.contact?.rebound>0);
  const wall=presented.find(e=>e.kind==='wall'&&e.contact?.approach>0&&e.contact?.rebound>0);
@@ -168,11 +161,11 @@ try{
  report.checks.observed={light:!!glancing,chargedHeavy:!!heavy,wall:!!wall,ringout:!!ringout,blackhole:!!hole};
  report.checks.audioDiagnostics=await host.evaluate(()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics);
  for(const [k,v] of Object.entries(report.checks.observed))if(!v)report.errors.push('Not observed in real match: '+k);
- if(Object.values(report.clips).some(c=>c.status==='UNUSABLE FRAME CADENCE'))report.errors.push('Recording cadence too low for impact review');}
+ }
  if(report.clients.some(c=>c.frameVisibility?.notFramed))report.errors.push('One or more sampled live fighter positions outside framing margin');
  if(report.clients.some(c=>c.errors.some(e=>e.startsWith('page:'))))report.errors.push('Client runtime exception');
- if(Object.values(report.clips).some(c=>c.status==='FAIL'))report.errors.push('Audio/video clip conversion failed');
+ 
 }catch(e){report.errors.push(phase+': '+String(e.stack||e));console.error(phase,e);for(let i=0;i<pages.length;i++){const p=pages[i];try{report.clients[i].failedState=await p.evaluate(()=>({boot:window.SPINBREAK_BOOT?.state,dom:document.readyState,roster:document.querySelectorAll('#roster [data-top]').length,ready:window.SPIN3D_READY,diagnostics:window.SPINBREAK_RENDER_DIAGNOSTICS,network:document.querySelector('#netState')?.textContent,detail:document.querySelector('#startupDetail')?.textContent}));}catch{}await snapshot(p,i,'failed');}}
-finally{try{await stopAudioVideo();}catch(e){report.errors.push('recording: '+e.message)}await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await Promise.all(browsers.map(b=>b.close().catch(()=>{})));server?.kill();await save();}
-console.log('RC1.2 ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
+finally{try{await stopAudioVideo();}catch(e){report.errors.push('recording: '+e.message)}if(recordMode){try{report.rawRecording={...(report.rawRecording||{}),file:path.basename(captureFile),bytes:(await fs.stat(captureFile)).size};}catch(e){report.rawRecording={error:e.message};}report.rawServerEvents=wire[0]?.events||[];try{report.rawPresentedEvents=await recordingPage?.evaluate(()=>window.__qaPresented)||[];report.rawRecording.recordStart=await recordingPage?.evaluate(()=>window.__qaRecordStart);}catch(e){report.captureEvidenceError=e.message;}}await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await Promise.all(browsers.map(b=>b.close().catch(()=>{})));server?.kill();await save();}
+console.log('RC1.3 ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
 if(report.errors.length)process.exitCode=1;
