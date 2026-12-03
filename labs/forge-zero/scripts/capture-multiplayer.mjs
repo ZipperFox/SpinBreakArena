@@ -8,7 +8,7 @@ const out=path.resolve('captures-nextgen'),url=process.env.QA_URL||'http://127.0
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const recordMode=process.env.QA_MODE==='record';
 const clientCount=recordMode?1:4;
-const expectedVersion=process.env.QA_EXPECT_VERSION||'11.0-rc1.3';
+const expectedVersion=process.env.QA_EXPECT_VERSION||'11.0-rc1.4';
 await fs.mkdir(out,{recursive:true});
 const report={mode:recordMode?'single-renderer real match with 3 server bots':'four independent browsers, NO recording',device:'Chromium touch/mobile emulation ONLY; no real iPhone',url,checks:{},clients:[],rotations:[],events:[],clips:{},errors:[]};
 const server=process.env.QA_URL?null:spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});
@@ -19,7 +19,7 @@ const captureFile=path.join(out,'actual-game-with-audio.webm');
 let audioWrite=Promise.resolve(),recording=false,recordingPage,phase='health';
 const save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));
 const wait=(p,fn,arg,timeout=20000)=>p.waitForFunction(fn,arg,{timeout,polling:100});
-const rectTest=()=>{const rect=id=>{let e=document.getElementById(id),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom,display:s.display,visibility:s.visibility}};return {viewport:{w:innerWidth,h:innerHeight},stage:rect('stageFrame'),hud:rect('fightHud'),banner:rect('impactBanner'),dock:rect('touchController'),buttons:['touchTarget','touchCounter','touchGuard','touchBurst'].map(id=>({id,...rect(id)})),hint:!document.querySelector('#rotateHint').hidden}};
+const rectTest=()=>{const rect=id=>{let e=document.getElementById(id),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom,display:s.display,visibility:s.visibility}};return {viewport:{w:innerWidth,h:innerHeight},stage:rect('stageFrame'),hud:rect('fightHud'),banner:rect('impactBanner'),dock:rect('touchController'),buttons:['touchTarget','touchCounter','touchGuard','touchBurst'].map(id=>({id,...rect(id)})),hint:!document.querySelector('#rotateHint').hidden,focus:document.activeElement?.id,scrollY:scrollY,strip:rect('impactBanner')}};
 function validateRect(r){assert(r.stage.w>0&&r.stage.h>80,'arena too small');assert(r.hud.bottom<=r.stage.y+1,'HUD overlaps arena');assert(r.banner.bottom<=r.stage.y+1,'banner overlaps arena');assert(r.dock.y>=r.stage.bottom-1,'dock overlaps arena');for(const b of r.buttons){assert(b.display!=='none'&&b.visibility!=='hidden'&&b.w>=44&&b.h>=44,'hidden/small button '+b.id);assert(b.x>=-1&&b.y>=0&&b.right<=r.viewport.w+1&&b.bottom<=r.viewport.h+1,'button clipped '+b.id)}}
 function eventMatch(e,kind){return e.t==='event'&&e.kind===kind}
 async function snapshot(p,i,name){try{await p.screenshot({path:path.join(out,name+'-'+(i+1)+'.png'),timeout:10000});}catch(e){report.errors.push('screenshot '+name+': '+e.message)}}
@@ -114,14 +114,21 @@ try{
  if(recordMode){await host.selectOption('#botCount','3');await wait(host,()=>{const r=window.SPINBREAK_3D_BRIDGE.getState().room;return r?.players.length===1&&r.bots===3});}else await wait(host,()=>{let r=window.SPINBREAK_3D_BRIDGE.getState().room;return r?.players.length===4&&r.bots===0});
  await host.selectOption('#arenaSelect','colosseum');await host.selectOption('#chaosSelect','on');
  if(recordMode){await host.locator('#musicVolume').fill('0');await host.locator('#btnSound').click();await wait(host,()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics?.context==='running'&&window.SPINBREAK_FORGE_AUDIO.diagnostics.decoded>0&&window.__qaAudioTap?.stream?.getAudioTracks().length);await host.locator('#stageFrame').scrollIntoViewIfNeeded();await startAudioVideo(host);}
- phase='start four-client match';await host.locator('#btnStart').click();
+ phase='start four-client match';await host.locator('#btnStart').scrollIntoViewIfNeeded();report.entryBefore=await host.evaluate(rectTest);await host.locator('#btnStart').click();
+ // Inspect immediately after the real transition; never manually scroll or blur after start.
+ if(!recordMode){await Promise.all(pages.map(p=>wait(p,()=>document.body.classList.contains('round-playing')&&document.activeElement?.id==='stageFrame')));report.entry=await Promise.all(pages.map(p=>p.evaluate(rectTest)));await save();
+ for(let i=0;i<clientCount;i++){const v=report.entry[i];if(!(v.stage.y>=-1&&v.stage.bottom<=v.viewport.h+1&&v.hud.bottom<=v.stage.y+1&&v.banner.bottom<=v.stage.y+1)){await snapshot(pages[i],i,'entry-overlap');}assert(v.stage.y>=-1&&v.stage.bottom<=v.viewport.h+1,'stage outside viewport after start client '+i+': '+JSON.stringify(v));assert(v.hud.bottom<=v.stage.y+1,'HUD overlaps arena');assert(v.banner.bottom<=v.stage.y+1,'banner overlaps arena');}
+ const mobile=pages[3];const rect=report.entry[3];try{validateRect(rect);}catch(e){await snapshot(mobile,3,'portrait-entry-failure');throw e;}report.checks.mobileDock=true;report.checks.autoEntry=true;report.checks.stageKeyboardFocus=true;
+ // Save actual screenshots before changing orientation; don't block the live room on capture.
+ const screenshots=Promise.all([snapshot(host,0,'desktop-entry'),snapshot(mobile,3,'portrait-entry')]);
+ const hint=mobile.locator('#continuePortrait');if(await hint.isVisible())await hint.tap();
+ await screenshots;
+ }
  await Promise.all(pages.map(p=>wait(p,()=>{let d=window.SPINBREAK_RENDER_DIAGNOSTICS;return d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model},undefined,18000)));
  for(let i=0;i<clientCount;i++){const d=await pages[i].evaluate(()=>window.SPINBREAK_RENDER_DIAGNOSTICS);assert.equal(d.missingModels.length,0);assert(d.own.meshCount>0);if(d.own.alive)assert(d.own.visible);report.clients[i].initial=d;}
  report.checks.fourRegisteredModels=true;
  // Rotation was verified separately; do not let orientation screenshots stall live match.
- if(!recordMode){const mobile=pages[3];const hint=mobile.locator('#continuePortrait');if(await hint.isVisible())await hint.tap();const rect=await mobile.evaluate(rectTest);validateRect(rect);report.checks.mobileDock=true;}
- // Click the actual stage canvas to move focus away from lobby fields, then use actual game inputs.
- for(const p of pages.slice(0,3)){await p.evaluate(()=>document.activeElement?.blur());}
+ if(!recordMode){const mobile=pages[3];const rect=await mobile.evaluate(rectTest);report.portraitAfterHint=rect;await save();if(await mobile.evaluate(()=>document.body.classList.contains('round-playing'))){validateRect(rect);await mobile.setViewportSize({width:844,height:390});await wait(mobile,()=>innerWidth===844&&innerHeight===390);const landscape=await mobile.evaluate(rectTest);report.landscape=landscape;await save();try{validateRect(landscape);}catch(e){await snapshot(mobile,3,'landscape-failure');throw e;}await mobile.setViewportSize({width:390,height:844});await wait(mobile,()=>innerWidth===390&&innerHeight===844);report.portraitRestored=await mobile.evaluate(rectTest);validateRect(report.portraitRestored);report.checks.orientationLayout=true;}else report.orientationNote='round ended before live rotation';}
  phase='play to natural result';
  let wave=0;const deadline=Date.now()+140000;
  while(Date.now()<deadline&&!wire.every(w=>w.results.length)){
@@ -136,6 +143,7 @@ try{
  }
  assert(wire.every(w=>w.results.length),'not all four clients received results');
  await Promise.all(pages.map(p=>wait(p,()=>window.SPINBREAK_3D_BRIDGE.getState().room?.status==='results'&&!document.querySelector('#centerOverlay').classList.contains('hidden'))));await sleep(900);
+ report.checks.desktopKeyboardInput=wire.slice(0,3).every(w=>w.sent.some(m=>m.t==='input'));report.checks.mobileTouchInput=recordMode?null:wire[3].sent.some(m=>m.t==='input');if(!recordMode){assert(report.checks.desktopKeyboardInput,'desktop did not send keyboard action');assert(report.checks.mobileTouchInput,'mobile did not send touch action');}
  const ranks=wire.map(w=>JSON.stringify(w.results.at(-1).results));assert(ranks.every(x=>x===ranks[0]));assert.equal(wire[0].results.at(-1).results.length,4);report.ranks=wire[0].results.at(-1).results;report.checks.sameRanks=true;
  const common=[...wire[0].ticks.keys()].filter(seq=>wire.every(w=>w.ticks.has(seq)));assert(common.length>=10);
  for(const seq of common.filter((_,i)=>i%15===0)){const p=JSON.stringify(wire[0].ticks.get(seq));assert(wire.every(w=>JSON.stringify(w.ticks.get(seq))===p),'snapshot mismatch '+seq);}
