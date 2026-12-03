@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn,execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
-import {readEntryPage,observeEntryBrowser,entryRecorder,summarizeEntry} from './entry-gate.mjs';
+import {readEntryPage,observeEntryBrowser,directEntryBrowser,entryRecorder,summarizeEntry} from './entry-gate.mjs';
 
 const out=path.resolve(process.env.QA_OUT||'captures-nextgen'),url=process.env.QA_URL||'http://127.0.0.1:31863';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -18,7 +18,8 @@ const tops=['phoenix','behemoth','lynx','solar'];
 const key=e=>e.round+':'+e.seq;
 const captureFile=path.join(out,'actual-game-with-audio.webm');
 let audioWrite=Promise.resolve(),recording=false,recordingPage,phase='health';
-const save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));
+let saveChain=Promise.resolve();const save=()=>{const data=JSON.stringify(report,null,2);saveChain=saveChain.then(()=>fs.writeFile(path.join(out,'results.json'),data));return saveChain;};
+const bounded=(promise,ms,label)=>{let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' exceeded '+ms+'ms')),ms)})]).finally(()=>clearTimeout(timer));};
 const wait=(p,fn,arg,timeout=20000)=>p.waitForFunction(fn,arg,{timeout,polling:100});
 const rectTest=()=>{const rect=id=>{let e=document.getElementById(id),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom,display:s.display,visibility:s.visibility}};return {viewport:{w:innerWidth,h:innerHeight},stage:rect('stageFrame'),hud:rect('fightHud'),banner:rect('impactBanner'),dock:rect('touchController'),buttons:['touchTarget','touchCounter','touchGuard','touchBurst'].map(id=>({id,...rect(id)})),hint:!document.querySelector('#rotateHint').hidden,hintRect:rect('rotateHint'),hintButton:rect('continuePortrait'),entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.(),focus:document.activeElement?.id,scrollY:scrollY,strip:rect('impactBanner')}};
 function validateRect(r){assert(r.stage.w>0&&r.stage.h>80,'arena too small');assert(r.hud.bottom<=r.stage.y+1,'HUD overlaps arena');assert(r.banner.bottom<=r.stage.y+1,'banner overlaps arena');assert(r.dock.y>=r.stage.bottom-1,'dock overlaps arena');for(const b of r.buttons){assert(b.display!=='none'&&b.visibility!=='hidden'&&b.w>=44&&b.h>=44,'hidden/small button '+b.id);assert(b.x>=-1&&b.y>=0&&b.right<=r.viewport.w+1&&b.bottom<=r.viewport.h+1,'button clipped '+b.id)}}
@@ -34,11 +35,11 @@ async function ready(p,i){
 // Real touch input, not DOM click/dispatch or force. Validate stable, enabled, visible,
 // unobstructed hit target in two independent layout samples, then send touchscreen input.
 async function hitSample(p,id){
- return p.evaluate(id=>{
+ return bounded(p.evaluate(id=>{
   const el=document.getElementById(id),s=window.SPINBREAK_3D_BRIDGE?.getMeta?.(),r=el.getBoundingClientRect(),c=getComputedStyle(el);
   const x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
-  return {id,x,y,w:r.width,h:r.height,room:s?.room?.code,round:s?.room?.round,status:s?.room?.status,own:s?.ownId,alive:s?.latest?.fighters?.find(f=>f.id===s.ownId)?.alive,target:s?.targetId,seen:window.SPINBREAK_ENTRY_DIAGNOSTICS?.(),visible:r.width>=44&&r.height>=44&&r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&c.display!=='none'&&c.visibility==='visible'&&Number(c.opacity)>0,enabled:!el.disabled,hit:!!hit&&(hit===el||el.contains(hit)),hitId:hit?.id||hit?.tagName,animations:el.getAnimations().filter(a=>a.playState==='running').length};
- },id);
+  return {id,x,y,w:r.width,h:r.height,room:s?.room?.code,round:s?.room?.round,status:s?.room?.status,own:s?.ownId,alive:s?.latest?.fighters?.find(f=>f.id===s.ownId)?.alive,target:s?.targetId,visibility:document.visibilityState,hasFocus:document.hasFocus(),seen:window.SPINBREAK_ENTRY_DIAGNOSTICS?.(),visible:r.width>=44&&r.height>=44&&r.x>=0&&r.y>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&c.display!=='none'&&c.visibility==='visible'&&Number(c.opacity)>0,enabled:!el.disabled,hit:!!hit&&(hit===el||el.contains(hit)),hitId:hit?.id||hit?.tagName,animations:el.getAnimations().filter(a=>a.playState==='running').length};
+ },id),2500,'hit geometry '+id);
 }
 function sameRound(a,b){return a.room===b.room&&a.round===b.round&&a.own===b.own&&b.status==='playing';}
 async function checkedTap(p,id,identity){
@@ -46,12 +47,13 @@ async function checkedTap(p,id,identity){
  const attempt={id,samples:[]};(report.mobileTouches??=[]).push(attempt);
  while(Date.now()<deadline){
   const now=await hitSample(p,id);attempt.samples.push(now);
-  if(!sameRound(identity,now)||!now.alive)throw Error('Touch '+id+' left live round or fighter eliminated');
+  if(!sameRound(identity,now)||!now.alive||now.visibility!=='visible'||!now.hasFocus)throw Error('Touch '+id+' left live round or fighter eliminated');
   if(now.visible&&now.enabled&&now.hit&&!now.animations&&prev&&prev.visible&&prev.enabled&&prev.hit&&!prev.animations&&Math.abs(now.x-prev.x)<.5&&Math.abs(now.y-prev.y)<.5&&Math.abs(now.w-prev.w)<.5&&Math.abs(now.h-prev.h)<.5){
     // Native touchscreen event; no force or synthetic click; verify actual trusted event after it.
-    const before=await p.evaluate(()=>window.__qaTouches.length);
-    await p.locator('#'+id).tap({timeout:Math.max(1,deadline-Date.now())});
-    const clicks=await p.evaluate(n=>window.__qaTouches.slice(n),before);
+    const before=await bounded(p.evaluate(()=>window.__qaTouches.length),Math.max(1,deadline-Date.now()),'touch baseline');
+    // Native touchscreen at independently measured stable unobstructed coordinates; no force or synthetic DOM click.
+    await bounded(p.touchscreen.tap(now.x,now.y),Math.max(1,deadline-Date.now()),'native touch '+id);
+    let clicks=[];while(Date.now()<deadline){clicks=await bounded(p.evaluate(n=>window.__qaTouches.slice(n),before),Math.max(1,deadline-Date.now()),'trusted touch '+id);if(clicks.some(c=>c.id===id&&c.trusted))break;await sleep(50);}
     attempt.clicks=clicks;assert(clicks.some(c=>c.id===id&&c.trusted),'no trusted click on '+id);attempt.accepted=true;return now;
   }
   prev=now;await sleep(90);
@@ -79,7 +81,7 @@ async function mobileFlow(p,i=3){
  for(const [orientation,w,h,button,action,kind] of [['portrait',390,844,'touchCounter','counter','counter_ready'],['landscape',844,390,'touchGuard','charge','charge'],['portrait',390,844,'touchBurst','burst','skill']]){
   if(p.viewportSize().width!==w||p.viewportSize().height!==h)await p.setViewportSize({width:w,height:h});
   await wait(p,([w,h])=>innerWidth===w&&innerHeight===h&&document.querySelector('#touchController').getBoundingClientRect().height>0,[w,h],4500);
-  const r=await p.evaluate(rectTest);validateRect(r);assert(!r.hint,'hint reappeared after acknowledgement or landscape entry');
+  const r=await bounded(p.evaluate(rectTest),2500,'rotation layout');const rotationAttempt={orientation,action,rect:r};(report.rotationAttempts??=[]).push(rotationAttempt);await save();validateRect(r);assert(!r.hint,'hint reappeared after acknowledgement or landscape entry');
   const before=await hitSample(p,'touchTarget');assert(sameRound(identity,before)&&before.alive,'round changed during rotation');
   const lock=await checkedTap(p,'touchTarget',identity);
   const target=await p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta().targetId);
@@ -91,7 +93,7 @@ async function mobileFlow(p,i=3){
   const sent=wire[i].sent.slice(sendStart).find(m=>m.t==='input'&&m[action]===true&&m.targetId===target);
   const accepted=wire[i].events.slice(eventStart).find(e=>eventMatch(e,kind)&&e.id===identity.own&&e.round===identity.round);
   const end=await hitSample(p,'touchTarget');
-  const entry={orientation,action,rect:r,target,sent,accepted,end};report.rotations.push(entry);await save();
+  const entry={orientation,action,rect:r,target,sent,accepted,end};Object.assign(rotationAttempt,entry);report.rotations.push(entry);await save();
   assert(sent,'actual touch did not send '+action+' with locked target');
   assert(accepted,'server did not accept '+action);
   assert(sameRound(identity,end),'round/identity changed after '+orientation);
@@ -100,7 +102,7 @@ async function mobileFlow(p,i=3){
  report.checks.orientationLayout=true;report.checks.mobileTouchInput=true;report.checks.mobileServerActions=true;
 }
 async function foregroundDesktop(i){
- const p=pages[i],w=wire[i];await p.bringToFront();const before=await p.evaluate(readEntryPage);
+ const p=pages[i],w=wire[i];await bounded(p.bringToFront(),2500,'desktop foreground');const before=await bounded(p.evaluate(readEntryPage),2500,'desktop live checkpoint');
  const proof={client:i+1,before};(report.desktopForeground??=[]).push(proof);await save();
  assert(before.status==='playing'&&before.visibility==='visible'&&before.hasFocus&&before.hudVisible&&before.arenaVisible,'foreground desktop is not visible/focused');
  // Do not inject element focus or click the canvas to hide an entry regression.
@@ -108,12 +110,12 @@ async function foregroundDesktop(i){
  const s=await p.evaluate(()=>{const b=window.SPINBREAK_3D_BRIDGE.getMeta();return {me:b.latest?.fighters?.find(f=>f.id===b.ownId),target:b.targetId};});
  assert(s.me?.alive,'desktop fighter eliminated before foreground verification');
  const sendStart=w.sent.length,eventStart=w.events.length;
- await p.keyboard.press('Tab');await p.keyboard.press('Space');
+ await bounded(p.keyboard.press('Tab'),2500,'desktop lock key');await bounded(p.keyboard.press('Space'),2500,'desktop charge key');
  const deadline=Date.now()+4500;
  while(Date.now()<deadline&&!w.events.slice(eventStart).some(e=>e.kind==='charge'&&e.id===before.playerId&&e.round===before.round))await sleep(50);
  proof.sent=w.sent.slice(sendStart).find(x=>x.t==='input'&&x.charge===true);
  proof.server=w.events.slice(eventStart).find(e=>e.kind==='charge'&&e.id===before.playerId&&e.round===before.round);
- proof.after=await p.evaluate(readEntryPage);proof.accepted=!!(proof.sent&&proof.server&&proof.after.room===before.room&&proof.after.round===before.round&&proof.after.hasFocus);
+ proof.after=await bounded(p.evaluate(readEntryPage),2500,'desktop post-action state');proof.accepted=!!(proof.sent&&proof.server&&proof.after.room===before.room&&proof.after.round===before.round&&proof.after.hasFocus);
  await save();assert(proof.accepted,'keyboard charge not accepted in focused desktop');
 }
 async function measureCadence(p){
@@ -156,7 +158,7 @@ try{
   const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--autoplay-policy=no-user-gesture-required']});browsers.push(browser);
   const ctx=await browser.newContext({viewport:i===3?{width:390,height:844}:recordMode?{width:1000,height:680}:{width:850,height:560},deviceScaleFactor:1,isMobile:i===3,hasTouch:i===3});contexts.push(ctx);
   const data={events:[],ticks:new Map(),results:[],sent:[],connections:0,errors:[],requests:[]};wire.push(data);report.clients.push({client:i+1,errors:data.errors,requests:data.requests,entryWire:[],entryBrowser:[]});
-  if(!recordMode){await ctx.exposeBinding('__qaEntryTrace',(_,row)=>entryLog.browser(i,row));await ctx.addInitScript({content:'('+observeEntryBrowser.toString()+')('+readEntryPage.toString()+');'});}
+  if(!recordMode){await ctx.exposeBinding('__qaEntryTrace',(_,row)=>entryLog.browser(i,row));await ctx.addInitScript({content:'('+observeEntryBrowser.toString()+')('+readEntryPage.toString()+');'});if(!solo&&!startOnly)await ctx.addInitScript({content:'('+directEntryBrowser.toString()+')('+readEntryPage.toString()+');'});}
   if(recordMode&&i===0)await ctx.exposeBinding('__qaChunk',(_,b64)=>{audioWrite=audioWrite.then(()=>fs.appendFile(captureFile,Buffer.from(b64,'base64')));return audioWrite});
   await ctx.addInitScript(({host})=>{
     // Low quality before WebGL initialization prevents four software renderers competing during lobby startup.
@@ -205,49 +207,52 @@ try{
   phase='four-client start gate';const sent=report.clients[0].entryWire.find(x=>x.stage==='start'&&x.direction==='sent');
   report.startSent=sent||null;await save();assert(sent,'host click did not send start');
   const deadline=sent.receivedAt+20000;
+  const full=!solo&&!startOnly;
+  // Each independent browser starts input on its own current live checkpoint. Join every task before cleanup.
+  const actionTasks=full?pages.map(async(p,i)=>{try{
+    let direct;while(Date.now()<deadline){direct=report.clients[i].entryBrowser.find(x=>x.event==='direct-live-checkpoint'&&x.room===gateCode&&x.round===gateRound&&x.receivedAt<=deadline);if(direct)break;await sleep(50);}
+    assert(direct,'no timely direct live checkpoint');assert(direct.detail.inputReady,'fighter or controls not ready at checkpoint');
+    if(i===3){await bounded(p.bringToFront(),2500,'mobile foreground');report.mobileForeground=await bounded(p.evaluate(readEntryPage),2500,'mobile live foreground');assert(report.mobileForeground.room===gateCode&&report.mobileForeground.round===gateRound&&report.mobileForeground.status==='playing'&&report.mobileForeground.visibility==='visible'&&report.mobileForeground.hasFocus&&report.mobileForeground.hudVisible&&report.mobileForeground.arenaVisible,'mobile foreground not live and visible');await mobileFlow(p);report.checks.mobileDock=true;}
+    else await foregroundDesktop(i);
+  }catch(err){(report.actionFailures??=[]).push({client:i+1,error:err.message,last:report.clients[i].entryBrowser.filter(x=>x.event.startsWith('direct-')).at(-1)});report.errors.push('client '+(i+1)+' live input: '+err.message);if(i===3){try{report.mobileFailure={rect:await bounded(p.evaluate(rectTest),2500,'mobile failure geometry'),touches:await bounded(p.evaluate(()=>window.__qaTouches),2500,'mobile failure clicks')};}catch(e){report.mobileFailureReadError=e.message;}}await save();}}):[];
   let gate=summarizeEntry(report,gateCode,gateRound);
   while(!gate.passed&&Date.now()<deadline){await sleep(100);gate=summarizeEntry(report,gateCode,gateRound);}
   // A delayed observation must not be accepted merely because it arrived before serialization.
-  for(const c of gate.clients){const late=[c.room,c.tick,c.start,...Object.entries(c.browser).filter(([k])=>!['entryRAF','stageFocused'].includes(k)).map(([,v])=>v)].filter(x=>x&&x.receivedAt>deadline);if(late.length){c.ready=false;c.late=late.map(x=>x.event||x.stage);}}
+  for(const c of gate.clients){const late=[c.room,c.tick,c.start,c.direct,...Object.entries(c.browser).filter(([k])=>!['entryRAF','stageFocused'].includes(k)).map(([,v])=>v)].filter(x=>x&&x.receivedAt>deadline);if(late.length){c.ready=false;c.late=late.map(x=>x.event||x.stage);}}
   gate.passed=gate.clients.length===clientCount&&gate.clients.every(c=>c.ready);
   report.startGate={...gate,deadline,checkedAt:Date.now(),limitMs:20000};report.checks.startGate=gate.passed;await save();
   // Direct read even on failure; bound diagnostic overhead without moving acceptance deadline.
-  report.directCheckpoint=await Promise.all(pages.map(async(p,i)=>{try{return {client:i+1,...await Promise.race([p.evaluate(readEntryPage),sleep(2500).then(()=>{throw Error('direct read exceeded 2.5s')})])};}catch(e){return {client:i+1,error:e.message};}}));await save();
+  report.directCheckpoint=full?gate.clients.map(c=>c.direct?{client:c.client,receivedAt:c.direct.receivedAt,...c.direct.detail}:{client:c.client,error:'no live checkpoint before deadline',last:c.lastDirect?.detail}):await Promise.all(pages.map(async(p,i)=>{try{return {client:i+1,...await bounded(p.evaluate(readEntryPage),2500,'direct read')};}catch(e){return {client:i+1,error:e.message};}}));await save();
   console.log('START_GATE',JSON.stringify({passed:gate.passed,room:gateCode,round:gateRound,clients:gate.clients.map(c=>({client:c.client,ready:c.ready,missing:c.missing,late:c.late,wireRoomMs:c.room?.receivedAt-sent.receivedAt,wireTickMs:c.tick?.receivedAt-sent.receivedAt,hudMs:c.browser.hudVisible?.receivedAt-sent.receivedAt,focusMs:c.browser.stageFocused?.receivedAt-sent.receivedAt,modelMs:c.browser.fourModels?.receivedAt-sent.receivedAt}))}));
-  assert(gate.passed,'four-client start gate failed: '+JSON.stringify(gate.clients.map(c=>({client:c.client,missing:c.missing,late:c.late}))));
+  if(!gate.passed){const message='four-client start gate failed: '+JSON.stringify(gate.clients.map(c=>({client:c.client,missing:c.missing,late:c.late,lastDirect:c.lastDirect?.detail})));if(!full)throw Error(message);report.errors.push(message);}
   report.entry=gate.clients.map(c=>c.browser.entryReady);
-  report.checks.autoEntry=true;report.checks.fourRegisteredModels=true;
-  // Direct read must confirm current visible layout independently of milestone log.
-  assert(report.directCheckpoint.every(x=>x.room===gateCode&&x.round===gateRound&&x.status==='playing'&&x.hudVisible&&x.arenaVisible&&x.ownModel?.present&&x.models===4),'direct checkpoint did not confirm live visible HUD and arena on each client');
-  if(solo){
-   phase='solo foreground input and cadence';await foregroundDesktop(0);await measureCadence(host);report.checks.soloForeground=true;await save();
-  }else if(!startOnly){
-   phase='mobile same-round flow';
-   const mobile=pages[3];try{await mobile.bringToFront();report.mobileForeground=await mobile.evaluate(readEntryPage);assert(report.mobileForeground.visibility==='visible'&&report.mobileForeground.hudVisible&&report.mobileForeground.arenaVisible,'mobile foreground not visible');await mobileFlow(mobile);report.checks.mobileDock=true;}catch(e){report.errors.push('mobile entry/rotation: '+e.message);try{report.mobileFailure={rect:await mobile.evaluate(rectTest),touches:await mobile.evaluate(()=>window.__qaTouches)};await save();}catch(err){report.errors.push('mobile failure state: '+err.message);}}
-   // No screenshot races or pending mobile task; full match now runs to a natural result.
-   for(let i=0;i<3;i++){try{await foregroundDesktop(i);}catch(e){report.errors.push('desktop '+(i+1)+' foreground input: '+e.message);}}
-  }
+  report.checks.autoEntry=gate.passed;report.checks.fourRegisteredModels=gate.passed;
+  const directOK=report.directCheckpoint.length===clientCount&&report.directCheckpoint.every(x=>x.room===gateCode&&x.round===gateRound&&x.status==='playing'&&x.hudVisible&&x.arenaVisible&&x.ownModel?.present&&x.models===4&&x.missingModels?.length===0);
+  report.checks.directLiveCheckpoint=directOK;
+  if(!directOK){if(!full)throw Error('direct checkpoint did not confirm live visible HUD and arena on each client');report.errors.push('direct live checkpoint not confirmed for every client');}
+  if(solo){phase='solo foreground input and cadence';await foregroundDesktop(0);await measureCadence(host);report.checks.soloForeground=true;await save();}
+  if(full){phase='join all live input tasks';await Promise.allSettled(actionTasks);await save();}
+
  }
  if(!startOnly&&!solo){
- await Promise.all(pages.map(p=>wait(p,()=>{let d=window.SPINBREAK_RENDER_DIAGNOSTICS;return d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model},undefined,18000)));
- for(let i=0;i<clientCount;i++){const d=await pages[i].evaluate(()=>window.SPINBREAK_RENDER_DIAGNOSTICS);assert.equal(d.missingModels.length,0);assert(d.own.meshCount>0);if(d.own.alive)assert(d.own.visible);report.clients[i].initial=d;}
- report.checks.fourRegisteredModels=true;
+ if(recordMode){await Promise.all(pages.map(p=>wait(p,()=>{let d=window.SPINBREAK_RENDER_DIAGNOSTICS;return d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model},undefined,18000)));for(let i=0;i<clientCount;i++){const d=await pages[i].evaluate(()=>window.SPINBREAK_RENDER_DIAGNOSTICS);assert.equal(d.missingModels.length,0);assert(d.own.meshCount>0);if(d.own.alive)assert(d.own.visible);report.clients[i].initial=d;}report.checks.fourRegisteredModels=true;}else for(let i=0;i<clientCount;i++)report.clients[i].initial=report.startGate?.clients[i]?.browser.fourModels?.detail;
  phase='play to natural result';
  let wave=0;const deadline=Date.now()+140000;
  while(Date.now()<deadline&&!wire.every(w=>w.results.length)){
-   await Promise.all(pages.map(async(p,i)=>{
-    const s=await p.evaluate(()=>{let s=window.SPINBREAK_3D_BRIDGE.getState();return {me:s.latest?.fighters?.find(f=>f.id===s.ownId),status:s.room?.status,diag:window.SPINBREAK_RENDER_DIAGNOSTICS};});
+   await Promise.allSettled(pages.map(async(p,i)=>{
+    const s=await bounded(p.evaluate(()=>{let s=window.SPINBREAK_3D_BRIDGE.getMeta();return {me:s.latest?.fighters?.find(f=>f.id===s.ownId),status:s.room?.status,diag:window.SPINBREAK_RENDER_DIAGNOSTICS};}),2500,'live play sample');
     if(s.status!=='playing')return;
     const d=s.diag;if(d){const samples=report.clients[i].samples||(report.clients[i].samples=[]);samples.push({alive:d.activeModels,framed:d.framedIds,missing:d.missingModels,own:d.own});}
     if(!s.me?.alive)return;
     if(i===3){/* Mobile acceptance actions already sent in the same round. Let remaining battle run naturally. */}
-    else{if(wave%3===0)await p.keyboard.press('Tab');if(s.me.chargeCd<.08)await p.keyboard.press('Space');if(wave%5===0&&s.me.cool<.08)await p.keyboard.press('j');if(wave%7===0&&s.me.counterCd<.08)await p.keyboard.press('k');}
+    else{if(wave%3===0)await bounded(p.keyboard.press('Tab'),2500,'play lock');if(s.me.chargeCd<.08)await bounded(p.keyboard.press('Space'),2500,'play charge');if(wave%5===0&&s.me.cool<.08)await bounded(p.keyboard.press('j'),2500,'play burst');if(wave%7===0&&s.me.counterCd<.08)await bounded(p.keyboard.press('k'),2500,'play counter');}
    }));wave++;await sleep(750);
  }
- assert(wire.every(w=>w.results.length),'not all four clients received results');await entryCaptures;
- await Promise.all(pages.map(p=>wait(p,()=>window.SPINBREAK_3D_BRIDGE.getState().room?.status==='results'&&!document.querySelector('#centerOverlay').classList.contains('hidden'))));await sleep(900);
+ report.wireResults=wire.map((w,i)=>({client:i+1,results:w.results.at(-1)||null}));await save();assert(wire.every(w=>w.results.length),'not all four clients received results');await entryCaptures;
+ const ranks=wire.map(w=>JSON.stringify(w.results.at(-1).results));report.ranks=wire[0].results.at(-1).results;report.checks.sameRanks=ranks.every(x=>x===ranks[0])&&report.ranks.length===4;if(!report.checks.sameRanks)report.errors.push('four-client rank mismatch');await save();
+ const resultUI=await Promise.allSettled(pages.map(p=>wait(p,()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results'&&!document.querySelector('#centerOverlay').classList.contains('hidden'))));report.resultUI=resultUI.map((x,i)=>({client:i+1,status:x.status,error:x.reason?.message}));if(resultUI.some(x=>x.status!=='fulfilled'))report.errors.push('result UI missing on one or more clients');await sleep(900);
  report.checks.desktopKeyboardInput=recordMode?wire[0].sent.some(m=>m.t==='input'):report.desktopForeground?.length===3&&report.desktopForeground.every(x=>x.accepted);if(!recordMode){if(!report.checks.desktopKeyboardInput)report.errors.push('desktop did not send keyboard action');if(!report.checks.mobileTouchInput||!report.checks.mobileServerActions||report.rotations.length!==3)report.errors.push('mobile live rotation/actions not fully verified');}
- const ranks=wire.map(w=>JSON.stringify(w.results.at(-1).results));assert(ranks.every(x=>x===ranks[0]));assert.equal(wire[0].results.at(-1).results.length,4);report.ranks=wire[0].results.at(-1).results;report.checks.sameRanks=true;
+ 
  const common=[...wire[0].ticks.keys()].filter(seq=>wire.every(w=>w.ticks.has(seq)));assert(common.length>=10);
  for(const seq of common.filter((_,i)=>i%15===0)){const p=JSON.stringify(wire[0].ticks.get(seq));assert(wire.every(w=>JSON.stringify(w.ticks.get(seq))===p),'snapshot mismatch '+seq);}
  report.checks.commonSnapshots=common.length;
@@ -282,5 +287,5 @@ try{
  const failIndex=report.startGate?.clients?.findIndex(c=>!c.ready);const i=failIndex>=0?failIndex:Math.min(3,pages.length-1);const p=pages[i];if(p){try{await p.screenshot({path:path.join(out,'failure-client-'+(i+1)+'.png'),timeout:3000});report.failureScreenshot={client:i+1,captured:true};}catch(err){report.failureScreenshot={client:i+1,captured:false,error:err.message};}}
 }
 finally{try{await stopAudioVideo();}catch(e){report.errors.push('recording: '+e.message)}if(recordMode){try{report.rawRecording={...(report.rawRecording||{}),file:path.basename(captureFile),bytes:(await fs.stat(captureFile)).size};}catch(e){report.rawRecording={error:e.message};}report.rawServerEvents=wire[0]?.events||[];try{report.rawPresentedEvents=await recordingPage?.evaluate(()=>window.__qaPresented)||[];report.rawRecording.recordStart=await recordingPage?.evaluate(()=>window.__qaRecordStart);}catch(e){report.captureEvidenceError=e.message;}}await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await Promise.all(browsers.map(b=>b.close().catch(()=>{})));server?.kill();await save();}
-console.log('RC1.7 ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
+console.log('RC1.8 QA ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
 if(report.errors.length)process.exitCode=1;
