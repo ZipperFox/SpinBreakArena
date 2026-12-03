@@ -10,9 +10,11 @@ export function readEntryPage(){
  const canvas=document.getElementById('stage3d'),canvasRect=rect(canvas),overlay=document.getElementById('centerOverlay'),overlayVisible=!!overlay&&!overlay.classList.contains('hidden')&&getComputedStyle(overlay).display!=='none';
  const hit=(q,el)=>{if(!visible(q)||!el)return false;const target=document.elementFromPoint(q.x+q.w/2,q.y+q.h/2);return target===el||el.contains(target);};
  const hudVisible=cards.length===4&&visible(hud)&&cardRects.every(visible)&&cards.every((el,i)=>hit(cardRects[i],el)||getComputedStyle(el).pointerEvents==='none');
- const arenaVisible=!!(visible(arena)&&visible(canvasRect)&&!overlayVisible&&hud?.bottom<=arena.y+1&&banner?.bottom<=arena.y+1);
+ const canvasHit=hit(canvasRect,canvas);
+ const arenaVisible=!!(visible(arena)&&visible(canvasRect)&&canvasHit&&!overlayVisible&&hud?.bottom<=arena.y+1&&banner?.bottom<=arena.y+1);
  const d=window.SPINBREAK_RENDER_DIAGNOSTICS,p=window.SPINBREAK_PERF?.snapshot?.();
- return {at:Date.now(),browserMs:performance.now(),room:r?.code??null,round:r?.round??null,status:r?.status??null,playerId:s?.ownId??null,role:r?.host===s?.ownId?'host':'guest',device:navigator.maxTouchPoints>0?'touch':'desktop',visibility:document.visibilityState,hasFocus:document.hasFocus(),activeElement:document.activeElement?.id||document.activeElement?.tagName,viewport:{w:innerWidth,h:innerHeight},hud,arena,banner,canvas:canvasRect,overlayVisible,cardRects,cardText:cards.map(e=>e.textContent),hudVisible,arenaVisible,playingLayout:document.body.classList.contains('round-playing'),fighters:s?.latest?.fighters?.map(f=>f.id)??[],snapshotRound:s?.latest?.round,seq:s?.latest?.seq,ownModel:d?.own,models:d?.models,activeModels:d?.activeModels,missingModels:d?.missingModels,framedIds:d?.framedIds,renderScene:p?.scene,renderCount:p?.renderCount,entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.()};
+ const actor=s?.latest?.fighters?.find(f=>f.id===s.ownId),controls=['touchTarget','touchCounter','touchGuard','touchBurst','continuePortrait'].map(id=>{const el=document.getElementById(id),q=rect(el);return {id,rect:q,hit:hit(q,el),enabled:!!el&&!el.disabled,visible:!!visible(q)};});
+ return {at:Date.now(),browserMs:performance.now(),room:r?.code??null,round:r?.round??null,status:r?.status??null,playerId:s?.ownId??null,role:r?.host===s?.ownId?'host':'guest',device:navigator.maxTouchPoints>0?'touch':'desktop',visibility:document.visibilityState,hasFocus:document.hasFocus(),activeElement:document.activeElement?.id||document.activeElement?.tagName,viewport:{w:innerWidth,h:innerHeight},hud,arena,banner,canvas:canvasRect,canvasHit,overlayVisible,controls,actor:actor?{id:actor.id,alive:actor.alive,reason:actor.reason,chargeCd:actor.chargeCd,counterCd:actor.counterCd,cool:actor.cool}:null,cardRects,cardText:cards.map(e=>e.textContent),hudVisible,arenaVisible,playingLayout:document.body.classList.contains('round-playing'),fighters:s?.latest?.fighters?.map(f=>f.id)??[],snapshotRound:s?.latest?.round,seq:s?.latest?.seq,ownModel:d?.own,models:d?.models,activeModels:d?.activeModels,missingModels:d?.missingModels,framedIds:d?.framedIds,renderScene:p?.scene,renderCount:p?.renderCount,entry:window.SPINBREAK_ENTRY_DIAGNOSTICS?.()};
 }
 export function observeEntryBrowser(read){
  const seen=new Set(),timeline=[];window.__qaEntryTimeline=timeline;
@@ -52,6 +54,25 @@ export function observeEntryBrowser(read){
  if(document.body)install();else document.addEventListener('DOMContentLoaded',install,{once:true});
  setInterval(sample,150);
 }
+// A separate live DOM read, armed before start, not a late remote evaluation of the slowest page.
+export function directEntryBrowser(read){
+ let roundKey=null,done=false,firstHud=false,lastSignature='',lastAt=0;
+ const emit=(event,info)=>{const row={event,at:Date.now(),browserMs:performance.now(),room:info.room,round:info.round,status:info.status,playerId:info.playerId,detail:info};Promise.resolve(window.__qaEntryTrace?.(row)).catch(()=>{});};
+ function sample(){
+  const r=window.SPINBREAK_3D_BRIDGE?.getMeta?.().room;if(!r)return;
+  const key=r.code+':'+r.round;if(key!==roundKey){roundKey=key;done=false;firstHud=false;lastSignature='';lastAt=0;}
+  if(done||r.status!=='playing')return;
+  const v=read();
+  const touchReady=v.device!=='touch'||v.controls.slice(0,4).every(c=>c.visible&&c.rect.w>=44&&c.rect.h>=44&&c.hit&&c.enabled);
+  v.touchReady=touchReady;v.inputReady=!!(v.actor?.alive&&(v.device==='touch'?touchReady:v.activeElement==='stageFrame'));
+  if(v.hudVisible&&!firstHud){firstHud=true;emit('direct-first-hud',v);}
+  const good=v.status==='playing'&&v.snapshotRound===v.round&&v.fighters.length===4&&v.hudVisible&&v.arenaVisible&&v.playingLayout&&v.visibility==='visible'&&v.models===4&&v.ownModel?.present&&v.ownModel?.model&&v.ownModel?.meshCount>0&&v.missingModels?.length===0&&(!v.actor?.alive||v.ownModel.visible)&&v.renderScene?.room==='playing'&&v.renderCount>0;
+  if(good&&touchReady){done=true;emit('direct-live-checkpoint',v);return;}
+  const sig=JSON.stringify([v.hudVisible,v.arenaVisible,v.canvasHit,v.overlayVisible,v.activeElement,v.hasFocus,v.models,v.actor?.alive,touchReady,v.missingModels]);
+  if(sig!==lastSignature||Date.now()-lastAt>=1000){lastSignature=sig;lastAt=Date.now();emit('direct-pending',v);}
+ }
+ setInterval(sample,150);
+}
 export function entryRecorder(out,report){
  const file=path.join(out,'entry-timeline.ndjson');
  const emit=(i,row)=>{const item={client:i+1,receivedAt:Date.now(),...row};appendFileSync(file,JSON.stringify(item)+'\n');return item;};
@@ -76,9 +97,11 @@ export function summarizeEntry(report,code,round,expected=4){
   const start=received.find(x=>x.stage==='start-event'&&x.round===round);
   const rows=c.entryBrowser.filter(x=>x.room===code&&x.round===round);
   const milestone=k=>rows.find(x=>x.event===k);
+  const direct=milestone('direct-live-checkpoint');
   const browser={roomApplied:milestone('room-applied'),snapshotApplied:milestone('snapshot-applied'),hudDOM:milestone('hud-dom'),hudVisible:milestone('hud-visible-layout'),stageFocused:milestone('stage-focused'),entryReady:milestone('entry-layout-ready'),entryRAF:milestone('entry-raf'),fourModels:milestone('four-model-render-submitted')};
   const ready=!!(room&&tick&&start&&browser.roomApplied&&browser.snapshotApplied&&browser.hudDOM&&browser.hudVisible&&browser.entryReady&&browser.fourModels&&browser.fourModels.detail.missingModels?.length===0&&browser.fourModels.detail.ownModel?.meshCount>0&&(!browser.fourModels.detail.ownModel?.alive||browser.fourModels.detail.ownModel?.visible));
-  return {client:c.client,startSent:sent.find(x=>x.stage==='start'),room,tick,start,browser,ready,missing:[...(!room?['wire-playing']:[]),...(!tick?['wire-first-tick']:[]),...(!start?['wire-start-event']:[]),...Object.entries(browser).filter(([k,v])=>!v&&!['entryRAF','stageFocused'].includes(k)).map(([k])=>k)]};
+  const needsDirect=report.mode==='four independent browsers, NO recording';const directReady=!!(direct&&direct.detail.status==='playing'&&direct.detail.hudVisible&&direct.detail.arenaVisible&&direct.detail.models===4&&direct.detail.missingModels?.length===0&&direct.detail.touchReady);
+  return {client:c.client,direct,directReady,lastDirect:rows.filter(x=>x.event.startsWith('direct-')).at(-1),startSent:sent.find(x=>x.stage==='start'),room,tick,start,browser,ready:ready&&(!needsDirect||directReady),missing:[...(needsDirect&&!directReady?['direct-live-checkpoint']:[]),...(!room?['wire-playing']:[]),...(!tick?['wire-first-tick']:[]),...(!start?['wire-start-event']:[]),...Object.entries(browser).filter(([k,v])=>!v&&!['entryRAF','stageFocused'].includes(k)).map(([k])=>k)]};
  });
  return {room:code,round,clients,passed:clients.length===(report.mode==='single desktop foreground, NO recording'?1:4)&&clients.every(c=>c.ready)};
 }
