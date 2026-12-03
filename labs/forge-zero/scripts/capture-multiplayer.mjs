@@ -1,120 +1,171 @@
 import {chromium} from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import {spawn,execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 
-const root=process.cwd(),out=path.resolve('captures-nextgen'),url='http://127.0.0.1:31863';
-const baseline='2bff90135c8ecf6f8a919fc7bf87df46a901dbae';
+const out=path.resolve('captures-nextgen'),url=process.env.QA_URL||'http://127.0.0.1:31863';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 await fs.mkdir(out,{recursive:true});
-const report={baseline,device:'Chromium mobile emulation; NOT a real phone',runs:{},errors:[]};
+const report={device:'Chromium touch/mobile emulation ONLY; no real iPhone',url,checks:{},clients:[],rotations:[],events:[],clips:{},errors:[]};
+const server=process.env.QA_URL?null:spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});
+const browsers=[],pages=[],contexts=[],wire=[];
 const tops=['phoenix','behemoth','lynx','solar'];
-const relevant=e=>e.kind==='ko'||(e.kind==='hit'&&(e.impactTier==='heavy'||e.amount>=160))||(['anomaly_warning','anomaly_start','anomaly_end'].includes(e.kind)&&e.anomaly?.kind==='blackhole');
 const key=e=>e.round+':'+e.seq;
-function run(cmd,args,cwd=root){return execFileSync(cmd,args,{cwd,stdio:'inherit',timeout:120000});}
-async function match(cwd,label,complete){
- const result=report.runs[label]={clients:[],errors:[],events:[],checks:{},video:null};
- const server=spawn(process.execPath,['server.js'],{cwd,env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});
- let browser,contexts=[],video,startedAt=0,recordAt=0;
- try{
-  let healthy=false;for(let i=0;i<100;i++){try{healthy=(await fetch(url+'/health')).ok;if(healthy)break}catch{}await sleep(150)}
-  assert(healthy,'Server failed to start');
-  browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding']});
-  const pages=[],wire=[],errors=[];
-  for(let i=0;i<4;i++){
-   const viewport=i===3?{width:390,height:844}:{width:1152,height:768};
-   const ctx=await browser.newContext({viewport,deviceScaleFactor:1,isMobile:i===3,hasTouch:i===3,...(i===0?{recordVideo:{dir:path.join(out,label+'-raw'),size:{width:1152,height:768}}}:{})});contexts.push(ctx);
-   await ctx.addInitScript(()=>{window.__qaPresented=[];window.addEventListener('spinbreak-impact',e=>window.__qaPresented.push({...e.detail,receivedPerformance:performance.now()}));});
-   const p=await ctx.newPage();pages.push(p);const data={events:[],ticks:new Map(),results:[],errors:[]};wire.push(data);
-   p.on('pageerror',e=>errors.push('client '+i+': '+e.message));
-   p.on('websocket',ws=>ws.on('framereceived',frame=>{try{const m=JSON.parse(String(frame.payload));if(m.t==='event')data.events.push(m);if(m.t==='tick')data.ticks.set(m.seq,m);if(m.t==='result')data.results.push(m);}catch{}}));
-   if(i===0){recordAt=Date.now();video=p.video();}
-   await p.goto(url);await p.waitForFunction(()=>window.SPINBREAK_3D_BRIDGE?.getState().tops?.length===12,undefined,{timeout:60000});
-   await p.selectOption('#graphicsQuality',i===0?'medium':'low');
-   await p.waitForFunction(()=>window.SPIN3D_READY&&window.SPINBREAK_RENDER_DIAGNOSTICS?.visualPipeline==='FORGE_SHARED_V11',undefined,{timeout:60000});
-   await p.locator('#playerName').fill('QA-'+(i+1));await p.selectOption('#bladeSelect',tops[i]);
-   await p.selectOption('#coreSelect',['tungsten','alloy','carbon','alloy'][i]);await p.selectOption('#cameraMode','arena');
-  }
-  const host=pages[0];
-  await host.locator('#btnCreate').click();await host.waitForFunction(()=>window.SPINBREAK_3D_BRIDGE.getState().room?.code);
-  const code=await host.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getState().room.code);
-  for(let i=1;i<4;i++){const p=pages[i];await p.locator('#roomInput').fill(code);await p.locator('#btnJoin').click();await p.waitForFunction(()=>window.SPINBREAK_3D_BRIDGE.getState().room?.code);}
-  await host.waitForFunction(()=>window.SPINBREAK_3D_BRIDGE.getState().room?.players.length===4);
-  await host.selectOption('#arenaSelect','colosseum');await host.selectOption('#chaosSelect','on');
-  // Real DOM entry, four human-controlled connections; no bots or injected server state.
-  await Promise.all(pages.map(p=>p.locator('#btnSound').click()));
-  await host.locator('#btnStart').click();startedAt=Date.now();
-  await Promise.all(pages.map(p=>p.locator('#stageFrame').scrollIntoViewIfNeeded()));
-  await Promise.all(pages.map(p=>p.waitForFunction(()=>{let d=window.SPINBREAK_RENDER_DIAGNOSTICS;return d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model},undefined,{timeout:30000})));
-  for(let i=0;i<4;i++){
-   const p=pages[i],d=await p.evaluate(()=>window.SPINBREAK_RENDER_DIAGNOSTICS);
-   assert.equal(d.missingModels.length,0);assert(d.own.model&&d.own.present);if(d.own.alive)assert(d.own.visible&&d.own.meshCount>0);
-   result.clients.push({client:i+1,viewport:p.viewportSize(),initial:d});
-   await p.locator('#stageFrame').screenshot({path:path.join(out,label+'-arena-'+(i+1)+'.png')});
-  }
-  result.checks.roster=true;
-  const mobile=pages[3];
-  const mobileLayout=await mobile.evaluate(()=>{const stage=document.querySelector('#stageFrame').getBoundingClientRect(),dock=document.querySelector('#touchController').getBoundingClientRect();return {stageBottom:stage.bottom,dockTop:dock.top,buttons:[...document.querySelectorAll('.touch-actions button')].map(b=>{let r=b.getBoundingClientRect();return {width:r.width,height:r.height,left:r.left,right:r.right,top:r.top}}),width:innerWidth}});
-  result.mobileLayout=mobileLayout;assert(mobileLayout.dockTop>=mobileLayout.stageBottom-1,'mobile controls overlap stage');assert(mobileLayout.buttons.every(b=>b.width>=44&&b.height>=44&&b.left>=0&&b.right<=mobileLayout.width+1),'mobile touch target clipping');
-  result.checks.mobileDock=true;
-  await mobile.locator('#touchController').screenshot({path:path.join(out,label+'-mobile-dock.png')});
-  const deadline=Date.now()+(complete?170000:16000);
-  let wave=0;
-  while(Date.now()<deadline&&!wire.every(w=>w.results.length)){
-   await Promise.all(pages.map(async(p,i)=>{
-    const state=await p.evaluate(()=>{const s=window.SPINBREAK_3D_BRIDGE.getState();return {me:s.latest?.fighters?.find(x=>x.id===s.ownId),room:s.room?.status,diag:window.SPINBREAK_RENDER_DIAGNOSTICS}});
-    if(state.room!=='playing'||!state.me?.alive)return;
-    if(complete&&state.diag?.framedIds)result.clients[i].frameSamples=(result.clients[i].frameSamples||[]).concat([{time:state.me.spin,alive:state.diag.activeModels,framed:state.diag.framedIds}]);
-    if(i===3){if(wave%2===0)await p.locator('#touchTarget').tap();if(state.me.chargeCd<.08)await p.locator('#touchGuard').tap();if(wave%4===2&&state.me.cool<.08)await p.locator('#touchBurst').tap();}
-    else{await p.keyboard.press('Tab');if(state.me.chargeCd<.08)await p.keyboard.press('Space');if(wave%4===2&&state.me.cool<.08)await p.keyboard.press('j');if(wave%5===3&&state.me.counterCd<.08)await p.keyboard.press('k');}
-   }));
-   wave++;await sleep(850);
-  }
-  if(!complete){result.checks.baselineCapture=true;return;}
-  assert(wire.every(w=>w.results.length),'not every client received round results');
-  await Promise.all(pages.map(p=>p.waitForFunction(()=>document.querySelector('#centerOverlay')&&!document.querySelector('#centerOverlay').classList.contains('hidden'),undefined,{timeout:12000})));
-  await sleep(1500);
-  const resultSets=wire.map(w=>JSON.stringify(w.results.at(-1).results));
-  assert(resultSets.every(x=>x===resultSets[0]),'server results differ');assert.equal(wire[0].results.at(-1).results.length,4);result.checks.fullRound=true;
-  const common=[...wire[0].ticks.keys()].filter(seq=>wire.every(w=>w.ticks.has(seq)));assert(common.length>=10,'insufficient shared frames');
-  for(const seq of common.filter((_,i)=>i%15===0)){const payload=JSON.stringify(wire[0].ticks.get(seq));assert(wire.every(w=>JSON.stringify(w.ticks.get(seq))===payload),'authoritative frame mismatch '+seq);}
-  result.checks.sameSnapshots=common.length;
-  const important=wire[0].events.filter(relevant);result.events=important;
-  assert(important.some(e=>e.kind==='hit'),'no heavy impact was observed');
-  assert(important.some(e=>e.kind==='anomaly_start'&&e.anomaly.kind==='blackhole'),'no live black hole observed');
-  assert(important.some(e=>e.kind==='ko'),'no physical KO observed');
-  for(let i=0;i<4;i++){
-   const p=pages[i],received=new Set(wire[i].events.map(key));
-   const presented=await p.evaluate(()=>window.__qaPresented);
-   const shown=new Set(presented.map(e=>e.round+':'+e.seq));
-   assert(important.every(e=>received.has(key(e))),'client '+i+' missing wire event');
-   assert(important.every(e=>shown.has(key(e))),'client '+i+' missing presented event');
-   result.clients[i].presented=presented.filter(relevant);result.clients[i].received=wire[i].events.length;
-   result.clients[i].final=await p.evaluate(()=>({diagnostics:window.SPINBREAK_RENDER_DIAGNOSTICS,audio:window.SPINBREAK_FORGE_AUDIO?.diagnostics,room:window.SPINBREAK_3D_BRIDGE.getState().room}));
-   await p.locator('#stageFrame').screenshot({path:path.join(out,label+'-result-'+(i+1)+'.png')});
-  }
-  result.checks.eventsSynchronized=true;result.ranks=wire[0].results.at(-1).results;assert.equal(errors.length,0,errors.join('\n'));result.checks.noPageErrors=true;
- }catch(e){result.errors.push(String(e.stack||e));report.errors.push(label+': '+String(e));}
- finally{
-  await Promise.all(contexts.map(c=>c.close().catch(()=>{})));
-  if(video&&startedAt){try{const source=await video.path();const offset=Math.max(0,(startedAt-recordAt)/1000);const file=path.join(out,label+'-same-camera.mp4');run('ffmpeg',['-y','-ss',offset.toFixed(2),'-i',source,'-t','12','-an','-vf','scale=1152:768','-c:v','libx264','-pix_fmt','yuv420p',file]);result.video=path.basename(file);}catch(e){result.errors.push('clip: '+String(e));report.errors.push(label+' clip unavailable');}}
-  await browser?.close();server.kill();await new Promise(resolve=>{if(server.exitCode!==null||server.signalCode!==null)resolve();else{server.once('exit',resolve);setTimeout(resolve,2000);}});
-  await fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));
- }
+const captureFile=path.join(out,'actual-game-with-audio.webm');
+let audioWrite=Promise.resolve(),recording=false,recordingPage,phase='health';
+const save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));
+const wait=(p,fn,arg,timeout=20000)=>p.waitForFunction(fn,arg,{timeout,polling:100});
+const rectTest=()=>{const rect=id=>{let e=document.getElementById(id),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom,display:s.display,visibility:s.visibility}};return {viewport:{w:innerWidth,h:innerHeight},stage:rect('stageFrame'),hud:rect('fightHud'),banner:rect('impactBanner'),dock:rect('touchController'),buttons:['touchTarget','touchCounter','touchGuard','touchBurst'].map(id=>({id,...rect(id)})),hint:!document.querySelector('#rotateHint').hidden}};
+function validateRect(r){assert(r.stage.w>0&&r.stage.h>80,'arena too small');assert(r.hud.bottom<=r.stage.y+1,'HUD overlaps arena');assert(r.banner.bottom<=r.stage.y+1,'banner overlaps arena');assert(r.dock.y>=r.stage.bottom-1,'dock overlaps arena');for(const b of r.buttons){assert(b.display!=='none'&&b.visibility!=='hidden'&&b.w>=44&&b.h>=44,'hidden/small button '+b.id);assert(b.x>=-1&&b.y>=0&&b.right<=r.viewport.w+1&&b.bottom<=r.viewport.h+1,'button clipped '+b.id)}}
+function eventMatch(e,kind){return e.t==='event'&&e.kind===kind}
+async function snapshot(p,i,name){try{await p.screenshot({path:path.join(out,name+'-'+(i+1)+'.png'),timeout:10000});}catch(e){report.errors.push('screenshot '+name+': '+e.message)}}
+async function ready(p,i){
+ phase='client '+(i+1)+' boot script';await wait(p,()=>!!window.SPINBREAK_BOOT?.state,undefined,12000);
+ phase='client '+(i+1)+' WebSocket handshake/hello';await wait(p,()=>window.SPINBREAK_BOOT.state.network==='ready',undefined,20000);
+ phase='client '+(i+1)+' catalog DOM';await wait(p,()=>window.SPINBREAK_BOOT.state.catalog==='ready'&&document.querySelector('#bladeSelect')?.options.length===12&&document.querySelectorAll('#roster [data-top]').length===12,undefined,12000);
+ phase='client '+(i+1)+' 3D renderer';await wait(p,()=>window.SPINBREAK_BOOT.state.renderer==='ready'&&window.SPIN3D_READY&&window.SPINBREAK_RENDER_DIAGNOSTICS?.visualPipeline==='FORGE_SHARED_V11',undefined,20000);
+ report.clients[i].startup=await p.evaluate(()=>({...window.SPINBREAK_BOOT.state}));
 }
-await match(root,'after-rc1',true);
-// Rebuild the exact pre-change multiplayer entry in a detached worktree, not the old demo.
-let worktree;
+async function rotateAndAct(p,orientation,action,i=3){
+ phase='rotation '+orientation;
+ const before=await p.evaluate(()=>{let s=window.SPINBREAK_3D_BRIDGE.getState();return {code:s.room.code,round:s.room.round,own:s.ownId,target:s.targetId,alive:s.latest.fighters.find(f=>f.id===s.ownId)?.alive};});
+ assert(before.alive,'mobile fighter eliminated before rotation test');
+ const connectionCount=wire[i].connections,view=orientation==='landscape'?{width:844,height:390}:{width:390,height:844};
+ await p.setViewportSize(view);
+ await wait(p,([w,h])=>innerWidth===w&&innerHeight===h&&document.querySelector('#touchController').getBoundingClientRect().height>0,[view.width,view.height],10000);
+ const rect=await p.evaluate(rectTest);validateRect(rect);
+ if(report.rotations.length===0){assert(rect.hint,'first portrait hint missing');await snapshot(p,i,'portrait-hint');await p.locator('#continuePortrait').tap();assert(await p.locator('#rotateHint').isHidden(),'hint not dismissed');}
+ else assert(!rect.hint,'orientation prompt repeated');
+ const previous=wire[i].sent.length;
+ await p.locator('#touchTarget').tap();
+ const target=await p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getState().targetId);
+ assert(target&&target!==before.target,'lock target did not change');
+ const actionButton={counter:'#touchCounter',charge:'#touchGuard',burst:'#touchBurst'}[action];
+ await p.locator(actionButton).tap();
+ const expectedKind={counter:'counter_ready',charge:'charge',burst:'skill'}[action];
+ const until=Date.now()+4500;while(Date.now()<until&&!wire[i].events.some(e=>eventMatch(e,expectedKind)&&e.id===before.own&&e.round===before.round))await sleep(50);
+ const sent=wire[i].sent.slice(previous).find(x=>x.t==='input'&&x[action]===true);
+ assert(sent,'touch did not send '+action);
+ const accepted=wire[i].events.some(e=>eventMatch(e,expectedKind)&&e.id===before.own&&e.round===before.round);
+ assert(accepted,'server did not accept '+action+' after '+orientation);
+ const after=await p.evaluate(()=>{let s=window.SPINBREAK_3D_BRIDGE.getState();return {code:s.room.code,round:s.room.round,own:s.ownId,status:s.room.status};});
+ assert.deepEqual(after,{code:before.code,round:before.round,own:before.own,status:'playing'});
+ assert.equal(wire[i].connections,connectionCount,'rotation reconnected socket');
+ const r=await p.evaluate(rectTest);validateRect(r);report.rotations.push({orientation,action,accepted,room:after,rect:r});await snapshot(p,i,'rotation-'+report.rotations.length+'-'+orientation);await save();
+}
+async function startAudioVideo(p){
+ await fs.writeFile(captureFile,Buffer.alloc(0));
+ await p.evaluate(()=>{
+  const canvas=document.querySelector('#stage3d'),audio=window.__qaAudioTap;
+  if(!canvas||!audio?.stream?.getAudioTracks().length)throw Error('No actual Web Audio output track');
+  const stream=new MediaStream([...canvas.captureStream(24).getVideoTracks(),...audio.stream.getAudioTracks()]);
+  const type=['video/webm;codecs=vp8,opus','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+  const recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:2500000,audioBitsPerSecond:96000});
+  let pending=Promise.resolve();
+  recorder.ondataavailable=e=>{if(e.data.size)pending=pending.then(async()=>{let a=new Uint8Array(await e.data.arrayBuffer()),s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));await window.__qaChunk(btoa(s));});};
+  window.__qaRecordStart=performance.now();window.__qaRecorder=recorder;
+  window.__qaStop=()=>new Promise((resolve,reject)=>{recorder.onstop=()=>pending.then(resolve,reject);recorder.stop();});
+  recorder.start(1000);
+ });
+ recordingPage=p;recording=true;
+}
+async function stopAudioVideo(){if(!recording)return;recording=false;await recordingPage.evaluate(()=>window.__qaStop());await audioWrite;}
+function clip(label,e,start){
+ if(!e){report.clips[label]={status:'NOT OBSERVED'};return;}
+ const offset=(e.receivedPerformance-start)/1000;
+ if(!Number.isFinite(offset)){report.clips[label]={status:'NOT CAPTURED'};return;}
+ const file=path.join(out,label+'.mp4');
+ try{execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-ss',Math.max(0,offset-1.2).toFixed(3),'-i',captureFile,'-t','3.8','-map','0:v:0','-map','0:a:0','-c:v','libx264','-preset','fast','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k',file],{timeout:60000});
+ const audio=execFileSync('ffprobe',['-v','error','-select_streams','a:0','-show_entries','stream=codec_name,duration','-of','json',file],{encoding:'utf8'});assert(JSON.parse(audio).streams.length===1,'no audio track');
+ report.clips[label]={status:'CAPTURED; listening/visual inspection still required',event:e,file:path.basename(file),audio:JSON.parse(audio).streams[0]};
+ }catch(err){report.clips[label]={status:'FAIL',error:String(err.message)};}
+}
 try{
- worktree=await fs.mkdtemp(path.join(os.tmpdir(),'forge-baseline-'));
- try{execFileSync('git',['cat-file','-e',baseline+'^{commit}'],{cwd:root});}catch{run('git',['fetch','--no-tags','origin',baseline]);}
- run('git',['worktree','add','--detach',worktree,baseline]);
- await fs.symlink(path.join(root,'node_modules'),path.join(worktree,'node_modules'),'dir');
- run(process.execPath,['scripts/copy-three.js'],worktree);
- await match(worktree,'before-unified',false);
-}catch(e){report.errors.push('baseline: '+String(e.stack||e));}
-finally{if(worktree){try{run('git',['worktree','remove','--force',worktree]);}catch{}await fs.rm(worktree,{recursive:true,force:true});}}
-await fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));
-if(report.errors.length){console.error(report.errors.join('\n'));process.exitCode=1;}else console.log('RC1_BROWSER_FULL_ROUND_PASS',JSON.stringify(report.runs['after-rc1'].checks));
+ let healthy=false;for(let i=0;i<100;i++){try{healthy=(await fetch(url+'/health')).ok;if(healthy)break}catch{}await sleep(150)}assert(healthy,'server health failed');
+ // Four separate Chromium processes, each with its own context, socket and storage.
+ for(let i=0;i<4;i++){
+  const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--autoplay-policy=no-user-gesture-required']});browsers.push(browser);
+  const ctx=await browser.newContext({viewport:i===3?{width:390,height:844}:{width:1000,height:680},deviceScaleFactor:1,isMobile:i===3,hasTouch:i===3});contexts.push(ctx);
+  const data={events:[],ticks:new Map(),results:[],sent:[],connections:0,errors:[],requests:[]};wire.push(data);report.clients.push({client:i+1,errors:data.errors,requests:data.requests});
+  if(i===0)await ctx.exposeBinding('__qaChunk',(_,b64)=>{audioWrite=audioWrite.then(()=>fs.appendFile(captureFile,Buffer.from(b64,'base64')));return audioWrite});
+  await ctx.addInitScript(({host})=>{
+    // Low quality before WebGL initialization prevents four software renderers competing during lobby startup.
+    localStorage.setItem('spinbreak-graphics-quality','low');window.__qaPresented=[];
+    window.addEventListener('spinbreak-impact',e=>window.__qaPresented.push({...e.detail,receivedPerformance:performance.now()}));
+    // Test-only audio tap: same actual compressor output, not replacement/synthetic QA audio.
+    if(host){const C=window.AudioContext||window.webkitAudioContext;if(C){const make=C.prototype.createDynamicsCompressor;C.prototype.createDynamicsCompressor=function(){const compressor=make.call(this);const dest=this.createMediaStreamDestination();compressor.connect(dest);window.__qaAudioTap=dest;return compressor;};}}
+  },{host:i===0});
+  const p=await ctx.newPage();pages.push(p);
+  p.on('pageerror',e=>data.errors.push('page: '+e.message));p.on('console',m=>{if(m.type()==='error')data.errors.push('console: '+m.text().slice(0,250));});
+  p.on('requestfailed',r=>data.requests.push({url:r.url(),failure:r.failure()?.errorText}));
+  p.on('response',r=>{if(r.status()>=400)data.requests.push({url:r.url(),status:r.status()});});
+  p.on('websocket',ws=>{data.connections++;ws.on('framereceived',frame=>{try{let m=JSON.parse(String(frame.payload));if(m.t==='event')data.events.push(m);if(m.t==='tick')data.ticks.set(m.seq,m);if(m.t==='result')data.results.push(m);if(m.t==='hello')report.clients[i].wireHello={id:m.id,tops:m.tops?.length};}catch{}});ws.on('framesent',frame=>{try{data.sent.push(JSON.parse(String(frame.payload)))}catch{}});});
+  phase='client '+(i+1)+' navigation';await p.goto(url,{waitUntil:'commit',timeout:15000});await ready(p,i);
+  await p.locator('#playerName').fill('QA-'+(i+1));await p.selectOption('#bladeSelect',tops[i]);await p.selectOption('#coreSelect',['tungsten','alloy','carbon','alloy'][i]);await p.selectOption('#cameraMode','arena');
+  await save();
+ }
+ report.checks.startup=true;
+ const host=pages[0];phase='create/join';
+ await host.locator('#btnCreate').click();await wait(host,()=>window.SPINBREAK_3D_BRIDGE.getState().room?.code);
+ const code=await host.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getState().room.code);
+ for(let i=1;i<4;i++){await pages[i].locator('#roomInput').fill(code);await pages[i].locator('#btnJoin').click();await wait(pages[i],c=>window.SPINBREAK_3D_BRIDGE.getState().room?.code===c,code);}
+ await wait(host,()=>{let r=window.SPINBREAK_3D_BRIDGE.getState().room;return r?.players.length===4&&r.bots===0});
+ await host.selectOption('#arenaSelect','colosseum');await host.selectOption('#chaosSelect','on');
+ await host.locator('#musicVolume').fill('0');await host.locator('#btnSound').click();
+ await wait(host,()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics?.context==='running'&&window.SPINBREAK_FORGE_AUDIO.diagnostics.decoded>0&&window.__qaAudioTap?.stream?.getAudioTracks().length);
+ await host.locator('#stageFrame').scrollIntoViewIfNeeded();await startAudioVideo(host);
+ phase='start four-client match';await host.locator('#btnStart').click();
+ await Promise.all(pages.map(p=>wait(p,()=>{let d=window.SPINBREAK_RENDER_DIAGNOSTICS;return d?.serverFighters===4&&d.models===4&&d.own?.present&&d.own?.model&&d.activeModels?.length===4&&d.framedIds?.length===4},undefined,18000)));
+ for(let i=0;i<4;i++){const d=await pages[i].evaluate(()=>window.SPINBREAK_RENDER_DIAGNOSTICS);assert.equal(d.missingModels.length,0);assert(d.own.visible&&d.own.meshCount>0);report.clients[i].initial=d;}
+ report.checks.initialFourVisible=true;
+ const mobile=pages[3];
+ await rotateAndAct(mobile,'portrait','counter');await rotateAndAct(mobile,'landscape','charge');await rotateAndAct(mobile,'portrait','burst');
+ report.checks.rotationSameRound=true;report.checks.mobileDock=true;report.checks.singleHint=true;
+ // Click the actual stage canvas to move focus away from lobby fields, then use actual game inputs.
+ for(const p of pages.slice(0,3)){await p.locator('#stage3d').click({position:{x:8,y:8}});}
+ phase='play to natural result';
+ let wave=0;const deadline=Date.now()+140000;
+ while(Date.now()<deadline&&!wire.every(w=>w.results.length)){
+   await Promise.all(pages.map(async(p,i)=>{
+    const s=await p.evaluate(()=>{let s=window.SPINBREAK_3D_BRIDGE.getState();return {me:s.latest?.fighters?.find(f=>f.id===s.ownId),status:s.room?.status,diag:window.SPINBREAK_RENDER_DIAGNOSTICS};});
+    if(s.status!=='playing')return;
+    const d=s.diag;if(d){const samples=report.clients[i].samples||(report.clients[i].samples=[]);samples.push({alive:d.activeModels,framed:d.framedIds,missing:d.missingModels,own:d.own});}
+    if(!s.me?.alive)return;
+    if(i===3){if(wave%3===0)await p.locator('#touchTarget').tap();if(s.me.chargeCd<.08)await p.locator('#touchGuard').tap();if(wave%5===0&&s.me.cool<.08)await p.locator('#touchBurst').tap();}
+    else{if(wave%3===0)await p.keyboard.press('Tab');if(s.me.chargeCd<.08)await p.keyboard.press('Space');if(wave%5===0&&s.me.cool<.08)await p.keyboard.press('j');if(wave%7===0&&s.me.counterCd<.08)await p.keyboard.press('k');}
+   }));wave++;await sleep(750);
+ }
+ assert(wire.every(w=>w.results.length),'not all four clients received results');
+ await Promise.all(pages.map(p=>wait(p,()=>window.SPINBREAK_3D_BRIDGE.getState().room?.status==='results'&&!document.querySelector('#centerOverlay').classList.contains('hidden'))));await sleep(900);
+ const ranks=wire.map(w=>JSON.stringify(w.results.at(-1).results));assert(ranks.every(x=>x===ranks[0]));assert.equal(wire[0].results.at(-1).results.length,4);report.ranks=wire[0].results.at(-1).results;report.checks.sameRanks=true;
+ const common=[...wire[0].ticks.keys()].filter(seq=>wire.every(w=>w.ticks.has(seq)));assert(common.length>=10);
+ for(const seq of common.filter((_,i)=>i%15===0)){const p=JSON.stringify(wire[0].ticks.get(seq));assert(wire.every(w=>JSON.stringify(w.ticks.get(seq))===p),'snapshot mismatch '+seq);}
+ report.checks.commonSnapshots=common.length;
+ const important=wire[0].events.filter(e=>e.kind==='ko'||(e.kind==='hit'&&e.impactTier==='heavy')||(['anomaly_warning','anomaly_start','anomaly_end'].includes(e.kind)&&e.anomaly?.kind==='blackhole'));report.events=important;
+ for(let i=0;i<4;i++){
+  const p=pages[i],received=new Set(wire[i].events.map(key)),presented=await p.evaluate(()=>window.__qaPresented),shown=new Set(presented.map(key));const missingWire=important.filter(e=>!received.has(key(e))),missingPresented=important.filter(e=>!shown.has(key(e)));
+  report.clients[i].sync={missingWire,missingPresented};assert(!missingWire.length&&!missingPresented.length,'missing event on client '+i);
+  const samples=report.clients[i].samples||[];report.clients[i].frameVisibility={samples:samples.length,notFramed:samples.filter(s=>s.alive?.some(id=>!s.framed?.includes(id))).length,missingModels:samples.filter(s=>s.missing?.length).length};
+  assert(!report.clients[i].frameVisibility.missingModels,'missing living model '+i);
+  await snapshot(p,i,'result');
+ }
+ report.checks.eventsSynchronized=true;report.checks.completeRound=true;
+ const presented=await host.evaluate(()=>window.__qaPresented);const recordStart=await host.evaluate(()=>window.__qaRecordStart);
+ await stopAudioVideo();
+ const glancing=presented.find(e=>e.kind==='hit'&&e.impactTier==='light');
+ const heavy=presented.find(e=>e.kind==='hit'&&e.impactTier==='heavy'&&e.critical);
+ const wall=presented.find(e=>e.kind==='wall');
+ const ringout=presented.find(e=>e.kind==='ko'&&e.reason==='擊出場外');
+ const hole=presented.find(e=>e.kind==='anomaly_start'&&e.anomaly?.kind==='blackhole');
+ for(const [label,e] of [['01-light-contact',glancing],['02-charged-heavy-contact',heavy],['03-wall-rebound',wall],['04-real-ringout',ringout],['05-blackhole',hole]])clip(label,e,recordStart);
+ report.checks.observed={light:!!glancing,chargedHeavy:!!heavy,wall:!!wall,ringout:!!ringout,blackhole:!!hole};
+ report.checks.audioDiagnostics=await host.evaluate(()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics);
+ for(const [k,v] of Object.entries(report.checks.observed))if(!v)report.errors.push('Not observed in real match: '+k);
+ if(report.clients.some(c=>c.frameVisibility?.notFramed))report.errors.push('One or more sampled live fighter positions outside framing margin');
+ if(report.clients.some(c=>c.errors.some(e=>e.startsWith('page:'))))report.errors.push('Client runtime exception');
+ if(Object.values(report.clips).some(c=>c.status==='FAIL'))report.errors.push('Audio/video clip conversion failed');
+}catch(e){report.errors.push(phase+': '+String(e.stack||e));console.error(phase,e);for(let i=0;i<pages.length;i++){const p=pages[i];try{report.clients[i].failedState=await p.evaluate(()=>({boot:window.SPINBREAK_BOOT?.state,dom:document.readyState,roster:document.querySelectorAll('#roster [data-top]').length,ready:window.SPIN3D_READY,diagnostics:window.SPINBREAK_RENDER_DIAGNOSTICS,network:document.querySelector('#netState')?.textContent,detail:document.querySelector('#startupDetail')?.textContent}));}catch{}await snapshot(p,i,'failed');}}
+finally{try{await stopAudioVideo();}catch(e){report.errors.push('recording: '+e.message)}await Promise.all(contexts.map(c=>c.close().catch(()=>{})));await Promise.all(browsers.map(b=>b.close().catch(()=>{})));server?.kill();await save();}
+console.log('RC1.1 ACCEPTANCE',JSON.stringify({checks:report.checks,rotations:report.rotations.map(r=>r.orientation),clips:Object.fromEntries(Object.entries(report.clips).map(([k,v])=>[k,v.status])),errors:report.errors}));
+if(report.errors.length)process.exitCode=1;
