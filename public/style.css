@@ -230,3 +230,8 @@
 @media(min-width:721px){body:not(.touch-device).round-playing .stage-col{overflow-anchor:none}body:not(.touch-device).round-playing .stage-frame{height:min( calc((100vw - 330px)/1.55),calc(100dvh - 160px));min-height:160px;max-height:calc(100dvh - 120px);aspect-ratio:auto}}
 .touch-device.round-playing .stage-col > .combat-status-strip{height:26px;min-height:26px;max-height:26px;flex-basis:26px}
 .touch-device.round-playing .combat-status-strip > #impactBanner,.touch-device.round-playing .combat-status-strip > #anomalyStatus{padding:2px 4px;line-height:20px;font-size:11px}
+
+/* RC1.5: keep the dismiss target stationary while the live HUD updates. */
+.touch-device.round-playing .stage-col > .rotate-hint{flex:0 0 56px;height:56px;min-height:56px;max-height:56px;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;overflow:hidden;animation:none;transition:none}
+.touch-device.round-playing #continuePortrait{height:44px;min-width:88px;min-height:44px;box-sizing:border-box;touch-action:manipulation;animation:none;transition:none;transform:none}
+.touch-device.round-playing .stage-col > .stage-top-fighters{flex-shrink:0}
