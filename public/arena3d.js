@@ -24,6 +24,10 @@ let renderer;
 try { renderer=new THREE.WebGLRenderer({canvas:surface,alpha:false,antialias:!matchMedia('(max-width: 720px)').matches,powerPreference:'high-performance'}); }
 catch(e){console.warn('[SpinBreak 3D] WebGL unsupported, displaying fallback renderer',e);surface.remove();throw e;}
 const gl=renderer.getContext(),debugGL=gl.getExtension('WEBGL_debug_renderer_info');const gpuInfo={renderer:gl.getParameter(debugGL?.UNMASKED_RENDERER_WEBGL??gl.RENDERER),vendor:gl.getParameter(debugGL?.UNMASKED_VENDOR_WEBGL??gl.VENDOR)};
+// Optional local QA-only asynchronous GPU completion check. Never gl.finish/readPixels or wait on GPU.
+const fences=[];const fenceQA=!!perf?.config.gpuFences&&typeof gl.fenceSync==='function';
+function pollFences(){if(!fenceQA)return;while(fences.length){const first=fences[0],v=gl.clientWaitSync(first.fence,0,0);if(v===gl.TIMEOUT_EXPIRED)break;fences.shift();gl.deleteSync(first.fence);if(v!==gl.WAIT_FAILED)perf?.mark('gpuCompletionLag',performance.now()-first.time);}}
+renderer.info.autoReset=false;
 // V10.3: client-side graphics profiles. Never change authoritative server physics or network time.
 const mobile=(navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches||matchMedia('(max-width: 720px)').matches||matchMedia('(max-width: 950px) and (max-height: 520px)').matches);
 const qualitySelect=document.getElementById('graphicsQuality'),fpsLabel=document.getElementById('graphicsFps');
@@ -508,7 +512,7 @@ const circle=mesh(new THREE.TorusGeometry(.66,.018,6,42),new THREE.MeshBasicMate
 const marker=mesh(new THREE.ConeGeometry(.12,.25,4),new THREE.MeshBasicMaterial({color:'#ffe8a7',depthTest:false}),targetIndicator);marker.position.y=.65;marker.rotation.z=Math.PI;
 let lastLobbyDraw=0;
 function loop(t){requestAnimationFrame(loop);if(!window.SPIN3D_READY||document.hidden){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
- const frameBegin=performance.now();
+ const frameBegin=performance.now();pollFences();
  // The lobby must never monopolize a software GPU before the other clients join.
  const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
  const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
@@ -609,9 +613,9 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
   if(legacy||key!==lastProfile||Math.abs(garageAim-garageExplode)>.002||!garageRenderer){const g=performance.now();lastGarageFrame=t;lastProfile=key;updateGarage(state);measure('garageRender',g);}
  }
  // Count successful arena draw submissions only; the garage is never included.
- const drawStart=performance.now();if(graphics.level==='high')composer.render(dt);else renderer.render(scene,cam);
- const drawEnd=performance.now(),info=renderer.info.render;
- perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,gpu:gpuInfo});
+ renderer.info.reset();const drawStart=performance.now();if(graphics.level==='high')composer.render(dt);else renderer.render(scene,cam);
+ const drawEnd=performance.now(),info=renderer.info.render;if(fenceQA&&fences.length<8){const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)fences.push({fence,time:drawEnd});}
+ perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,gpu:gpuInfo,pendingGpuFences:fences.length,gpuFenceMeasurement:fenceQA});
  measure('arenaFrameCPU',frameBegin);
  windowFrames++;
  if(drawEnd-windowStart>=2000){
