@@ -23,6 +23,7 @@ wrapper.prepend(surface);
 let renderer;
 try { renderer=new THREE.WebGLRenderer({canvas:surface,alpha:false,antialias:!matchMedia('(max-width: 720px)').matches,powerPreference:'high-performance'}); }
 catch(e){console.warn('[SpinBreak 3D] WebGL unsupported, displaying fallback renderer',e);surface.remove();throw e;}
+const gl=renderer.getContext(),debugGL=gl.getExtension('WEBGL_debug_renderer_info');const gpuInfo={renderer:gl.getParameter(debugGL?.UNMASKED_RENDERER_WEBGL??gl.RENDERER),vendor:gl.getParameter(debugGL?.UNMASKED_VENDOR_WEBGL??gl.VENDOR)};
 // V10.3: client-side graphics profiles. Never change authoritative server physics or network time.
 const mobile=(navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches||matchMedia('(max-width: 720px)').matches||matchMedia('(max-width: 950px) and (max-height: 520px)').matches);
 const qualitySelect=document.getElementById('graphicsQuality'),fpsLabel=document.getElementById('graphicsFps');
@@ -341,7 +342,7 @@ window.addEventListener('spinbreak-impact',e=>{
  const ev=e.detail;if(!ev)return;
  if(ev.kind==='start')forgeFx.reset();
  if(['hit','wall','charge','skill','ko','counter','counter_success','counter_ready','rail','return'].includes(ev.kind)){
-  const st=source(),fighter=st.latest?.fighters?.find(p=>p.id===ev.id);
+  const st=legacy?source():metadata(),fighter=st.latest?.fighters?.find(p=>p.id===ev.id);
   const x=Number.isFinite(ev.x)?ev.x/40:(fighter?.x||0)/40;
   const z=Number.isFinite(ev.y)?ev.y/40:(fighter?.y||0)/40;
   const top=st.tops?.find(t=>t.id===fighter?.top);
@@ -610,7 +611,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
  // Count successful arena draw submissions only; the garage is never included.
  const drawStart=performance.now();if(graphics.level==='high')composer.render(dt);else renderer.render(scene,cam);
  const drawEnd=performance.now(),info=renderer.info.render;
- perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,renderer:renderer.getContext().getParameter(renderer.getContext().RENDERER)});
+ perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,gpu:gpuInfo});
  measure('arenaFrameCPU',frameBegin);
  windowFrames++;
  if(drawEnd-windowStart>=2000){
