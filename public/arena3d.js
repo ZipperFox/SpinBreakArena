@@ -8,6 +8,10 @@ import {CombatVisuals} from './forge/combat-visuals.mjs';
 import {createAccretionMaterial} from './forge/accretion.mjs';
 import {makeMechanicalTop,disposeMechanicalTop} from './mechanical-top.mjs';
 import {fitDistance, projectPoint, visibleTopHeight} from './framing.mjs';
+const boot=window.SPINBREAK_BOOT;
+boot?.update({renderer:'loading'});
+// Let the authoritative lobby receive and render its first catalog before expensive PBR setup.
+if(boot&&boot.state.catalog!=='ready')await new Promise(resolve=>{let t=setInterval(()=>{if(boot.state.catalog==='ready'||boot.state.catalog==='failed'){clearInterval(t);clearTimeout(end);resolve();}},50);let end=setTimeout(()=>{clearInterval(t);resolve();},4500);});
 // Actual WebGL 3D: dynamic rigid-body poses are broadcast from the authoritative Rapier server.
 const stage=document.getElementById('stage');
 const wrapper=document.getElementById('stageFrame');
@@ -18,7 +22,7 @@ let renderer;
 try { renderer=new THREE.WebGLRenderer({canvas:surface,alpha:false,antialias:!matchMedia('(max-width: 720px)').matches,powerPreference:'high-performance'}); }
 catch(e){console.warn('[SpinBreak 3D] WebGL unsupported, displaying fallback renderer',e);surface.remove();throw e;}
 // V10.3: client-side graphics profiles. Never change authoritative server physics or network time.
-const mobile=matchMedia('(max-width: 720px)').matches;
+const mobile=(navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches||matchMedia('(max-width: 720px)').matches||matchMedia('(max-width: 950px) and (max-height: 520px)').matches);
 const qualitySelect=document.getElementById('graphicsQuality'),fpsLabel=document.getElementById('graphicsFps');
 const allowedQualities=new Set(['auto','low','medium','high']);
 let qualityChoice='auto';
@@ -496,7 +500,7 @@ myTopSilhouette.visible=false;
 const targetIndicator=new THREE.Group();scene.add(targetIndicator);
 const circle=mesh(new THREE.TorusGeometry(.66,.018,6,42),new THREE.MeshBasicMaterial({color:'#ffdf86',transparent:true,opacity:.9,depthTest:false}),targetIndicator);circle.rotation.x=Math.PI/2;
 const marker=mesh(new THREE.ConeGeometry(.12,.25,4),new THREE.MeshBasicMaterial({color:'#ffe8a7',depthTest:false}),targetIndicator);marker.position.y=.65;marker.rotation.z=Math.PI;
-function loop(t){requestAnimationFrame(loop);const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
+function loop(t){requestAnimationFrame(loop);if(!window.SPIN3D_READY)return;const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
  const state=source(),s=state.latest;const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);
  const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height));if(w!==baseline?.w||h!==baseline?.h){renderer.setSize(w,h,false);composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  updateAnomaly3D(s,dt);
@@ -605,5 +609,9 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
 }
 // Preserve the existing 2D renderer as a fallback only if WebGL setup fails.
 stage.style.visibility='hidden';window.SPIN3D_READY=true;
+boot?.update({renderer:'ready'});
+// Context loss is reported separately; do not reload a live room.
+surface.addEventListener('webglcontextlost',e=>{e.preventDefault();window.SPIN3D_READY=false;stage.style.visibility='visible';surface.style.visibility='hidden';boot?.update({renderer:'failed',detail:'WebGL 畫面中斷，已切換 2D 備援；連線及房間保留。'});});
+surface.addEventListener('webglcontextrestored',()=>{stage.style.visibility='hidden';surface.style.visibility='visible';window.SPIN3D_READY=true;boot?.update({renderer:'ready',detail:''});});
 requestAnimationFrame(loop);
 console.info('[SpinBreak] Three.js WebGL3D renderer enabled, authoritative Rapier snapshots');
