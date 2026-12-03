@@ -65,7 +65,7 @@ jobs:
           QA_OUT: captures-nextgen/entry-gate
           QA_URL: https://spin-break-forge-rc1.onrender.com
           QA_EXPECT_VERSION: '11.0-rc1.7'
-      - name: One full public four-browser match with per-client live entry gate
+      - name: One public four-browser input and event audit
         if: success()
         run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
@@ -75,7 +75,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc18-qa-public-four-browser
+          name: rc19-qa-input-event-audit
           path: captures-nextgen/
           retention-days: 7
 
