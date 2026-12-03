@@ -27,15 +27,44 @@ const storageKey='spinbreak-session-v2';
 let reconnectTimer=null,everConnected=false,waitForResume=false,lastServerSeen=Date.now(),helloTimer=null,connectTimer=null,helloSocket=null;
 const boot=window.SPINBREAK_BOOT;const bootUpdate=v=>boot?.update(v);
 const touchDevice=()=>navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches||matchMedia('(max-width: 720px)').matches||matchMedia('(max-width: 950px) and (max-height: 520px)').matches;
-let portraitHintSeen=false,wasPlaying=false;
-try{portraitHintSeen=localStorage.getItem('spinbreak-portrait-hint-v1')==='1'}catch{}
-function applyOrientation(){document.body.classList.toggle('touch-device',touchDevice());if(innerWidth>=innerHeight||!touchDevice())$('rotateHint').hidden=true;}
-function dismissPortraitHint(){$('rotateHint').hidden=true;}
+// A suggestion is acknowledged only by an actual dismissal or rotation while visible.
+// A room transition must never silently record an acknowledgement.
+let portraitHintSeen=false,wasPlaying=false,hintRound=null,hintDecision='idle';
+const hintHistory=[];
+try{portraitHintSeen=localStorage.getItem('spinbreak-portrait-hint-v2')==='1'}catch{}
+function hintState(){return {round:room?.round??null,code:room?.code??null,status:room?.status??null,ownId,orientation:innerWidth>=innerHeight?'landscape':'portrait',seen:portraitHintSeen,decision:hintDecision,visible:!$('rotateHint').hidden,hintRound};}
+function traceHint(reason,extra={}){hintHistory.push({at:performance.now(),reason,...hintState(),...extra});if(hintHistory.length>64)hintHistory.shift();}
+window.SPINBREAK_ENTRY_DIAGNOSTICS=()=>({state:hintState(),history:hintHistory.map(x=>({...x}))});
+function setHint(show,reason){const el=$('rotateHint');if(el.hidden===!show)return;el.hidden=!show;traceHint(reason);}
+function acknowledgeHint(reason){portraitHintSeen=true;try{localStorage.setItem('spinbreak-portrait-hint-v2','1')}catch{}hintDecision=reason;setHint(false,reason);traceHint('acknowledged');}
+function applyOrientation(){
+ const touch=touchDevice(),landscape=innerWidth>=innerHeight;
+ document.body.classList.toggle('touch-device',touch);
+ if(!wasPlaying||room?.status!=='playing')return;
+ if(!$('rotateHint').hidden&&(!touch||landscape)){if(touch&&landscape)acknowledgeHint('rotated');else{hintDecision='not-touch';setHint(false,'not-touch');}}
+}
 function bringBattleIntoView(){
  const frame=els.stageFrame;frame.focus({preventScroll:true});if(!touchDevice())document.querySelector('.stage-col').scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
 }
-function updateBattleLayout(playing){document.body.classList.toggle('round-playing',playing);if(playing&&!wasPlaying){lastHudUpdate=-Infinity;const round=room?.round;requestAnimationFrame(()=>{if(room?.status==='playing'&&room.round===round)bringBattleIntoView();});}applyOrientation();if(playing&&!wasPlaying&&touchDevice()&&innerHeight>innerWidth&&!portraitHintSeen){portraitHintSeen=true;try{localStorage.setItem('spinbreak-portrait-hint-v1','1')}catch{}$('rotateHint').hidden=false;}if(!playing){dismissPortraitHint();if(wasPlaying&&room?.status==='results')requestAnimationFrame(()=>{if(room?.status==='results')bringBattleIntoView();});}wasPlaying=playing;}
-$('continuePortrait').addEventListener('click',dismissPortraitHint);window.addEventListener('resize',applyOrientation,{passive:true});applyOrientation();
+function updateBattleLayout(playing){
+ const roundKey=playing?room?.code+':'+room?.round:null,newRound=playing&&(!wasPlaying||hintRound!==roundKey);
+ document.body.classList.toggle('round-playing',playing);
+ if(newRound){
+   hintRound=roundKey;lastHudUpdate=-Infinity;
+   hintDecision=!touchDevice()?'not-touch':portraitHintSeen?'already-acknowledged':innerWidth>=innerHeight?'landscape-at-entry':'offered';
+   wasPlaying=true;applyOrientation();setHint(hintDecision==='offered','round-entry');traceHint('round-entry-decision');
+   const round=room?.round;
+   if(touchDevice())bringBattleIntoView();else requestAnimationFrame(()=>{if(room?.status==='playing'&&room.round===round)bringBattleIntoView();});
+ }else if(!playing){
+   if(wasPlaying){hintDecision='round-ended';setHint(false,'round-ended');traceHint('round-ended');if(room?.status==='results')requestAnimationFrame(()=>{if(room?.status==='results')bringBattleIntoView();});}
+   wasPlaying=false;hintRound=null;
+ }else applyOrientation();
+}
+$('continuePortrait').addEventListener('click',e=>{
+ if(room?.status!=='playing'||$('rotateHint').hidden)return;
+ traceHint('dismiss-click',{trusted:e.isTrusted});acknowledgeHint('dismissed');els.stageFrame.focus({preventScroll:true});
+});
+window.addEventListener('resize',()=>{applyOrientation();traceHint('resize');},{passive:true});applyOrientation();
 const queryRoom=(new URLSearchParams(location.search).get('room')||'').slice(0,5).toUpperCase();
 const saveSession=(token,code)=>{try{sessionStorage.setItem(storageKey,JSON.stringify({token,code}));}catch{}};
 const readSession=()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{return null;}};
