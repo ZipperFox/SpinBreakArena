@@ -101,6 +101,7 @@ jobs:
       - run: npm install --omit=dev --no-audit --no-fund
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node scripts/test-rigid-batch.mjs
       - run: node labs/forge-zero/scripts/profile-arena.mjs
       - if: always()
         uses: actions/upload-artifact@v4
