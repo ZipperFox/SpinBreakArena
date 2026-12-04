@@ -17,13 +17,13 @@ const timeline=new window.SPINBREAK_SYNC.Timeline(160);
 const pendingEvents=[];let resultTimer=null,shownRound=null;
 let practiceCatalog=null,practicePending=false,practicePendingTimer=null;
 function practiceBusy(value){practicePending=value;clearTimeout(practicePendingTimer);if(value)practicePendingTimer=setTimeout(()=>{practicePending=false;renderPractice();},4000);}
-function requestPractice(mode){if(practicePending||status!=='online'||!practiceCatalog||room&&!room.practice)return;practiceBusy(true);send({t:'practice_start',mode,name:els.playerName.value});renderPractice();}
+function requestPractice(mode){if(practicePending||waitForResume||status!=='online'||!practiceCatalog||room&&!room.practice)return;practiceBusy(true);send({t:'practice_start',mode,name:els.playerName.value});renderPractice();}
 function requestPracticeExit(){if(practicePending||!room?.practice||status!=='online')return;practiceBusy(true);send({t:'practice_exit'});renderPractice();}
 function reportPracticeTarget(id){if(room?.practice&&room.status==='playing')send({t:'practice_target',targetId:id});}
 function renderPractice(){const panel=$('practicePanel');if(!panel)return;const active=!!room?.practice,available=!!practiceCatalog&&status==='online';panel.hidden=!!room&&!active;
  $('practiceRoutes').hidden=active&&room.status==='playing';$('practiceActions').hidden=!active;$('practiceIntro').hidden=active;
  $('practiceCentral').disabled=!available||practicePending;$('practiceSide').disabled=!available||practicePending;$('practiceRetry').disabled=!available||practicePending;$('practiceExit').disabled=practicePending||status!=='online';
- const p=(latest?.round===room?.round&&latest?.practice?.progress)||room?.practice?.progress;
+ const p=(room?.status==='playing'&&latest?.round===room?.round&&latest?.practice?.progress)||room?.practice?.progress;
  const cfg=active?room.practice.launch:practiceCatalog?.side;
  const line=active?(room.practice.mode==='side'?'側邊弧線':'中央切入')+' · '+cfg.power+'% / '+cfg.angle+'°':practiceCatalog?'固定緋焰鳳凰 7-B／TA／AL，'+practiceCatalog.seconds+' 秒，3 位只巡航的對手，不記勝負。':'發射練習尚未就緒；一般對戰不受影響。';
  $('practiceTitle').textContent=active?'發射練習 · '+line:'發射路線練習';
@@ -32,7 +32,8 @@ function renderPractice(){const panel=$('practicePanel');if(!panel)return;const 
  if(active&&room.status==='results'&&p){const info='實際接觸 '+p.contacts+' 次；確認對手門口出界 '+p.gateExits+' 次。';$('practiceReport').textContent=info;}else $('practiceReport').textContent='';
  if(practiceCatalog){$('practiceCentral').textContent='中央切入 '+practiceCatalog.central.angle+'°';$('practiceSide').textContent='側邊弧線 '+practiceCatalog.side.angle+'°';}
  const locked=active;for(const id of ['bladeSelect','ratchetSelect','bitSelect','coreSelect','paintSelect','paintReset','presetSave','presetLoad','launchPower','launchAngle','launchLane'])els[id].disabled=locked;
- if(active){for(const id of ['btnCreate','btnJoin','btnCopy','btnShare','arenaSelect','chaosSelect','botCount','btnStart','btnAgain'])els[id].disabled=true;els.btnAgain.classList.add('hidden');els.btnStart.classList.add('hidden');els.lobbyHeading.textContent='私人發射練習';}
+ if(!active&&status==='online'&&boot?.state.catalog==='ready'){els.btnCreate.disabled=false;els.btnJoin.disabled=false;}
+ if(active){for(const id of ['btnCreate','btnJoin','btnCopy','btnShare','arenaSelect','chaosSelect','botCount','btnStart','btnAgain'])els[id].disabled=true;els.btnAgain.classList.add('hidden');els.btnStart.classList.add('hidden');els.lobbyHeading.textContent='私人發射練習';els.participants.querySelectorAll('.participant .p-tag').forEach((e,i)=>{if(i>0)e.textContent='CRUISE';});}
 }
 function syncPracticeMember(){const mine=room?.players?.find(p=>p.id===ownId);if(!mine)return;selected=mine.top;build=mine.build;launch=mine.launch;syncGarageControls();renderBuildOptions();renderRoster();renderProfile();}
 for(const [id,fn] of [['practiceCentral',()=>requestPractice('central')],['practiceSide',()=>requestPractice('side')],['practiceRetry',()=>requestPractice(room?.practice?.mode||'side')],['practiceExit',requestPracticeExit]])$(id)?.addEventListener('click',fn);
