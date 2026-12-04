@@ -319,7 +319,7 @@ els.stage.addEventListener('pointerdown',e=>{
 });
 // Event-driven metal impacts. Music/percussion loop removed: the old 117ms beep rhythm
 // masked collisions, and sounded distorted on some mobile devices.
-function playEffect(kind,detail){if(audioOn&&soundEngine)soundEngine.play(kind,detail||{});}
+function playEffect(kind,detail){if(audioOn&&soundEngine){const d=detail||{},industrial=room?.arena==='colosseum'&&!room.practice&&kind==='hit';soundEngine.play(kind,industrial?{...d,industrial:true,ownPair:d.id===ownId||d.otherId===ownId}:d);}}
 els.btnSound.addEventListener('click',()=>{
  if(!soundEngine)return;
  if(audioOn){soundEngine.disable();audioOn=false;}
