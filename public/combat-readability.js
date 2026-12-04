@@ -8,6 +8,15 @@
  const fighter=(s,id)=>s?.fighters?.find(p=>p.id===id);
  const add=(p,d,n)=>({x:p.x+d.x*n,y:p.y+d.y*n});
  const labelName=p=>String(p?.name||'未知陀螺').slice(0,12);
+ // Derive ejection directions from measured before/after velocities, not from
+ // fighter IDs or a fabricated hit. Two-body contacts can move both fighters.
+ function contactDirections(ev){
+  const t=ev.contact||{},pairs=[[t.before,t.after],[t.otherBefore,t.otherAfter]];
+  const out=[];for(const [before,after] of pairs){if(!Array.isArray(before)||!Array.isArray(after)||![...before,...after].every(finite))continue;const x=after[0]-before[0],y=after[1]-before[1],speed=len(x,y),d=norm(x,y);if(d&&speed>.1)out.push({d,speed});}
+  out.sort((a,b)=>b.speed-a.speed);
+  if(out.length)return out.slice(0,2);
+  const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;return d?[{d,speed:0}]:[];
+ }
  // Directional opportunity, not a simulated shot. The charge engine leads the
  // target by 0.12 s; use that same observation with current snapshot velocities.
  function opportunity(s,ownId,targetId){
@@ -61,8 +70,8 @@
    const tier=ev.impactTier==='heavy'?'heavy':ev.impactTier==='medium'?'medium':'light';
    const contact=ev.lastContact,confirmed=ev.kind==='ko'&&ev.gateConfirmed===true&&contact&&finite(contact.age)&&contact.age>=0&&contact.age<=1.6&&contact.amount>=140&&contact.otherId!==ev.id&&point(contact);
    const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;
-   const duration=ev.kind==='ko'?2700:ev.kind==='charge'?630:tier==='heavy'?950:tier==='medium'?650:400;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key});
+   const duration=ev.kind==='ko'?1700:ev.kind==='charge'?480:tier==='heavy'?720:tier==='medium'?330:220;
+   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key});
    if(marks.length>24)marks.splice(0,marks.length-24);
   }
   const visible=(state,now)=>{if(!scope(state?.room))return {hint:null,marks:[]};marks=marks.filter(m=>now-m.at<m.duration);return {hint:state.room.status==='playing'?opportunity(state.latest,state.ownId,state.targetId):null,marks:marks.slice()};};
@@ -85,6 +94,7 @@
    function ring(p,r,color,width=2){if(!p)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.stroke();}
    function tag(p,text,color,dy=0){if(!p)return;ctx.font='600 11px system-ui,sans-serif';const tw=ctx.measureText(text).width+12,x=clamp(p.x,tw/2+3,w-tw/2-3),y=clamp(p.y+dy,12,h-12);ctx.fillStyle='#111923e8';ctx.fillRect(x-tw/2,y-9,tw,18);ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,x,y);}
    ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+   const priorityMark=data.marks.filter(m=>m.kind==='ko'||m.kind==='hit'&&m.tier==='heavy').sort((a,b)=>Number(b.kind==='ko')-Number(a.kind==='ko')||b.at-a.at)[0];
    const hint=data.hint,inside=p=>!!p&&p.x>=12&&p.x<=w-12&&p.y>=12&&p.y<=h-12;
    let drawnKind=null,drawnGate=null;
    // A separated target bracket and mouth bracket establish the opportunity
@@ -92,9 +102,9 @@
    if(hint&&(hint.ready||hint.preparing)){
     const a=P(hint.me),b=P(hint.lead),target=P(hint.target),gate=P(hint.gate||hint.prepGate);
     const focus=hint.kind==='gate'||hint.kind==='prepare',color=hint.kind==='gate'?c.gold:hint.preparing||hint.approaching?c.cyan:c.muted;
-    if(a&&b){const d=norm(b.x-a.x,b.y-a.y),l=len(b.x-a.x,b.y-a.y);if(d&&l>35){ctx.globalAlpha=hint.kind==='gate'?.93:.68;arrow(add(a,d,20),add(b,d,-18),color,1.7,[4,5]);}}
+    if(a&&b){const d=norm(b.x-a.x,b.y-a.y),l=len(b.x-a.x,b.y-a.y);if(d&&l>35){ctx.globalAlpha=priorityMark?.27:hint.kind==='gate'?.93:.68;arrow(add(a,d,20),add(b,d,-18),color,1.7,[4,5]);}}
     if(focus&&inside(target)&&inside(gate)){
-     ctx.globalAlpha=hint.kind==='gate'?.98:.78;
+     ctx.globalAlpha=priorityMark?.33:hint.kind==='gate'?.98:.78;
      // Segmented brackets avoid covering the existing target ring/model.
      const rr=23;ctx.strokeStyle=color;ctx.lineWidth=hint.kind==='gate'?2.5:1.8;
      for(const angle of [0,Math.PI/2,Math.PI,3*Math.PI/2]){ctx.beginPath();ctx.arc(target.x,target.y,rr,angle-.34,angle+.34);ctx.stroke();}
@@ -103,36 +113,60 @@
      if(n){const t={x:-n.y,y:n.x},left=add(gate,t,14),right=add(gate,t,-14);line(left,right,color,2.5);line(left,add(left,n,8),color,2);line(right,add(right,n,8),color,2);}
      else ring(gate,11,color,2);
      if(hint.kind==='gate')arrow(b,gate,color,2,[6,5]);
-     tag(gate,hint.kind==='gate'?'出口對齊':'準備 · 出口',color,gate.y<h/2?-20:20);
-     tag(target,hint.kind==='gate'?'可出手':'觀察角度',color,-28);
+     if(!priorityMark){tag(gate,hint.kind==='gate'?'出口對齊':'準備 · 出口',color,gate.y<h/2?-20:20);tag(target,hint.kind==='gate'?'可出手':'觀察角度',color,-28);}
      drawnKind=hint.kind;drawnGate=hint.gate||hint.prepGate;last.focusCue={kind:drawnKind,targetId:hint.targetId,gateSign:Math.sign(drawnGate.y)};
     }
-    if(a&&!focus){ctx.globalAlpha=.97;tag(a,hint.approaching?'正在接近':hint.blocked?'路徑有障礙':'冷卻完成',color,32);}
+    if(a&&!focus&&!priorityMark){ctx.globalAlpha=.97;tag(a,hint.approaching?'正在接近':hint.blocked?'路徑有障礙':'冷卻完成',color,32);}
     if(a)last.drawn++;
    }
    recordWindow(drawnKind,hint?.targetId,drawnGate,now,s?.time);
 
-   for(const m of data.marks){
+   // Event effects are anchored in world space. No contact-to-KO connector or
+   // extrapolated victim trajectory: the ordinary model and measured pose trail
+   // show displacement. A confirmed gate flash is local to the actual mouth.
+   const priority=m=>m.kind==='ko'?3:m.kind==='hit'&&m.tier==='heavy'?2:m.kind==='charge'?1:0;
+   const ordered=data.marks.slice().sort((a,b)=>priority(a)-priority(b)||a.at-b.at);
+   for(const m of ordered){
     const age=clamp((now-m.at)/m.duration,0,1),p=P(m.p);if(!p)continue;
-    ctx.globalAlpha=Math.min(1,(1-age)*2.8);
+    const subordinate=priorityMark&&m!==priorityMark;
+    const emphasis=subordinate?.34:1;ctx.globalAlpha=Math.min(1,(1-age)*2.8)*emphasis;
     if(m.kind==='charge'){
-      const a=P(point(fighter(s,m.id)))||p,b=m.d?P(add(m.p,m.d,75)):P(point(fighter(s,m.otherId)));
-      // Actual accepted charge, not a claim that it made contact.
-      ring(a,15+age*10,c.cyan,2.5);arrow(p,b,c.cyan,3);tag(a,'衝鋒發動',c.cyan,-30);
+     const a=P(point(fighter(s,m.id)))||p,b=m.d?P(add(m.p,m.d,65)):P(point(fighter(s,m.otherId)));
+     ring(a,12+age*7,c.cyan,1.6);arrow(p,b,c.cyan,2);
+     if(!subordinate)tag(a,'衝鋒發動',c.cyan,-30);
     }else if(m.kind==='hit'){
-      const heavy=m.tier==='heavy',medium=m.tier==='medium',color=heavy?c.orange:medium?c.gold:c.white;
-      const r=(heavy?19:medium?12:6)+age*(heavy?25:medium?13:9);
-      ring(p,r,color,heavy?3:medium?2:1.5);
-      if(heavy){ring(p,r+5,c.gold,1.4);for(let i=0;i<6;i++){const a=i*Math.PI/3,dir={x:Math.cos(a),y:Math.sin(a)};line(add(p,dir,r+5),add(p,dir,r+13),color,2.3);}}
-      else{line({x:p.x-5,y:p.y-5},{x:p.x+5,y:p.y+5},color,1.8);line({x:p.x+5,y:p.y-5},{x:p.x-5,y:p.y+5},color,1.8);}
-      const a=P(point(fighter(s,m.id))),b=P(point(fighter(s,m.otherId)));
-      // Pair is symmetric: do not draw a fictitious attacker arrow.
-      if(heavy){line(a,p,color,1.5,[3,4]);line(p,b,color,1.5,[3,4]);tag(p,m.who+' × '+m.other+' · 重擊',color,-21);}
+     const heavy=m.tier==='heavy',medium=m.tier==='medium',color=heavy?c.orange:medium?c.gold:c.white,elapsed=now-m.at;
+     const sparkLife=heavy?255:medium?155:100,u=clamp(elapsed/sparkLife,0,1);
+     if(elapsed<sparkLife){
+      const dirs=m.dirs.length?m.dirs:[{d:{x:1,y:0},speed:0}];
+      const count=heavy?13:medium?5:3;
+      // A short fan following recorded velocity change; spark travel is visual
+      // only, and never used as the rotor's measured trajectory.
+      for(let j=0;j<count;j++){
+       const entry=dirs[j%dirs.length],ang=Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%1.18-.59);
+       const d={x:Math.cos(ang),y:Math.sin(ang)},distance=(heavy?43:medium?20:12)*(.55+(j%4)*.18)*u;
+       const from=P(add(m.p,d,Math.max(0,distance-(heavy?13:6)))),to=P(add(m.p,d,distance+3));
+       ctx.globalAlpha=emphasis*(1-u)*(.95-(j%3)*.13);
+       line(from,to,heavy?'#ffab55':'#e8ddd0',heavy?2.5:1.4);
+       if(heavy&&j%3===0)line(from,to,'#fff0c4',1);
+      }
+      ctx.globalAlpha=emphasis*(1-u)*.85;ring(p,heavy?9+u*12:4+u*4,heavy?c.gold:c.white,heavy?2:1.3);
+     }
+     if(heavy&&!subordinate){ctx.globalAlpha=emphasis*Math.min(1,(1-age)*2.6);ring(p,9+age*6,c.orange,1.8);tag(p,m.who+' × '+m.other+' · 重擊',color,-19);}
     }else{
-      const color=c.red,r=15+age*10;
-      ring(p,r,color,3);line({x:p.x-r*.65,y:p.y-r*.65},{x:p.x+r*.65,y:p.y+r*.65},color,3);line({x:p.x+r*.65,y:p.y-r*.65},{x:p.x-r*.65,y:p.y+r*.65},color,3);
-      if(m.confirmed){const origin=P(m.contact),mouth=P({x:0,y:Math.sign(m.p.y)*((s?.radius||230)+25)});if(origin&&mouth&&len(origin.x-mouth.x,origin.y-mouth.y)>12){const end=inside(p)?p:mouth;line(origin,end,'#111923',5);arrow(origin,end,color,2.8,[5,4]);ring(origin,8,c.orange,2.5);ring(mouth,13,c.red,3);tag(origin,'接觸 · '+m.other+' × '+m.who,c.orange,-20);tag(mouth,'門口出界 · '+m.who,c.red,mouth.y<h/2?-23:23);}else tag(p,m.other+' × '+m.who+' · 門口出界',c.red,-25);}
-      else tag(p,m.who+' · 出界',c.red,-25);
+     const color=c.red;
+     if(m.gate){
+      const mouthWorld={x:0,y:Math.sign(m.p.y)*((s?.radius||230)+25)},mouth=P(mouthWorld);
+      if(mouth){
+       const left=P({x:-42,y:mouthWorld.y}),right=P({x:42,y:mouthWorld.y}),outside=P({x:0,y:mouthWorld.y+Math.sign(mouthWorld.y)*28}),n=outside?norm(outside.x-mouth.x,outside.y-mouth.y):null;
+       const pulse=Math.max(0,1-(now-m.at)/420);ctx.globalAlpha=emphasis*Math.min(1,(1-age)*3);
+       line(left,right,color,3.2);if(n&&left&&right){line(left,add(left,n,9),color,2.5);line(right,add(right,n,9),color,2.5);if(pulse>0){ctx.globalAlpha=pulse;for(let j=-2;j<=2;j++){const start=add(mouth,{x:-n.y,y:n.x},j*6);arrow(start,add(start,n,9+15*(1-pulse)),j%2?'#ffd29a':color,2);}}}
+       ctx.globalAlpha=emphasis*Math.min(1,(1-age)*3);ring(mouth,12+age*5,color,2.6);tag(mouth,'門口出界 · '+m.who,color,mouth.y<h/2?-24:24);
+       // A static contact witness dot, no line or invented path. The event
+       // carries the last confirmed strong contact pair.
+       if(m.confirmed){const origin=P(m.contact);if(origin&&inside(origin)){ctx.globalAlpha=emphasis*.62;ring(origin,6,c.orange,1.8);if(!subordinate)tag(origin,'接觸 · '+m.other+' × '+m.who,c.orange,-18);}}
+      }
+     }else if(inside(p)){ring(p,12+age*6,color,2);line({x:p.x-7,y:p.y-7},{x:p.x+7,y:p.y+7},color,2.5);line({x:p.x+7,y:p.y-7},{x:p.x-7,y:p.y+7},color,2.5);if(!subordinate)tag(p,m.who+' · 出界',color,-19);}
     }
     last.drawn++;
    }
@@ -151,5 +185,5 @@
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);layer.paint(ctx,w,h,project,state,performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport};
  }
- return {opportunity,create,attach};
+ return {opportunity,create,attach,contactDirections};
 });
