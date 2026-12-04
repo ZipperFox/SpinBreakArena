@@ -52,6 +52,20 @@ const focused=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFr
 const cooled=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.2,fighters:[{...nearMe,x:60,chargeCd:.5},nearQ]}},200);assert.equal(cooled.targetMark.ready,false);
 focus.paint(ctx,600,400,project,goldState,400);assert.equal(focus.paint(ctx,600,400,project,goldState,700).targetMark.ready,false);
 assert.equal(focus.windowReport().windows.length,0,'never report unshown gate cue as visible window');
+// Real pose history, not an extrapolated line from collision telemetry.
+const recoil=create(),pose=(time,x,targetId='q')=>({...state,targetId,latest:{...frame,time,fighters:[me,{...q,x}]}});
+const contact={...hit,at:1,seq:'recoil'};
+recoil.event(contact,pose(1,0),0);
+assert.equal(recoil.paint(ctx,600,400,project,pose(1,0),0).rebound,null);
+const wake=recoil.paint(ctx,600,400,project,pose(1.1,8),100).rebound;
+assert.equal(wake.id,'q');assert.equal(wake.seq,'recoil');assert.deepEqual(wake.points,[{x:0,y:155,t:1},{x:8,y:155,t:1.1}]);assert.equal(wake.travelled,8);
+assert.equal(recoil.paint(ctx,600,400,project,pose(1.2,2),200).rebound,null,'reverse ends wake');
+recoil.event({...contact,seq:'new-heavy',at:2},pose(2,0),300);recoil.paint(ctx,600,400,project,pose(2,0),300);
+assert(recoil.paint(ctx,600,400,project,pose(2.1,8),400).rebound);
+recoil.event({...contact,impactTier:'light',seq:'new-light',at:2.12},pose(2.12,9),420);
+assert.equal(recoil.paint(ctx,600,400,project,pose(2.15,12),450).rebound,null,'light contact cannot inherit heavy wake');
+recoil.event({...contact,seq:'new-heavy2',at:3},pose(3,0),500);recoil.paint(ctx,600,400,project,pose(3,0),500);
+assert.equal(recoil.paint(ctx,600,400,project,pose(3.1,8,'me'),600).rebound,null,'switch target cancels wake');
 assert.equal(layer.visible(state,3000).marks.length,0);
 emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible({...state,room:{...room,round:2}},3002).marks.length,0);
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
