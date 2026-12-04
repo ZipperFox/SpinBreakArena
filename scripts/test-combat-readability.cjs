@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {opportunity,create}=require('../public/combat-readability.js');
+const {opportunity,create,contactDirections}=require('../public/combat-readability.js');
 const room={code:'TEST',round:1,arena:'colosseum',status:'playing'};
 const me={id:'me',name:'鳳凰',x:0,y:80,vx:0,vy:80,alive:true,spin:90,chargeCd:0};
 const q={id:'q',name:'對手',x:0,y:155,vx:0,vy:0,alive:true,spin:90,chargeCd:0};
@@ -33,7 +33,9 @@ emit({...ko,gateConfirmed:false,seq:'k2'},6);assert(!layer.visible(state,6).mark
 emit({...ko,gateConfirmed:true,lastContact:{...ko.lastContact,age:2},seq:'k3'},7);assert(!layer.visible(state,7).marks.at(-1).confirmed);
 const calls=[];const ctx=new Proxy({measureText:s=>({width:s.length*10})},{get:(o,k)=>k in o?o[k]:(...a)=>calls.push([k,...a]),set:(o,k,v)=>{o[k]=v;return true;}});
 const drawn=layer.paint(ctx,600,400,p=>({x:300+p.x*.6,y:200+p.y*.6}),state,10);
-assert(drawn.drawn>=7);assert(calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('重擊')));assert(calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('門口出界')));
+assert(drawn.drawn>=7);assert(calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('門口出界')));assert(!calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('重擊')),'KO suppresses secondary heavy label');
+const hitOnly=create();hitOnly.event({kind:'hit',round:1,x:0,y:120,id:'me',otherId:'q',impactTier:'heavy',contact:{before:[1,0],after:[-3,0],otherBefore:[0,0],otherAfter:[4,0]},seq:'only'},state,0);calls.length=0;hitOnly.paint(ctx,600,400,p=>({x:300+p.x*.6,y:200+p.y*.6}),state,100);assert(calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('重擊')));assert.deepEqual(contactDirections({contact:{before:[1,0],after:[-3,0],otherBefore:[0,0],otherAfter:[4,0]}}).map(x=>x.d.x),[-1,1]);
+const layout=require('../public/colosseum-layout.js');assert(layout.shapes.filter(s=>s.material==='hazardLight').length===12);assert(layout.shapes.filter(s=>s.material==='laneChevron').length===6);assert(layout.shapes.every(s=>s.points.every(p=>p.every(Number.isFinite))));
 const focus=create(),prepState={...state,latest:nearFrame},goldState={...state,latest:alignedFrame};
 const project=p=>({x:300+p.x*.6,y:200+p.y*.6});
 assert.equal(focus.paint(ctx,600,400,project,prepState,0).focusCue.kind,'prepare');
