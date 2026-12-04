@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {opportunity,tutorialCue,create,contactDirections}=require('../public/combat-readability.js');
+const {opportunity,tutorialCue,arenaAngle,create,contactDirections}=require('../public/combat-readability.js');
 const room={code:'TEST',round:1,arena:'colosseum',status:'playing'};
 const me={id:'me',name:'鳳凰',x:0,y:80,vx:0,vy:80,alive:true,spin:90,chargeCd:0};
 const q={id:'q',name:'對手',x:0,y:155,vx:0,vy:0,alive:true,spin:90,chargeCd:0};
@@ -40,7 +40,7 @@ assert(!calls.some(x=>x[0]==='fillText'),'text off must draw no event labels');
 const hitOnly=create(),hit={kind:'hit',round:1,x:0,y:120,id:'me',otherId:'q',impactTier:'heavy',contact:{before:[1,0],after:[-3,0],otherBefore:[0,0],otherAfter:[4,0]},seq:'only'};
 hitOnly.event(hit,state,0);
 const rendered=hitOnly.paint(ctx,600,400,project,state,100).renderedEvents[0];
-assert.equal(rendered.sparks,12);assert.deepEqual(rendered.actors.map(x=>x.id),['me','q']);assert.deepEqual(rendered.actors.map(x=>x.direction.x),[-1,1]);assert(!rendered.gate);
+assert.equal(rendered.sparks,16);assert.deepEqual(rendered.actors.map(x=>x.id),['me','q']);assert.deepEqual(rendered.actors.map(x=>x.direction.x),[-1,1]);assert(!rendered.gate);
 assert.deepEqual(contactDirections(hit).map(x=>x.d.x),[-1,1]);assert.equal(contactDirections({dx:1,dz:0}).length,0);
 calls.length=0;hitOnly.paint(ctx,600,400,project,{...state,combatText:true},100);assert(calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('重擊')));
 const light=create();light.event({...hit,impactTier:'light',seq:'light'},state,0);
@@ -48,10 +48,17 @@ const lightDraw=light.paint(ctx,600,400,project,state,30).renderedEvents[0];asse
 const layout=require('../public/colosseum-layout.js');assert(layout.shapes.filter(s=>s.material==='hazardLight').length===12);assert(layout.shapes.filter(s=>s.material==='laneChevron').length===6);assert(layout.shapes.every(s=>s.points.every(p=>p.every(Number.isFinite))));
 const focus=create(),prepState={...state,latest:nearFrame},goldState={...state,latest:alignedFrame};
 assert.equal(focus.paint(ctx,600,400,project,prepState,0).targetMark.id,'q');
-const focused=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.1}},100);assert.equal(focused.geometryHint,'gate');assert.equal(focused.targetMark.ready,true);assert.equal(focused.focusCue,null);assert.equal(focused.renderedEvents.length,0);
+const focused=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.1}},100);assert.equal(focused.geometryHint,'gate');assert.equal(focused.targetMark.ready,true);assert.equal(focused.focusCue?.kind,'gate');assert.equal(focused.arenaAngle?.id,'q');assert.equal(focused.renderedEvents.length,0);
 const cooled=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.2,fighters:[{...nearMe,x:60,chargeCd:.5},nearQ]}},200);assert.equal(cooled.targetMark.ready,false);
 focus.paint(ctx,600,400,project,goldState,400);assert.equal(focus.paint(ctx,600,400,project,goldState,700).targetMark.ready,false);
-assert.equal(focus.windowReport().windows.length,0,'never report unshown gate cue as visible window');
+assert(focus.windowReport().windows.length>0,'record actual visible notch windows');
+assert.equal(focus.diagnostic().arenaAngle,null,'stale angle must reset');
+assert.equal(arenaAngle({...state,room:{...room,practice:{mode:'side'}}}),null);
+assert.equal(arenaAngle({...state,targetId:'absent'}),null);
+assert.equal(arenaAngle({...state,latest:{...frame,fighters:[{...me,chargeCd:1},q]}}),null);
+assert.equal(arenaAngle({...state,latest:{...frame,fighters:[{...me,x:80,y:0},{...q,x:155,y:0}]}}),null);
+const paired=create();paired.event({kind:'charge',id:'me',targetId:'q',round:1,x:0,y:80,at:1,seq:'ca'},state,0);paired.event({...hit,at:1.2,seq:'pa'},state,30);assert(paired.paint(ctx,600,400,project,state,60).renderedEvents.some(x=>x.seq==='pa'&&x.ownPair&&x.linked));
+const noCharge=create();noCharge.event({...hit,at:1.2,seq:'nc'},state,0);assert(noCharge.paint(ctx,600,400,project,state,30).renderedEvents.some(x=>x.seq==='nc'&&x.ownPair&&!x.linked));
 // Lesson state is independent of the rail-return notice and ordinary rooms.
 const lessonRoom={...room,practice:{mode:'side'},bots:1},progress={goalTarget:'q',railExit:1,selected:{id:'q'}};
 const ls=(a,b,p=progress,time=2)=>({...state,room:lessonRoom,latest:{...frame,round:1,time,fighters:[a,b],practice:{progress:p}}});
