@@ -10,7 +10,7 @@ const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'318
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
  browser=await chromium.launch({headless:true,args:webgl?['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']:['--disable-webgl']});
- ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:800},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile,recordVideo:{dir:out}});
+ ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:800},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile,...(webgl?{}:{recordVideo:{dir:out}})});
  await ctx.addInitScript(()=>localStorage.setItem('spinbreak-graphics-quality','low'));
  const p=await ctx.newPage(),events=[],results=[],ticks=[],sent=[],draws=[],entryDraws=[],recoils=[];
  p.on('pageerror',e=>{if(webgl||!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.message);});
