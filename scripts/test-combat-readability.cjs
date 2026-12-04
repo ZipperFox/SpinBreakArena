@@ -7,7 +7,7 @@ const q={id:'q',name:'對手',x:0,y:155,vx:0,vy:0,alive:true,spin:90,chargeCd:0}
 const frame={radius:230,fighters:[me,q],geometry:{pillars:[]}};
 const state={room,ownId:'me',targetId:'q',latest:frame};
 assert.equal(opportunity(frame,'me','q').kind,'gate');
-assert.equal(opportunity({...frame,fighters:[{...me,chargeCd:1},q]},'me','q').kind,'cooldown');
+assert.equal(opportunity({...frame,fighters:[{...me,chargeCd:1.5},q]},'me','q').kind,'cooldown');
 assert.equal(opportunity({...frame,geometry:{pillars:[{x:0,y:115,r:17}]}},'me','q').kind,'blocked');
 assert.equal(opportunity({...frame,fighters:[{...me,x:80,y:0},{...q,x:155,y:0}]},'me','q').aligned,false);
 assert.equal(opportunity({...frame,fighters:[{...me,alive:false},q]},'me','q'),null);
