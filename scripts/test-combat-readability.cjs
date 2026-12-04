@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {opportunity,tutorialCue,arenaAngle,create,contactDirections}=require('../public/combat-readability.js');
+const {opportunity,tutorialCue,arenaAngle,insideRoute,create,contactDirections}=require('../public/combat-readability.js');
 const room={code:'TEST',round:1,arena:'colosseum',status:'playing'};
 const me={id:'me',name:'鳳凰',x:0,y:80,vx:0,vy:80,alive:true,spin:90,chargeCd:0};
 const q={id:'q',name:'對手',x:0,y:155,vx:0,vy:0,alive:true,spin:90,chargeCd:0};
@@ -46,6 +46,8 @@ calls.length=0;hitOnly.paint(ctx,600,400,project,{...state,combatText:true},100)
 const light=create();light.event({...hit,impactTier:'light',seq:'light'},state,0);
 const lightDraw=light.paint(ctx,600,400,project,state,30).renderedEvents[0];assert.equal(lightDraw.sparks,3);assert.equal(lightDraw.actors.length,0);
 const layout=require('../public/colosseum-layout.js');assert(layout.shapes.filter(s=>s.material==='hazardLight').length===12);assert(layout.shapes.filter(s=>s.material==='laneChevron').length===6);assert(layout.shapes.every(s=>s.points.every(p=>p.every(Number.isFinite))));
+assert(insideRoute(state)?.ready);assert.equal(insideRoute({...state,room:{...room,practice:{mode:'side'}}}),null);assert.equal(insideRoute({...state,latest:{...frame,fighters:[{...me,y:180},q]}}),null);assert.equal(insideRoute({...state,latest:{...frame,geometry:{pillars:[{x:0,y:115,r:17}]}}}),null);
+const marker=create().paint(ctx,600,400,project,state,0);assert.equal(marker.ownerMark.shape,'solid-pennant');assert.equal(marker.targetMark.shape,'open-corners');assert.equal(marker.insideRoute.id,'q');
 const focus=create(),prepState={...state,latest:nearFrame},goldState={...state,latest:alignedFrame};
 assert.equal(focus.paint(ctx,600,400,project,prepState,0).targetMark.id,'q');
 const focused=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.1}},100);assert.equal(focused.geometryHint,'gate');assert.equal(focused.targetMark.ready,true);assert.equal(focused.focusCue?.kind,'gate');assert.equal(focused.arenaAngle?.id,'q');assert.equal(focused.renderedEvents.length,0);
@@ -58,6 +60,7 @@ assert.equal(arenaAngle({...state,targetId:'absent'}),null);
 assert.equal(arenaAngle({...state,latest:{...frame,fighters:[{...me,chargeCd:1},q]}}),null);
 assert.equal(arenaAngle({...state,latest:{...frame,fighters:[{...me,x:80,y:0},{...q,x:155,y:0}]}}),null);
 const paired=create();paired.event({kind:'charge',id:'me',targetId:'q',round:1,x:0,y:80,at:1,seq:'ca'},state,0);paired.event({...hit,at:1.2,seq:'pa'},state,30);assert(paired.paint(ctx,600,400,project,state,60).renderedEvents.some(x=>x.seq==='pa'&&x.ownPair&&x.linked));
+const sameTime=create();sameTime.event({kind:'charge',id:'me',targetId:'q',round:1,x:0,y:80,at:1,seq:'sc'},state,0);sameTime.event({...hit,at:1,seq:'sh'},state,20);assert(sameTime.paint(ctx,600,400,project,state,40).renderedEvents.some(x=>x.seq==='sh'&&!x.linked));
 const noCharge=create();noCharge.event({...hit,at:1.2,seq:'nc'},state,0);assert(noCharge.paint(ctx,600,400,project,state,30).renderedEvents.some(x=>x.seq==='nc'&&x.ownPair&&!x.linked));
 // Lesson state is independent of the rail-return notice and ordinary rooms.
 const lessonRoom={...room,practice:{mode:'side'},bots:1},progress={goalTarget:'q',railExit:1,selected:{id:'q'}};
@@ -98,7 +101,7 @@ assert(recoil.paint(ctx,600,400,project,pose(2.1,8),400).rebound);
 recoil.event({...contact,impactTier:'light',seq:'new-light',at:2.12},pose(2.12,9),420);
 assert.equal(recoil.paint(ctx,600,400,project,pose(2.15,12),450).rebound,null,'light contact cannot inherit heavy wake');
 recoil.event({...contact,seq:'new-heavy2',at:3},pose(3,0),500);recoil.paint(ctx,600,400,project,pose(3,0),500);
-assert.equal(recoil.paint(ctx,600,400,project,pose(3.1,8,'me'),600).rebound,null,'switch target cancels wake');
+assert(recoil.paint(ctx,600,400,project,pose(3.1,8,'me'),600).rebound,'ordinary own contact remains readable after target switch');
 assert.equal(layer.visible(state,3000).marks.length,0);
 emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible({...state,room:{...room,round:2}},3002).marks.length,0);
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
