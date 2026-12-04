@@ -192,6 +192,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc118-contact-${{ matrix.mode }}
+          name: rc119-contact-${{ matrix.mode }}
           path: captures-nextgen/contact-readability/
           retention-days: 7
