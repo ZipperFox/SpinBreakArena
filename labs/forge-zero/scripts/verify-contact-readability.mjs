@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/contact-readability',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.20',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.21',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -30,56 +30,46 @@ try{
  await p.evaluate(()=>{const layer=window.SPINBREAK_CUES,original=layer.draw.bind(layer),seen=new Set(),entryCounts=new Map(),recoilLast=new Map();layer.draw=(state,...args)=>{original(state,...args);const d=layer.diagnostic();if(state.room?.status==='playing'&&state.latest?.fighters?.length===4){const round=state.room.round,count=entryCounts.get(round)||0;if(count<8){entryCounts.set(round,count+1);const r=document.getElementById('stageFrame').getBoundingClientRect();window.qaEntry({round,frame:count+1,sim:state.latest.time,wall:performance.now(),top:r.top,bottom:r.bottom,left:r.left,right:r.right,viewport:[innerWidth,innerHeight],renderer:!!window.SPIN3D_READY,arena:window.SPINBREAK_RENDER_DIAGNOSTICS?.arenaFrame||null});}if(d?.rebound){const key=round+':'+d.rebound.seq,at=d.rebound.points.at(-1).t;if(recoilLast.get(key)!==at){recoilLast.set(key,at);window.qaRecoil({round,sim:state.latest.time,...d.rebound});}}}for(const e of d?.renderedEvents||[]){const key=state.room?.round+':'+e.seq;if(seen.has(key))continue;seen.add(key);window.qaDraw({round:state.room?.round,time:state.latest?.time,wall:performance.now(),text:d.textEnabled,renderer:!!window.SPIN3D_READY,event:e});}};});
  const checkLayout=()=>p.evaluate(()=>{const r=id=>{const a=document.getElementById(id).getBoundingClientRect();return {left:a.left,right:a.right,top:a.top,bottom:a.bottom,width:a.width,height:a.height};};const stage=r('stageFrame'),controls=r('touchController');return {stage,controls,overlap:Math.max(0,Math.min(stage.bottom,controls.bottom)-Math.max(stage.top,controls.top))*Math.max(0,Math.min(stage.right,controls.right)-Math.max(stage.left,controls.left)),viewport:[innerWidth,innerHeight],visible:document.visibilityState,focus:document.hasFocus(),camera:document.getElementById('cameraMode').value};});
  async function portrait(){if(mobile&&await p.locator('#continuePortrait').isVisible())await tap('#continuePortrait');}
- // Actual browser practice for the two policies in the existing 2D job only.
+ // Use actual side drill UI twice. A geometry-based QA policy, not a
+ // timed replay, verifies paired contact with the configured living target.
  if(!webgl){
   const trials=[];let practiceCode=null;
-  for(const [id,policy] of [['#practiceAngle','angle'],['#practiceReady','ready']]){
-   await tap(id);await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.practice&&s.latest.round===s.room.round;});
-   const begin=await read(),round=begin.room.round,mode=policy==='angle'?'side-angle':'side-ready';assert.equal(begin.room.practice.mode,mode);
-   practiceCode??=begin.room.code;assert.equal(begin.room.code,practiceCode);
-   const observations=[],windows=new Map(),episodes=[];let lastSample=null,attempts=0,deadline=Date.now()+24000;
+  for(let trial=0;trial<2;trial++){
+   await tap(trial===0?'#practiceSide':'#practiceRetry');await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.practice&&s.latest.round===s.room.round;});
+   const begin=await read(),round=begin.room.round;practiceCode??=begin.room.code;assert.equal(begin.room.code,practiceCode);
+   const initial=begin.latest.practice.progress.initial,target=begin.latest.practice.progress.goalTarget;
+   assert(target&&initial);let alignedSince=null,lastTime=null,attempts=0,chosenAt=null,deadline=Date.now()+26000;
    while(Date.now()<deadline&&!results.some(e=>e.round===round)){
-    const snap=await p.evaluate(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta(),f=s.latest,me=f?.fighters.find(x=>x.id===s.ownId);return {status:s.room?.status,round:s.room?.round,time:f?.time,me,railExit:f?.practice?.progress?.railExit,target:s.targetId,foes:(f?.fighters||[]).filter(x=>x.alive&&x.id!==s.ownId).map(x=>({id:x.id,cue:window.SPINBREAK_COMBAT_READABILITY.opportunity(f,s.ownId,x.id)}))};});
-    if(snap.round!==round||snap.status!=='playing'||!snap.me?.alive){await sleep(80);continue;}
-    if(snap.railExit!=null&&snap.time!==lastSample){
-     const ready=!snap.me.rail&&snap.me.spin>=13&&snap.me.chargeCd<=.08;
-     const aligned=ready?snap.foes.filter(x=>x.cue?.aligned):[],ids=new Set(aligned.map(x=>x.id));
-     for(const [key,w] of windows)if(!ids.has(key)||snap.time-w.end>.18){episodes.push(w);windows.delete(key);}
-     for(const x of aligned){let w=windows.get(x.id);if(!w){w={id:x.id,start:snap.time,end:snap.time};windows.set(x.id,w);}w.end=snap.time;}
-     if(ready){
-      const choice=policy==='angle'?aligned.find(x=>snap.time-windows.get(x.id).start>=.20):snap.foes.filter(x=>x.cue).sort((a,b)=>a.cue.dist-b.cue.dist)[0];
-      if(choice){
-       // Cycle the actual public target control, then send a real keyboard
-       // charge. No direct game-state injection or simulated contact.
-       for(let k=0;k<snap.foes.length&&((await read()).targetId!==choice.id);k++)await p.keyboard.press('Tab');
-       if((await read()).targetId===choice.id){await p.keyboard.press('Space');attempts++;observations.push({at:snap.time,target:choice.id,aligned:choice.cue.aligned});}
-      }
-     }
-     lastSample=snap.time;
+    const snap=await p.evaluate(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta(),f=s.latest,me=f?.fighters.find(x=>x.id===s.ownId),goal=f?.practice?.progress?.goalTarget,q=f?.fighters.find(x=>x.id===goal);return {status:s.room?.status,round:s.room?.round,time:f?.time,me,q,progress:f?.practice?.progress,alive:f?.fighters.filter(x=>x.alive).length,foes:f?.fighters.filter(x=>x.alive&&x.id!==s.ownId).length,target:s.targetId,cue:q?.alive?window.SPINBREAK_COMBAT_READABILITY.opportunity(f,s.ownId,q.id):null};});
+    if(snap.round===round&&snap.status==='playing'&&snap.progress?.railExit!=null&&snap.me?.alive&&snap.q?.alive&&snap.time!==lastTime){
+     const ok=snap.alive===4&&snap.cue?.aligned&&snap.cue.ready&&Math.abs(snap.q.y)-Math.abs(snap.me.y)>=20&&Math.abs(snap.q.y)>=105&&Math.abs(snap.q.x)<=80;
+     if(ok){if(alignedSince===null||lastTime!==null&&snap.time-lastTime>.18)alignedSince=snap.time;
+      // Select using the normal control as soon as the target is in place.
+      if(snap.target!==target){for(let k=0;k<snap.foes&&(await read()).targetId!==target;k++)await p.keyboard.press('Tab');}
+      if(!attempts&&snap.time-alignedSince>=.20&&(await read()).targetId===target){await p.keyboard.press('Space');attempts++;chosenAt=snap.time;}
+     }else alignedSince=null;
+     lastTime=snap.time;
     }
-    await sleep(60);
+    await sleep(35);
    }
-   episodes.push(...windows.values());const result=results.find(e=>e.round===round);assert(result?.practice,'comparison trial must finish, not require KO');
-   await wait(expectedRound=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.round===expectedRound&&s.room.status==='results';},round);
-   const done=await read();trials.push({policy,round,attempts,observations,windows:episodes.map(w=>({...w,durationMs:Math.round((w.end-w.start)*1000)})),progress:result.practice,summary:done.room.practice.comparison[mode]});
-   report.practice={trials};await save();
+   const result=results.find(e=>e.round===round);assert(result?.practice,'drill did not finish');
+   await wait(expected=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.round===expected&&s.room.status==='results';},round);
+   trials.push({round,initial,target,chosenAt,attempts,progress:result.practice,events:events.filter(e=>e.round===round)});report.practice={trials};await save();
   }
-  const done=await read(),a=done.room.practice.comparison['side-angle'],b=done.room.practice.comparison['side-ready'];
-  assert(a&&b&&a.initial&&b.initial,'both completed comparisons preserved');
-  assert.deepEqual(a.initial,b.initial);assert.equal(a.railExit,b.railExit);
-  report.practice.initialEqual=true;report.practice.comparison={angle:a,ready:b};await save();
-  await tap('#practiceExit');await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='lobby'&&!s.room.practice;});
+  report.practice.initialEqual=JSON.stringify(trials[0].initial)===JSON.stringify(trials[1].initial);
+  report.practice.contactPass=trials.every(t=>t.progress.complete&&t.progress.charges.some(c=>c.afterReturn&&c.explicit&&c.id===t.target&&c.contact));
+  await save();await tap('#practiceExit');await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='lobby'&&!s.room.practice;});
  }else{await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);}
-
+ const carried=(await read()).launch;
  await p.selectOption('#botCount','3');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');await p.selectOption('#cameraMode','arena');
  await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');
- await p.locator('#launchPower').fill('100');await p.locator('#launchAngle').fill('-40');await p.selectOption('#launchLane','1');await p.locator('.workshop-fold summary').click();
- await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.bots===3&&s.room.chaos===false&&s.room.arena==='colosseum'&&s.room.players.find(p=>p.id===s.ownId)?.launch?.angle===-40;});
+ await p.locator('#launchPower').fill(String(webgl?100:carried.power));await p.locator('#launchAngle').fill(String(webgl?-40:carried.angle));await p.selectOption('#launchLane',String(webgl?1:carried.lane));await p.locator('.workshop-fold summary').click();
+ await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.bots===3&&s.room.chaos===false&&s.room.arena==='colosseum'&&s.room.players.find(p=>p.id===s.ownId)?.launch?.angle===s.launch.angle;});
  await p.locator('.settings-fold summary').click();await p.locator('#combatText').check();await p.locator('#combatText').uncheck();await p.locator('.settings-fold summary').click();
  assert.equal(await p.locator('.event-panel').isVisible(),false);assert.equal((await read()).combatText,false);
  await capture('02-normal-opening');
  const lobby=await read(),code=lobby.room.code,host=lobby.ownId,build=lobby.build,launch=lobby.launch;
- assert.equal(lobby.room.host,host);assert.equal(lobby.room.chaos,false);assert.deepEqual(launch,{power:100,angle:-40,lane:1});
+ assert.equal(lobby.room.host,host);assert.equal(lobby.room.chaos,false);if(!webgl)assert.deepEqual(launch,carried);
  for(let i=0;i<2;i++){
   await tap(i===0?'#btnStart':'#dynamicOverlayBtn');
   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.fighters?.length===4;},undefined,35000);
@@ -113,8 +103,8 @@ try{
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.drawnCategories=[...new Set(draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier))];report.draws=draws;
  assert.equal(report.rounds[1].round,report.rounds[0].round+1);assert.equal(report.sent.filter(e=>e.t==='create').length,webgl?1:0);assert.equal(report.sent.filter(e=>e.t==='again').length,1);assert(!report.sent.some(e=>e.t==='leave'));
- console.log('RC120_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:report.practice?{initialEqual:report.practice.initialEqual,comparison:Object.fromEntries(Object.entries(report.practice.comparison||{}).map(([k,v])=>[k,{...v,initial:undefined}])),windows:report.practice.trials.map(t=>({policy:t.policy,windows:t.windows}))}:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass})=>({round,code,host,layout,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
- await save();assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');
+ console.log('RC121_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:report.practice?{initialEqual:report.practice.initialEqual,contactPass:report.practice.contactPass,trials:report.practice.trials.map(t=>({target:t.target,round:t.round,chosenAt:t.chosenAt,attempts:t.attempts,complete:t.progress.complete,charges:t.progress.charges,chargeGateExits:t.progress.chargeGateExits||0}))}:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass})=>({round,code,host,layout,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
+ await save();if(!webgl){assert(report.practice.initialEqual,'drill initial state changed');assert(report.practice.contactPass,'paired contact not reproduced in browser');}assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC120_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC121_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
