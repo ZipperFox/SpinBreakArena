@@ -380,7 +380,16 @@ function spawnFx(x,y,z,color,power,ev={}){
  addRing(x,.16,z,color,.24+Math.min(.26,power/650),.45);
  if(power>155)addRing(x,.18,z,'#dffaff',.20,.39);
 }
-let cameraYaw=.1,camPitch=.8,zoom=15,shake=0,freeze=0,oldFrame=performance.now(),lastGarageFrame=0,lastArena='',time=0,baseline=null;
+let cameraYaw=.1,camPitch=.8,zoom=15,shake=0,freeze=0,oldFrame=performance.now(),lastGarageFrame=0,lastArena='',time=0,baseline=null,battleCameraKey=null;
+// Conservative outline of the actual Colosseum shell and both return lanes.
+// Camera-only bounds, not colliders or simulated competitors.
+const colosseumFramePoints=Array.from({length:24},(_,i)=>{const t=i*Math.PI/12;return {x:7.35*Math.cos(t),y:.10,z:6.85*Math.sin(t)};});
+let cachedArenaFit={key:'',distance:15};
+function arenaDistance(yaw,pitch,fov,aspect,base){
+ const key=[yaw,pitch,fov,aspect,base].join(':');if(cachedArenaFit.key===key)return cachedArenaFit.distance;
+ let dist=base;while(dist<36&&colosseumFramePoints.some(p=>!projectPoint(p,{yaw,pitch,fov,aspect,dist}).visible))dist+=.4;
+ cachedArenaFit={key,distance:Math.min(36,dist)};return cachedArenaFit.distance;
+}
 const source=()=>window.SPINBREAK_3D_BRIDGE?.getState?.()||{};
 const metadata=()=>window.SPINBREAK_3D_BRIDGE?.getMeta?.()||{};
 window.addEventListener('spinbreak-impact',e=>{
@@ -645,7 +654,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
  const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
  const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);
- const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height));if(w!==baseline?.w||h!==baseline?.h){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
+ const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height)),layoutChanged=w!==baseline?.w||h!==baseline?.h;if(layoutChanged){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  const sceneStart=performance.now();updateAnomaly3D(s,dt);
  const active=new Set();const fighters=s?.fighters||[];updateLobbyDisplay(state);
  for(const [index,p] of fighters.entries()){active.add(p.id);let obj=models.get(p.id);
@@ -707,18 +716,23 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
  // Keep *every living fighter*, including the local player, inside the camera.
  // High-speed rail returns at the rim otherwise disappear from the narrow phone view.
  const baseDist=(mobile?framing*1.05:framing)-push*(mobile?.15:.35);
- const dist=fitDistance(fighters,{yaw:cameraYaw,pitch,fov:cam.fov,aspect:cam.aspect,baseDistance:baseDist,maxDistance:36});
+ const competitive=stageName==='colosseum'&&document.getElementById('cameraMode')?.value==='arena';
+ const floorDist=competitive?arenaDistance(cameraYaw,pitch,cam.fov,cam.aspect,baseDist):baseDist;
+ const dist=fitDistance(fighters,{yaw:cameraYaw,pitch,fov:cam.fov,aspect:cam.aspect,baseDistance:floorDist,maxDistance:36});
  const desired=new THREE.Vector3(Math.sin(cameraYaw)*Math.cos(pitch)*dist,Math.sin(pitch)*dist,Math.cos(cameraYaw)*Math.cos(pitch)*dist).add(center);
  if(shake>.001){desired.x+=(Math.random()-.5)*shake;desired.y+=(Math.random()-.5)*shake;shake*=Math.pow(.03,dt);}else shake=0;
  // Fast zoom-out for a fighter approaching the edge; a slower zoom-in avoids jitter.
  const requiredRadius=desired.distanceTo(center),currentRadius=cam.position.distanceTo(center);
- cam.position.lerp(desired,Math.min(1,dt*(requiredRadius>currentRadius?13:3.5)));cam.lookAt(center);
+ const roundKey=state.room?.status==='playing'?state.room.code+':'+state.room.round+':'+(fighters.length?'live':'entry'):null;
+ const firstBattleFrame=!!roundKey&&roundKey!==battleCameraKey;battleCameraKey=roundKey;
+ if(firstBattleFrame||roundKey&&layoutChanged||competitive&&requiredRadius>currentRadius)cam.position.copy(desired);else cam.position.lerp(desired,Math.min(1,dt*(requiredRadius>currentRadius?13:3.5)));cam.lookAt(center);
  if(myActor?.alive&&myModel){
    const projection=projectPoint({x:myActor.x/40,y:visibleTopHeight(myActor),z:myActor.y/40},
        {yaw:cameraYaw,pitch,dist:cam.position.distanceTo(center),fov:cam.fov,aspect:cam.aspect,center});
    window.SPINBREAK_RENDER_DIAGNOSTICS.own.withinFrame=projection.visible;
  }
  cam.updateMatrixWorld(true);
+ if(competitive){const bounds=colosseumFramePoints.map(p=>new THREE.Vector3(p.x,p.y,p.z).project(cam));window.SPINBREAK_RENDER_DIAGNOSTICS.arenaFrame={allInside:bounds.every(p=>p.z>=-1&&p.z<=1&&Math.abs(p.x)<=.985&&Math.abs(p.y)<=.985),maxX:Math.max(...bounds.map(p=>Math.abs(p.x))),maxY:Math.max(...bounds.map(p=>Math.abs(p.y))),firstBattleFrame};}
  window.SPINBREAK_RENDER_DIAGNOSTICS.framedIds=fighters.filter(p=>p.alive&&models.get(p.id)?.group.visible).filter(p=>{const v=models.get(p.id).group.position.clone().project(cam);return v.z>=-1&&v.z<=1&&Math.abs(v.x)<=.94&&Math.abs(v.y)<=.94;}).map(p=>p.id);
  battleground.rotation.y=0;
  for(let i=effects.length-1;i>=0;i--){const p=effects[i];p.life-=dt;
