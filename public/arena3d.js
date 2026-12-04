@@ -376,6 +376,9 @@ window.addEventListener('spinbreak-impact',e=>{
  if(ev.kind==='start')forgeFx.reset();
  if(['hit','wall','charge','skill','ko','counter','counter_success','counter_ready','rail','return'].includes(ev.kind)){
   const st=legacy?source():metadata(),fighter=st.latest?.fighters?.find(p=>p.id===ev.id);
+  // Colosseum contact/exit uses the same tightly prioritized projected event layer as 2D.
+  // Keep charge, skills, wall rebound, guard and all other stages' original FX.
+  if(st.room?.arena==='colosseum'&&(ev.kind==='hit'||ev.kind==='ko'&&ev.reason==='擊出場外'))return;
   const x=Number.isFinite(ev.x)?ev.x/40:(fighter?.x||0)/40;
   const z=Number.isFinite(ev.y)?ev.y/40:(fighter?.y||0)/40;
   const top=st.tops?.find(t=>t.id===fighter?.top);
