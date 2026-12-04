@@ -235,3 +235,6 @@
 .touch-device.round-playing .stage-col > .rotate-hint{flex:0 0 56px;height:56px;min-height:56px;max-height:56px;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;overflow:hidden;animation:none;transition:none}
 .touch-device.round-playing #continuePortrait{height:44px;min-width:88px;min-height:44px;box-sizing:border-box;touch-action:manipulation;animation:none;transition:none;transform:none}
 .touch-device.round-playing .stage-col > .stage-top-fighters{flex-shrink:0}
+
+/* Optional read-only diagnostics: no layout shift, no per-frame DOM updates. */
+.render-diag-toggle{font-size:11px;white-space:nowrap}.render-diag-panel[hidden]{display:none!important}.render-diag-panel{position:fixed;top:8px;right:8px;width:min(530px,calc(100vw - 16px));max-height:70vh;overflow:auto;z-index:3000;background:#0c1522f2;color:#dce9f3;border:1px solid #54748a;border-radius:8px;padding:10px;box-shadow:0 8px 30px #0007;pointer-events:none}.render-diag-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.render-diag-heading button{pointer-events:auto}.render-diag-panel pre{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.6 ui-monospace,Consolas,monospace;color:#c1d4e5;user-select:text}.render-diag-panel:focus-within{pointer-events:auto}
