@@ -12,6 +12,14 @@ assert.equal(opportunity({...frame,geometry:{pillars:[{x:0,y:115,r:17}]}},'me','
 assert.equal(opportunity({...frame,fighters:[{...me,x:80,y:0},{...q,x:155,y:0}]},'me','q').aligned,false);
 assert.equal(opportunity({...frame,fighters:[{...me,alive:false},q]},'me','q'),null);
 assert.equal(opportunity(frame,'me','absent').targetId,'q');
+const nearMe={...me,x:30,y:75,vx:0,vy:0},nearQ={...q,x:50,y:165,vx:-40,vy:0};
+const nearFrame={...frame,time:1,fighters:[nearMe,nearQ],geometry:{pillars:[{x:0,y:128,r:16.8},{x:0,y:-128,r:16.8}]}};
+const early=opportunity(nearFrame,'me','q');assert.equal(early.kind,'prepare');assert.equal(early.gate,null);assert(early.prepGate);
+const alignedFrame={...nearFrame,fighters:[{...nearMe,x:60},nearQ]};
+assert.equal(opportunity(alignedFrame,'me','q').kind,'gate');
+assert.notEqual(opportunity({...alignedFrame,fighters:[{...nearMe,x:60,chargeCd:.5},nearQ]},'me','q').kind,'gate');
+assert.notEqual(opportunity({...alignedFrame,fighters:[{...nearMe,x:10},nearQ]},'me','q').kind,'gate');
+
 const layer=create(),emit=(e,t)=>layer.event({round:1,x:0,y:120,...e},state,t);
 assert.equal(layer.visible(state,0).marks.length,0);
 emit({kind:'charge',id:'q',targetId:'me',seq:'enemy'},1);assert.equal(layer.visible(state,1).marks.length,0);
@@ -26,6 +34,14 @@ emit({...ko,gateConfirmed:true,lastContact:{...ko.lastContact,age:2},seq:'k3'},7
 const calls=[];const ctx=new Proxy({measureText:s=>({width:s.length*10})},{get:(o,k)=>k in o?o[k]:(...a)=>calls.push([k,...a]),set:(o,k,v)=>{o[k]=v;return true;}});
 const drawn=layer.paint(ctx,600,400,p=>({x:300+p.x*.6,y:200+p.y*.6}),state,10);
 assert(drawn.drawn>=7);assert(calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('重擊')));assert(calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('門口出界')));
+const focus=create(),prepState={...state,latest:nearFrame},goldState={...state,latest:alignedFrame};
+const project=p=>({x:300+p.x*.6,y:200+p.y*.6});
+assert.equal(focus.paint(ctx,600,400,project,prepState,0).focusCue.kind,'prepare');
+assert.equal(focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.1}},100).focusCue.kind,'gate');
+assert.equal(focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.2}},200).focusCue.kind,'gate');
+assert.equal(focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.3,fighters:[{...nearMe,x:10},nearQ]}},300).focusCue,null);
+assert.equal(focus.windowReport().windows.length,2);assert.equal(focus.windowReport().windows[1].durationMs,100);
+focus.paint(ctx,600,400,project,goldState,400);assert.equal(focus.paint(ctx,600,400,project,goldState,700).focusCue,null);
 assert.equal(layer.visible(state,3000).marks.length,0);
 emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible({...state,room:{...room,round:2}},3002).marks.length,0);
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
