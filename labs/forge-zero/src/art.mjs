@@ -12,20 +12,25 @@ function torus(parent,r,thick,mat,y=0,segments=72){const m=mesh(parent,new T.Tor
 function radialBox(parent,r,a,y,w,h,d,mat){const m=mesh(parent,new T.BoxGeometry(w,h,d),mat,r*Math.cos(a),y,r*Math.sin(a));m.rotation.y=-a;return m}
 function batchRadial(parent,count,geometry,mat,pose){const obj=new T.InstancedMesh(geometry,mat,count),o=new T.Object3D();for(let i=0;i<count;i++){const p=pose(i);o.position.set(...p.position);o.rotation.set(...(p.rotation||[0,0,0]));o.scale.set(...(p.scale||[1,1,1]));o.updateMatrix();obj.setMatrixAt(i,o.matrix)}obj.instanceMatrix.needsUpdate=true;obj.castShadow=true;obj.receiveShadow=true;parent.add(obj);return obj}
 function labelTexture(text){const c=document.createElement('canvas');c.width=512;c.height=128;const x=c.getContext('2d');x.fillStyle='#d4d6d2';x.font='bold 84px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(text,256,64);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t}
-export function buildArena(m){const g=new T.Group();const base=lathe(g,[[0,-.75],[6.8,-.75],[6.98,-.55],[6.98,-.25],[6.63,-.14],[6.45,.07],[5.75,.07],[5.7,-.08],[0,-.08]],m.dark,0,112);base.receiveShadow=true;const floor=mesh(g,new T.CylinderGeometry(5.6,5.6,.17,112),m.ground,0,-.105,0);floor.receiveShadow=true;mesh(g,new T.CylinderGeometry(2.08,2.08,.014,72),m.dark,0,-.011,0).receiveShadow=true;
+export function buildArena(m,options={}){const g=new T.Group();const base=lathe(g,[[0,-.75],[6.8,-.75],[6.98,-.55],[6.98,-.25],[6.63,-.14],[6.45,.07],[5.75,.07],[5.7,-.08],[0,-.08]],m.dark,0,112);base.receiveShadow=true;const floor=mesh(g,new T.CylinderGeometry(5.6,5.6,.17,112),m.ground,0,-.105,0);floor.receiveShadow=true;mesh(g,new T.CylinderGeometry(2.08,2.08,.014,72),m.dark,0,-.011,0).receiveShadow=true;
 // Segmented, recessed plate joints; no wall in front of the camera. The demo is a visual experiment.
-for(let i=0;i<12;i++){let a=i*TAU/12;let ring=arcMesh(g,2.15,5.52,a+.014,a+TAU/12-.014,-.026,.026,i%3===0?m.dark:m.ground,.007);ring.receiveShadow=true;arcMesh(g,5.68,6.05,a+.025,a+TAU/12-.025,.015,.12,m.steel,.025);arcMesh(g,6.12,6.46,a+.018,a+TAU/12-.018,.035,.24,m.black,.035);arcMesh(g,6.09,6.15,a+.07,a+TAU/12-.07,.11,.035,m.light,.006)}
-for(let i=0;i<4;i++){let a=i*TAU/4;arcMesh(g,4.98,5.06,a+.10,a+TAU/4-.10,.002,.006,m.brass,0);arcMesh(g,2.14,2.18,a+.08,a+TAU/4-.08,.008,.006,m.brass,0)}torus(g,5.57,.022,m.steel,.015);torus(g,2.10,.019,m.brass,.014);torus(g,6.55,.048,m.dark,.20);
+for(let i=0;i<12;i++){let a=i*TAU/12;let ring=arcMesh(g,2.15,5.52,a+.014,a+TAU/12-.014,-.026,.026,i%3===0?m.dark:m.ground,.007);ring.receiveShadow=true;
+ // The live colosseum has four real openings. Keep metal shell only within
+ // guard quadrants; never bridge a gate with the demonstration model's lip.
+ const start=a+.025,end=a+TAU/12-.025,segments=[];
+ if(options.openColosseum){for(let q=0;q<4;q++){const lo=Math.max(start,q*TAU/4+.22),hi=Math.min(end,(q+1)*TAU/4-.22);if(hi-lo>.025)segments.push([lo,hi]);}}else segments.push([start,end]);
+ for(const [lo,hi] of segments){arcMesh(g,5.68,6.05,lo,hi,.015,.12,m.steel,.012);arcMesh(g,6.12,6.46,lo,hi,.035,.24,m.black,.012);if(hi-lo>.06)arcMesh(g,6.09,6.15,lo+.02,hi-.02,.11,.035,m.light,.006);}}
+for(let i=0;i<4;i++){let a=i*TAU/4;arcMesh(g,4.98,5.06,a+.10,a+TAU/4-.10,.002,.006,m.brass,0);arcMesh(g,2.14,2.18,a+.08,a+TAU/4-.08,.008,.006,m.brass,0)}torus(g,5.57,.022,m.steel,.015);torus(g,2.10,.019,m.brass,.014);if(!options.openColosseum)torus(g,6.55,.048,m.dark,.20);
 batchRadial(g,48,new T.CylinderGeometry(.048,.048,.037,6),m.steel,i=>{let a=i*TAU/48;return {position:[Math.cos(a)*5.85,.16,Math.sin(a)*5.85],rotation:[0,a,0]}});
 batchRadial(g,24,new T.BoxGeometry(.18,.07,.29),m.brass,i=>{let a=i*TAU/24;return {position:[Math.cos(a)*6.68,-.12,Math.sin(a)*6.68],rotation:[0,-a,0]}});
 // Arena serial typography and directional marker decals.
 const serial=mesh(g,new T.PlaneGeometry(2.1,.525),new T.MeshBasicMaterial({map:labelTexture('FZ—01'),transparent:true,depthWrite:false,opacity:.78}),0,.016,3.65);serial.rotation.x=-Math.PI/2;
 for(let i=0;i<4;i++){let a=i*TAU/4+.78;for(let j=0;j<3;j++)radialBox(g,4.55+j*.16,a,.008,.105,.009,.34,m.brass)}
 // Exit gates are marked on the actual 5.24 m gameplay boundary, without fake walls.
-for(const center of [Math.PI/2,3*Math.PI/2]){arcMesh(g,5.03,5.29,center-.255,center+.255,.012,.014,m.brass,.004);for(let j=-2;j<=2;j++){let ang=center+j*.085;radialBox(g,5.16,ang,.034,.17,.013,.09,m.black)}}
+if(!options.openColosseum)for(const center of [Math.PI/2,3*Math.PI/2]){arcMesh(g,5.03,5.29,center-.255,center+.255,.012,.014,m.brass,.004);for(let j=-2;j<=2;j++){let ang=center+j*.085;radialBox(g,5.16,ang,.034,.17,.013,.09,m.black)}}
 for(let i=0;i<3;i++)torus(g,2.48+i*.68,.008,m.dark,.013,100);
 // Low protective lip leaves the whole battle floor visible; outer service deck is distinct.
-for(let i=0;i<8;i++){let a=i*TAU/8;arcMesh(g,6.2,6.42,a+.12,a+TAU/8-.12,.24,.20,m.dark,.03);arcMesh(g,6.24,6.39,a+.15,a+TAU/8-.15,.46,.027,m.steel,.009)}
+for(let i=0;i<8;i++){let a=i*TAU/8;const lo=a+(options.openColosseum&&i%2===0?.22:.12),hi=a+TAU/8-(options.openColosseum&&i%2===1?.22:.12);arcMesh(g,6.2,6.42,lo,hi,.24,.20,m.dark,.02);if(hi-lo>.06)arcMesh(g,6.24,6.39,lo+.03,hi-.03,.46,.027,m.steel,.009)}
 const deck=mesh(g,new T.CylinderGeometry(13,13,.28,100),m.black,0,-1.0,0);deck.receiveShadow=true;for(let i=0;i<8;i++){let a=i*TAU/8+.393;radialBox(g,8.1,a,-.74,1.6,.25,.75,m.dark);radialBox(g,8.1,a,-.59,1.12,.018,.09,m.brass)}
 // Rear industrial architecture only: a restrained silhouette, not a bright wall behind the tops.
 for(let i=0;i<5;i++){let a=Math.PI+(i+.5)*Math.PI/5,r=9.25,x=r*Math.cos(a),z=r*Math.sin(a);let p=mesh(g,new T.BoxGeometry(.72,3.8,.72),m.dark,x,1,z);p.rotation.y=-a;p.castShadow=true;let base=mesh(g,new T.BoxGeometry(1.3,.4,1.3),m.black,x,-.55,z);base.rotation.y=-a;let bar=mesh(g,new T.BoxGeometry(.10,2.25,.055),m.light,x,1.0,z);bar.position.z+=.39;bar.rotation.y=0;radialBox(g,r,a,2.95,1.15,.24,.88,m.steel)}
