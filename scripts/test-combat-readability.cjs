@@ -34,7 +34,7 @@ emit({...ko,gateConfirmed:true,lastContact:{...ko.lastContact,age:2},seq:'k3'},7
 const calls=[];const ctx=new Proxy({measureText:s=>({width:s.length*10})},{get:(o,k)=>k in o?o[k]:(...a)=>calls.push([k,...a]),set:(o,k,v)=>{o[k]=v;return true;}});
 const project=p=>({x:300+p.x*.6,y:200+p.y*.6});
 const drawn=layer.paint(ctx,600,400,project,state,10);
-assert(drawn.renderedEvents.some(x=>x.kind==='ko'&&x.gate&&x.seq==='k1'));
+assert(drawn.renderedEvents.some(x=>x.kind==='ko'&&x.gate&&x.seq==='k3'));
 assert(!drawn.renderedEvents.some(x=>x.seq==='k2'),'unconfirmed exit must not light gate');
 assert(!calls.some(x=>x[0]==='fillText'),'text off must draw no event labels');
 const hitOnly=create(),hit={kind:'hit',round:1,x:0,y:120,id:'me',otherId:'q',impactTier:'heavy',contact:{before:[1,0],after:[-3,0],otherBefore:[0,0],otherAfter:[4,0]},seq:'only'};
