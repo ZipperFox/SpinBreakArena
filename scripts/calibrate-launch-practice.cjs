@@ -31,7 +31,7 @@ async function main(){
  function compare(side,policy){
   const p=P.newProgress(),events=[],room={arena:'colosseum',status:'playing',chaos:false,age:0};
   let observation=null;
-  const engine=makeEngine(TOPS,PARTS,{event(r,kind,msg,id,amount,extra){const e={kind,id,amount,at:+r.age.toFixed(4),...extra};events.push(e);P.observeEvent(p,e,'you',kind==='charge'?observation:null);},ko(r,f,reason,extra){f.alive=false;f.koReason=reason;events.push({kind:'ko',id:f.id,reason,at:r.age,...extra});if(r.fighters.filter(x=>x.alive).length<=1)r.status='results';},finish:r=>r.status='results'});
+  const engine=makeEngine(TOPS,PARTS,{event(r,kind,msg,id,amount,extra){const e={kind,id,amount,at:+r.age.toFixed(4),...extra};events.push(e);P.observeEvent(p,e,'you',kind==='charge'?observation:null);},ko(r,f,reason,extra){f.alive=false;f.koReason=reason;const recent=f.lastContact&&r.age-f.lastContact.at<=1.6?f.lastContact:null;const e={kind:'ko',id:f.id,reason,at:r.age,lastContact:recent,...extra};events.push(e);P.observeEvent(p,e,'you');if(r.fighters.filter(x=>x.alive).length<=1)r.status='results';},finish:r=>r.status='results'});
   room.fighters=engine.create(room,P.members({id:'you',name:'玩家'},policy==='angle'?'side-angle':'side-ready',{side}));
   p.initial=P.initialState(engine.snapshot(room),'you');
   const me=room.fighters[0],windows=[],active=new Map();let firstReady=null;
