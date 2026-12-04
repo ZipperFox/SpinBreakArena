@@ -56,7 +56,7 @@ jobs:
           QA_MODE: solo
           QA_OUT: captures-nextgen/solo
           QA_URL: https://spin-break-forge-rc1.onrender.com
-          QA_EXPECT_VERSION: '11.0-rc1.12'
+          QA_EXPECT_VERSION: '11.0-rc1.13'
       - name: Short public four-browser entry gate (retained opt-in baseline)
         if: contains(github.event.pull_request.labels.*.name, 'entry-baselines') && !cancelled()
         run: node labs/forge-zero/scripts/capture-multiplayer.mjs
@@ -64,14 +64,14 @@ jobs:
           QA_MODE: start
           QA_OUT: captures-nextgen/entry-gate
           QA_URL: https://spin-break-forge-rc1.onrender.com
-          QA_EXPECT_VERSION: '11.0-rc1.12'
+          QA_EXPECT_VERSION: '11.0-rc1.13'
       - name: One public four-browser input and event audit
         if: success()
         run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
           QA_OUT: captures-nextgen/full-match
           QA_URL: https://spin-break-forge-rc1.onrender.com
-          QA_EXPECT_VERSION: '11.0-rc1.12'
+          QA_EXPECT_VERSION: '11.0-rc1.13'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -94,7 +94,7 @@ jobs:
       - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
         env:
           QA_MODE: record
-          QA_EXPECT_VERSION: '11.0-rc1.12'
+          QA_EXPECT_VERSION: '11.0-rc1.13'
       - if: always()
         name: Install FFmpeg for independent media conversion
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
@@ -151,7 +151,7 @@ jobs:
           retention-days: 7
 
   guard-pass:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'guard-pass-baseline')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -168,4 +168,24 @@ jobs:
         with:
           name: rc112-guard-pass-cadence
           path: captures-nextgen/guard-pass/
+          retention-days: 7
+
+  combat-readability:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-combat-readability.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc113-combat-readability
+          path: captures-nextgen/combat-readability/
           retention-days: 7
