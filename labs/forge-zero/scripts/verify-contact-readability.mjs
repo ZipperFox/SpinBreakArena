@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/contact-readability',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.19',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.20',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -17,7 +17,8 @@ try{
  p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,own:m.fighters.find(x=>!x.id.startsWith('bot')),practice:m.practice});}catch{}});});
  const wait=(f,a,t=25000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta());
  const tap=id=>mobile?p.locator(id).tap({timeout:10000}):p.locator(id).click({timeout:10000});
- async function capture(name){await p.screenshot({path:path.join(out,name+'.png'),timeout:12000});report.screens.push(name);await save();}
+ // No screenshot operation on the 3D path. Never interrupt live inputs to capture pixels.
+ async function capture(name){if(webgl)return;try{await p.screenshot({path:path.join(out,name+'.png'),timeout:2500});report.screens.push(name);}catch(e){report.mediaErrors.push({name,error:String(e)});}await save();}
  await p.goto(url,{waitUntil:'domcontentloaded'});await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&['ready','failed'].includes(window.SPINBREAK_BOOT?.state.renderer));
  await p.bringToFront();report.renderer=await p.evaluate(()=>({webgl:!!window.SPIN3D_READY,boot:window.SPINBREAK_BOOT.state.renderer,device:window.SPINBREAK_PERF?.diagnostic?.().device}));
  assert.equal(report.renderer.webgl,webgl);
@@ -25,11 +26,51 @@ try{
  if(webgl)await wait(()=>window.SPINBREAK_PERF.diagnostic().submitted>=2,undefined,30000);
  await capture('01-opening');
  // Capture evidence only after the production layer has actually drawn the event.
- await p.exposeFunction('qaDraw',d=>draws.push(d));await p.exposeFunction('qaEntry',d=>entryDraws.push(d));await p.exposeFunction('qaRecoil',d=>recoils.push(d));
+ await p.exposeFunction('qaDraw',d=>draws.push(d));await p.exposeFunction('qaEntry',async d=>{entryDraws.push(d);if(d.frame===1){const file=path.join(out,'first-live-frames.jsonl');await fs.appendFile(file,JSON.stringify(d)+'\n');}});await p.exposeFunction('qaRecoil',d=>recoils.push(d));
  await p.evaluate(()=>{const layer=window.SPINBREAK_CUES,original=layer.draw.bind(layer),seen=new Set(),entryCounts=new Map(),recoilLast=new Map();layer.draw=(state,...args)=>{original(state,...args);const d=layer.diagnostic();if(state.room?.status==='playing'&&state.latest?.fighters?.length===4){const round=state.room.round,count=entryCounts.get(round)||0;if(count<8){entryCounts.set(round,count+1);const r=document.getElementById('stageFrame').getBoundingClientRect();window.qaEntry({round,frame:count+1,sim:state.latest.time,wall:performance.now(),top:r.top,bottom:r.bottom,left:r.left,right:r.right,viewport:[innerWidth,innerHeight],renderer:!!window.SPIN3D_READY,arena:window.SPINBREAK_RENDER_DIAGNOSTICS?.arenaFrame||null});}if(d?.rebound){const key=round+':'+d.rebound.seq,at=d.rebound.points.at(-1).t;if(recoilLast.get(key)!==at){recoilLast.set(key,at);window.qaRecoil({round,sim:state.latest.time,...d.rebound});}}}for(const e of d?.renderedEvents||[]){const key=state.room?.round+':'+e.seq;if(seen.has(key))continue;seen.add(key);window.qaDraw({round:state.room?.round,time:state.latest?.time,wall:performance.now(),text:d.textEnabled,renderer:!!window.SPIN3D_READY,event:e});}};});
  const checkLayout=()=>p.evaluate(()=>{const r=id=>{const a=document.getElementById(id).getBoundingClientRect();return {left:a.left,right:a.right,top:a.top,bottom:a.bottom,width:a.width,height:a.height};};const stage=r('stageFrame'),controls=r('touchController');return {stage,controls,overlap:Math.max(0,Math.min(stage.bottom,controls.bottom)-Math.max(stage.top,controls.top))*Math.max(0,Math.min(stage.right,controls.right)-Math.max(stage.left,controls.left)),viewport:[innerWidth,innerHeight],visible:document.visibilityState,focus:document.hasFocus(),camera:document.getElementById('cameraMode').value};});
  async function portrait(){if(mobile&&await p.locator('#continuePortrait').isVisible())await tap('#continuePortrait');}
- await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
+ // Actual browser practice for the two policies in the existing 2D job only.
+ if(!webgl){
+  const trials=[];let practiceCode=null;
+  for(const [id,policy] of [['#practiceAngle','angle'],['#practiceReady','ready']]){
+   await tap(id);await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.practice&&s.latest.round===s.room.round;});
+   const begin=await read(),round=begin.room.round,mode=policy==='angle'?'side-angle':'side-ready';assert.equal(begin.room.practice.mode,mode);
+   practiceCode??=begin.room.code;assert.equal(begin.room.code,practiceCode);
+   const observations=[],windows=new Map(),episodes=[];let lastSample=null,attempts=0,deadline=Date.now()+24000;
+   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
+    const snap=await p.evaluate(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta(),f=s.latest,me=f?.fighters.find(x=>x.id===s.ownId);return {status:s.room?.status,round:s.room?.round,time:f?.time,me,railExit:f?.practice?.progress?.railExit,target:s.targetId,foes:(f?.fighters||[]).filter(x=>x.alive&&x.id!==s.ownId).map(x=>({id:x.id,cue:window.SPINBREAK_COMBAT_READABILITY.opportunity(f,s.ownId,x.id)}))};});
+    if(snap.round!==round||snap.status!=='playing'||!snap.me?.alive){await sleep(80);continue;}
+    if(snap.railExit!=null&&snap.time!==lastSample){
+     const ready=!snap.me.rail&&snap.me.spin>=13&&snap.me.chargeCd<=.08;
+     const aligned=ready?snap.foes.filter(x=>x.cue?.aligned):[],ids=new Set(aligned.map(x=>x.id));
+     for(const [key,w] of windows)if(!ids.has(key)||snap.time-w.end>.18){episodes.push(w);windows.delete(key);}
+     for(const x of aligned){let w=windows.get(x.id);if(!w){w={id:x.id,start:snap.time,end:snap.time};windows.set(x.id,w);}w.end=snap.time;}
+     if(ready){
+      const choice=policy==='angle'?aligned.find(x=>snap.time-windows.get(x.id).start>=.20):snap.foes.filter(x=>x.cue).sort((a,b)=>a.cue.dist-b.cue.dist)[0];
+      if(choice){
+       // Cycle the actual public target control, then send a real keyboard
+       // charge. No direct game-state injection or simulated contact.
+       for(let k=0;k<snap.foes.length&&((await read()).targetId!==choice.id);k++)await p.keyboard.press('Tab');
+       if((await read()).targetId===choice.id){await p.keyboard.press('Space');attempts++;observations.push({at:snap.time,target:choice.id,aligned:choice.cue.aligned});}
+      }
+     }
+     lastSample=snap.time;
+    }
+    await sleep(60);
+   }
+   episodes.push(...windows.values());const result=results.find(e=>e.round===round);assert(result?.practice,'comparison trial must finish, not require KO');
+   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.round===round&&s.room.status==='results';});
+   const done=await read();trials.push({policy,round,attempts,observations,windows:episodes.map(w=>({...w,durationMs:Math.round((w.end-w.start)*1000)})),progress:result.practice,summary:done.room.practice.comparison[mode]});
+   report.practice={trials};await save();
+  }
+  const done=await read(),a=done.room.practice.comparison['side-angle'],b=done.room.practice.comparison['side-ready'];
+  assert(a&&b&&a.initial&&b.initial,'both completed comparisons preserved');
+  assert.deepEqual(a.initial,b.initial);assert.equal(a.railExit,b.railExit);
+  report.practice.initialEqual=true;report.practice.comparison={angle:a,ready:b};await save();
+  await tap('#practiceExit');await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='lobby'&&!s.room.practice;});
+ }else{await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);}
+
  await p.selectOption('#botCount','3');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');await p.selectOption('#cameraMode','arena');
  await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');
  await p.locator('#launchPower').fill('100');await p.locator('#launchAngle').fill('-40');await p.selectOption('#launchLane','1');await p.locator('.workshop-fold summary').click();
@@ -45,34 +86,35 @@ try{
   await portrait();const start=await read(),round=start.room.round;
   assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,build);assert.deepEqual(start.launch,launch);
   const row={round,code,host,build,launch,layout:await checkLayout(),result:null};report.rounds.push(row);if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
-  await capture('03-battle-'+i);
+  await save(); // first-frame and input evidence must not depend on screenshot success
   let actions=0,step=0,deadline=Date.now()+110000;
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
    const s=await read(),me=s.latest?.fighters?.find(p=>p.id===host);if(s.room?.status==='playing'&&me?.alive){
     if(step%10===0){if(mobile)await tap('#touchTarget').catch(()=>{});else await p.keyboard.press('Tab');}
     if(!me.rail&&me.chargeCd<=.08){if(mobile)await tap('#touchGuard').catch(()=>{});else await p.keyboard.press('Space');actions++;}
    }
-   if(i===0&&!row.mixedCapture&&draws.some(d=>d.round===round&&d.event.tier==='heavy')){row.mixedCapture=true;await capture('03-mixed-actual-match');}
+   // Live recording only; no screenshot in the action loop.
    step++;await sleep(webgl?280:150);
   }
-  const result=results.find(e=>e.round===round);assert.equal(result?.results?.length,4);assert.equal(result.practice,null);
+  const result=results.find(e=>e.round===round);row.result=result||null;row.actions=actions;row.entry=entryDraws.filter(e=>e.round===round);row.recoils=recoils.filter(e=>e.round===round);await save();assert.equal(result?.results?.length,4);assert.equal(result.practice,null);
   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='results'&&!document.getElementById('centerOverlay').classList.contains('hidden')&&document.getElementById('centerOverlay').classList.contains('match-results');});
   assert(await p.locator('#btnAgain').isEnabled(),'regression: btnAgain disabled after practice exit');
   assert(await p.locator('#dynamicOverlayBtn').isEnabled(),'result action disabled');
-  row.result=result;row.actions=actions;row.events=events.filter(e=>e.round===round);row.draws=draws.filter(e=>e.round===round);row.realHits=row.events.filter(e=>e.kind==='hit').length;row.confirmedExits=row.events.filter(e=>e.kind==='ko'&&e.gateConfirmed).length;row.againEnabled=true;row.entry=entryDraws.filter(e=>e.round===round);row.entryLayout=(await p.evaluate(()=>window.SPINBREAK_ENTRY_DIAGNOSTICS())).history.filter(e=>e.round===round&&e.reason.startsWith('entry-'));row.recoils=recoils.filter(e=>e.round===round);assert(row.entry.length>0,'no first live draw');assert(row.entryLayout.some(e=>e.reason==='entry-layout-sync'&&e.full),'synchronous room entry bounds');assert(row.entryLayout.filter(e=>e.reason.startsWith('entry-')).every(e=>e.full),'entry layout clipped before first draw');for(const x of row.entry){assert(x.top>=-1&&x.bottom<=x.viewport[1]+1&&x.left>=-1&&x.right<=x.viewport[0]+1,'live stage clipped');if(webgl)assert(x.arena?.allInside,'competitive arena projection clipped');}for(const x of row.recoils){const hit=row.events.find(e=>e.seq===x.seq);assert(hit?.kind==='hit'&&hit.impactTier==='heavy'&&[hit.id,hit.otherId].includes(x.id),'recoil must come from actual heavy contact');assert(x.points.length>=2&&x.travelled>=4);assert(x.points.every(q=>q.t>=hit.at-.005&&q.t<=x.sim+.005));for(let j=1;j<x.points.length;j++){const a=x.points[j-1],b=x.points[j];assert(b.t>a.t&&b.t-a.t<=.20+1e-6&&Math.hypot(b.x-a.x,b.y-a.y)<=100);}}assert.equal(row.layout.camera,'arena');assert(row.draws.every(d=>d.text===false));for(const d of row.draws){const e=row.events.find(x=>x.seq===d.event.seq);assert(e,'drawn cue lacks server event');assert.equal(e.kind,d.event.kind);if(e.kind==='ko')assert.equal(e.gateConfirmed,true);else {assert.equal(e.impactTier,d.event.tier);for(const actor of d.event.actors||[]){assert([e.id,e.otherId].includes(actor.id));const before=actor.id===e.id?e.contact?.before:e.contact?.otherBefore,after=actor.id===e.id?e.contact?.after:e.contact?.otherAfter;assert(before&&after);const dx=after[0]-before[0],dy=after[1]-before[1],n=Math.hypot(dx,dy);assert(n>=.65&&Math.abs(actor.direction.x-dx/n)<1e-6&&Math.abs(actor.direction.y-dy/n)<1e-6);}}}await capture('04-result-'+i);
+  row.result=result;row.actions=actions;row.events=events.filter(e=>e.round===round);row.draws=draws.filter(e=>e.round===round);row.realHits=row.events.filter(e=>e.kind==='hit').length;row.confirmedExits=row.events.filter(e=>e.kind==='ko'&&e.gateConfirmed).length;row.againEnabled=true;row.entry=entryDraws.filter(e=>e.round===round);row.entryLayout=(await p.evaluate(()=>window.SPINBREAK_ENTRY_DIAGNOSTICS())).history.filter(e=>e.round===round&&e.reason.startsWith('entry-'));row.recoils=recoils.filter(e=>e.round===round);row.entryPass=row.entry.length>0&&row.entryLayout.some(e=>e.reason==='entry-layout-sync'&&e.full)&&row.entryLayout.filter(e=>e.reason.startsWith('entry-')).every(e=>e.full)&&row.entry.every(x=>x.top>=-1&&x.bottom<=x.viewport[1]+1&&x.left>=-1&&x.right<=x.viewport[0]+1&&(!webgl||x.arena?.allInside));for(const x of row.recoils){const hit=row.events.find(e=>e.seq===x.seq);assert(hit?.kind==='hit'&&hit.impactTier==='heavy'&&[hit.id,hit.otherId].includes(x.id),'recoil must come from actual heavy contact');assert(x.points.length>=2&&x.travelled>=4);assert(x.points.every(q=>q.t>=hit.at-.005&&q.t<=x.sim+.005));for(let j=1;j<x.points.length;j++){const a=x.points[j-1],b=x.points[j];assert(b.t>a.t&&b.t-a.t<=.20+1e-6&&Math.hypot(b.x-a.x,b.y-a.y)<=100);}}assert.equal(row.layout.camera,'arena');assert(row.draws.every(d=>d.text===false));for(const d of row.draws){const e=row.events.find(x=>x.seq===d.event.seq);assert(e,'drawn cue lacks server event');assert.equal(e.kind,d.event.kind);if(e.kind==='ko')assert.equal(e.gateConfirmed,true);else {assert.equal(e.impactTier,d.event.tier);for(const actor of d.event.actors||[]){assert([e.id,e.otherId].includes(actor.id));const before=actor.id===e.id?e.contact?.before:e.contact?.otherBefore,after=actor.id===e.id?e.contact?.after:e.contact?.otherAfter;assert(before&&after);const dx=after[0]-before[0],dy=after[1]-before[1],n=Math.hypot(dx,dy);assert(n>=.65&&Math.abs(actor.direction.x-dx/n)<1e-6&&Math.abs(actor.direction.y-dy/n)<1e-6);}}}await save();
   if(i===0){
    // Test both public affordances in separate browser-size runs. No sleep-based
    // enabling: wait only for the actual authoritative lobby response.
    const before=sent.length;await tap(mobile?'#btnAgain':'#dynamicOverlayBtn');
    await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='lobby'&&!s.room.practice&&!document.getElementById('btnStart').disabled;});
    const again=await read();assert.equal(again.room.code,code);assert.equal(again.room.host,host);assert.deepEqual(again.build,build);assert.deepEqual(again.launch,launch);assert.equal(sent.slice(before).filter(x=>x.t==='again').length,1);assert(!sent.slice(before).some(x=>x.t==='leave'||x.t==='create'));
-   row.rematch={code:again.room.code,host:again.room.host,status:again.room.status,build:again.build,launch:again.launch,command:'again'};await capture('05-rematch-lobby');
+   row.rematch={code:again.room.code,host:again.room.host,status:again.room.status,build:again.build,launch:again.launch,command:'again'};await save();
   }
   await save();
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.drawnCategories=[...new Set(draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier))];report.draws=draws;
- assert.equal(report.rounds[1].round,report.rounds[0].round+1);assert.equal(report.sent.filter(e=>e.t==='create').length,1);assert.equal(report.sent.filter(e=>e.t==='again').length,1);assert(!report.sent.some(e=>e.t==='leave'));
- console.log('RC119_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:report.practice,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils})=>({round,code,host,layout,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors}));
+ assert.equal(report.rounds[1].round,report.rounds[0].round+1);assert.equal(report.sent.filter(e=>e.t==='create').length,webgl?1:0);assert.equal(report.sent.filter(e=>e.t==='again').length,1);assert(!report.sent.some(e=>e.t==='leave'));
+ console.log('RC120_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:report.practice?{initialEqual:report.practice.initialEqual,comparison:Object.fromEntries(Object.entries(report.practice.comparison||{}).map(([k,v])=>[k,{...v,initial:undefined}])),windows:report.practice.trials.map(t=>({policy:t.policy,windows:t.windows}))}:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass})=>({round,code,host,layout,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
+ await save();assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC119_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC120_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
