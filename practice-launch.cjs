@@ -36,6 +36,29 @@ function rivalCandidates(index){
  const launch=TARGET_CANDIDATES[index];if(!launch)throw Error('invalid target candidate');
  return SIDE_RIVALS.map((p,i)=>({...p,launch:{...(i===0?launch:p.launch)}}));
 }
+// Prefer separated four-way launch routes. Fall back to a genuine two-body
+// tutorial, without changing the engine's speed, collision or skill rules.
+function routeCandidate(index,duel=false){
+ let seed=Math.imul(index+1,2654435761)>>>0;const next=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n);};
+ const route=()=>({power:55+5*next(10),angle:-40+5*next(17),lane:next(3)-1});
+ const side=index%5===0?{power:100,angle:-40,lane:1}:SIDE_CANDIDATES[next(SIDE_CANDIDATES.length)];
+ const rivals=duel?[{...SIDE_RIVALS[0],launch:route()}]:SIDE_RIVALS.map(p=>({...p,launch:route()}));
+ const startOffset=duel&&index>=160?(-Math.PI+next(24)*Math.PI/12):0;
+ return {side,rivals,startOffset};
+}
+function createFighters(engine,room,player,mode,plan){
+ const fighters=engine.create(room,members(player,mode,plan));
+ if(mode!=='central'&&plan.rivals?.length===1&&Number.isFinite(plan.startOffset)&&plan.startOffset!==0){
+  const target=fighters[1],b=target.body,p=b.translation(),v=b.linvel(),c=Math.cos(plan.startOffset),s=Math.sin(plan.startOffset);
+  const own=fighters[0].body.translation(),x=p.x*c-p.z*s,z=p.x*s+p.z*c;
+  // Initial placement only, before any simulation tick or public snapshot.
+  // Rotate the existing legal launch velocity, preserving speed.
+  if(Math.hypot(x-own.x,z-own.z)<1.25){engine.free(room);throw Error('overlapping practice start');}
+  b.setTranslation({x,y:p.y,z},true);b.setLinvel({x:v.x*c-v.z*s,y:v.y,z:v.x*s+v.z*c},true);
+ }
+ return fighters;
+}
+function rivalCount(mode,plan){return mode==='central'?3:plan.rivals.length;}
 function newProgress(){return {railEntry:null,railExit:null,selected:null,charge:null,contacts:0,gateExits:0,complete:false,endReason:null,charges:[],heavyContacts:0,initial:null};}
 function observeRail(progress,p,at){
  if(!p?.alive)return;
@@ -65,4 +88,4 @@ function initialState(snapshot,ownId){
  return (snapshot.fighters||[]).map(p=>({id:p.id===ownId?'self':p.id,top:p.top,build:p.build,launch:p.launch,x:p.x,y:p.y,h:p.h,vx:p.vx,vy:p.vy,spin:p.spin,spinPhase:p.spinPhase,q:p.q}));
 }
 function summarize(p){return {initial:p.initial,railEntry:p.railEntry,railExit:p.railExit,charges:p.charges.length,afterReturn:p.charges.filter(x=>x.afterReturn).length,aligned:p.charges.filter(x=>x.afterReturn&&x.aligned===true).length,paired:p.charges.filter(x=>x.afterReturn&&x.contact).length,heavy:p.charges.filter(x=>x.afterReturn&&x.heavy).length,contacts:p.contacts,heavyContacts:p.heavyContacts,gateExits:p.gateExits,chargeGateExits:p.chargeGateExits||0,endReason:p.endReason,actions:p.charges.map(x=>({...x}))};}
-module.exports={BUILD,POWER,SECONDS,CENTRAL,SIDE_CANDIDATES,RIVALS,SIDE_RIVALS,TARGET_CANDIDATES,rivalCandidates,MODES,comparisonMode,playerLaunch,members,newProgress,observeRail,select,observeEvent,initialState,summarize};
+module.exports={BUILD,POWER,SECONDS,CENTRAL,SIDE_CANDIDATES,RIVALS,SIDE_RIVALS,TARGET_CANDIDATES,rivalCandidates,routeCandidate,createFighters,rivalCount,MODES,comparisonMode,playerLaunch,members,newProgress,observeRail,select,observeEvent,initialState,summarize};
