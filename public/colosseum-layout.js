@@ -21,6 +21,9 @@
    poly('exitShoulder',mz([[side*1.10,5.42],[side*1.43,5.31],[side*1.76,6.42],[side*1.32,6.64]]));
    poly('guardEdge',mz([[side*1.08,5.49],[side*1.18,5.46],[side*1.40,6.53],[side*1.30,6.56]]));
   }
+  // Flush twin milled witness marks point toward the actual open throat.
+  // Static geometry, no live gate indicator and no additional collider.
+  for(const side of [-1,1]){strip('guardEdge',[side*.84,sign*3.90],[side*.64,sign*4.62],.065);strip('exitShoulder',[side*.96,sign*3.90],[side*.76,sign*4.62],.105);}
   // High-contrast stop bar composed of diagonal alternating segments, below
   // the rotor contact surface visually (not a raised physical threshold).
   box('hazardDark',0,sign*5.30,1.98,.39);
