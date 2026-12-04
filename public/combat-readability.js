@@ -11,11 +11,11 @@
  // Derive ejection directions from measured before/after velocities, not from
  // fighter IDs or a fabricated hit. Two-body contacts can move both fighters.
  function contactDirections(ev){
-  const t=ev.contact||{},pairs=[[t.before,t.after],[t.otherBefore,t.otherAfter]];
-  const out=[];for(const [before,after] of pairs){if(!Array.isArray(before)||!Array.isArray(after)||![...before,...after].every(finite))continue;const x=after[0]-before[0],y=after[1]-before[1],speed=len(x,y),d=norm(x,y);if(d&&speed>.1)out.push({d,speed});}
+  const t=ev.contact||{},pairs=[[t.before,t.after,ev.id],[t.otherBefore,t.otherAfter,ev.otherId]];
+  const out=[];for(const [before,after,id] of pairs){if(!Array.isArray(before)||!Array.isArray(after)||![...before,...after].every(finite))continue;const x=after[0]-before[0],y=after[1]-before[1],speed=len(x,y),d=norm(x,y);if(d&&speed>.1)out.push({d,speed,id});}
   out.sort((a,b)=>b.speed-a.speed);
   if(out.length)return out.slice(0,2);
-  const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;return d?[{d,speed:0}]:[];
+  const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;return d?[{d,speed:0,id:null}]:[];
  }
  // Directional opportunity, not a simulated shot. The charge engine leads the
  // target by 0.12 s; use that same observation with current snapshot velocities.
@@ -70,8 +70,8 @@
    const tier=ev.impactTier==='heavy'?'heavy':ev.impactTier==='medium'?'medium':'light';
    const contact=ev.lastContact,confirmed=ev.kind==='ko'&&ev.gateConfirmed===true&&contact&&finite(contact.age)&&contact.age>=0&&contact.age<=1.6&&contact.amount>=140&&contact.otherId!==ev.id&&point(contact);
    const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;
-   const duration=ev.kind==='ko'?1700:ev.kind==='charge'?480:tier==='heavy'?720:tier==='medium'?330:220;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key});
+   const duration=ev.kind==='ko'?1250:ev.kind==='charge'?220:tier==='heavy'?520:tier==='medium'?220:135;
+   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
    if(marks.length>24)marks.splice(0,marks.length-24);
   }
   const visible=(state,now)=>{if(!scope(state?.room))return {hint:null,marks:[]};marks=marks.filter(m=>now-m.at<m.duration);return {hint:state.room.status==='playing'?opportunity(state.latest,state.ownId,state.targetId):null,marks:marks.slice()};};
@@ -84,9 +84,9 @@
   const windowReport=()=>({windows:[...windows,...(activeWindow?[activeWindow]:[])].map(w=>({...w,durationMs:Math.max(0,w.last-w.start),simDurationMs:Number.isFinite(w.simLast)&&Number.isFinite(w.simStart)?Math.max(0,(w.simLast-w.simStart)*1000):null})),overflow:windowOverflow});
   // One shared screen-space canvas. The two renderers provide only projection.
   function paint(ctx,w,h,project,state,now){
-   const data=visible(state,now),s=state.latest;
+   const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[]};
+   last={room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -97,79 +97,86 @@
    const priorityMark=data.marks.filter(m=>m.kind==='ko'||m.kind==='hit'&&m.tier==='heavy').sort((a,b)=>Number(b.kind==='ko')-Number(a.kind==='ko')||b.at-a.at)[0];
    const hint=data.hint,inside=p=>!!p&&p.x>=12&&p.x<=w-12&&p.y>=12&&p.y<=h-12;
    let drawnKind=null,drawnGate=null;
-   // A separated target bracket and mouth bracket establish the opportunity
-   // even while the player is waiting for the angle or cooldown.
-   if(hint&&(hint.ready||hint.preparing)){
-    const a=P(hint.me),b=P(hint.lead),target=P(hint.target),gate=P(hint.gate||hint.prepGate);
-    const focus=hint.kind==='gate'||hint.kind==='prepare',color=hint.kind==='gate'?c.gold:hint.preparing||hint.approaching?c.cyan:c.muted;
-    if(a&&b){const d=norm(b.x-a.x,b.y-a.y),l=len(b.x-a.x,b.y-a.y);if(d&&l>35){ctx.globalAlpha=priorityMark?.27:hint.kind==='gate'?.93:.68;arrow(add(a,d,20),add(b,d,-18),color,1.7,[4,5]);}}
-    if(focus&&inside(target)&&inside(gate)){
-     ctx.globalAlpha=priorityMark?.33:hint.kind==='gate'?.98:.78;
-     // Segmented brackets avoid covering the existing target ring/model.
-     const rr=23;ctx.strokeStyle=color;ctx.lineWidth=hint.kind==='gate'?2.5:1.8;
-     for(const angle of [0,Math.PI/2,Math.PI,3*Math.PI/2]){ctx.beginPath();ctx.arc(target.x,target.y,rr,angle-.34,angle+.34);ctx.stroke();}
-     const inward=P({x:0,y:(hint.gate||hint.prepGate).y-Math.sign((hint.gate||hint.prepGate).y)*25});
-     const n=inward?norm(inward.x-gate.x,inward.y-gate.y):null;
-     if(n){const t={x:-n.y,y:n.x},left=add(gate,t,14),right=add(gate,t,-14);line(left,right,color,2.5);line(left,add(left,n,8),color,2);line(right,add(right,n,8),color,2);}
-     else ring(gate,11,color,2);
-     if(hint.kind==='gate')arrow(b,gate,color,2,[6,5]);
-     if(!priorityMark&&hint.kind==='gate')tag(gate,'出口對齊',color,gate.y<h/2?-20:20);
-     drawnKind=hint.kind;drawnGate=hint.gate||hint.prepGate;last.focusCue={kind:drawnKind,targetId:hint.targetId,gateSign:Math.sign(drawnGate.y)};
-    }
-    // Neutral approach and cooldown are shown by the controls, not floating labels.
-    if(a)last.drawn++;
+   // One target locator for the current explicit lock only. Readiness is
+   // current observed state, not a hit prediction. Never illuminate a gate
+   // for a hypothetical exit. Gate geometry remains useful without a hint.
+   const locked=fighter(s,state.targetId),me=fighter(s,state.ownId);
+   if(state.room?.arena==='colosseum'&&state.room.status==='playing'&&locked?.alive&&me?.alive&&inside(P(point(locked)))){
+    const target=P(point(locked)),edge=P({x:locked.x+23,y:locked.y}),rr=clamp(edge?len(edge.x-target.x,edge.y-target.y)+5:17,11,28);
+    const available=!!hint?.ready&&hint.targetId===locked.id;
+    const color=available?c.gold:c.muted;ctx.globalAlpha=priorityMark?.57:.9;
+    // Two separated corner strokes, rather than a second full circle.
+    for(const sign of [-1,1]){const x=target.x+sign*rr;line({x,y:target.y-6},{x,y:target.y+6},color,1.8);line({x,y:target.y-6},{x:x-sign*5,y:target.y-6},color,1.8);line({x,y:target.y+6},{x:x-sign*5,y:target.y+6},color,1.8);}
+    last.targetMark={id:locked.id,ready:available};last.drawn++;
+    if(hint?.kind==='gate'||hint?.kind==='prepare'){drawnKind=hint.kind;drawnGate=hint.gate||hint.prepGate;last.focusCue={kind:drawnKind,targetId:locked.id,gateSign:Math.sign(drawnGate.y)};}
    }
    recordWindow(drawnKind,hint?.targetId,drawnGate,now,s?.time);
 
    // Event effects are anchored in world space. No contact-to-KO connector or
    // extrapolated victim trajectory: the ordinary model and measured pose trail
    // show displacement. A confirmed gate flash is local to the actual mouth.
-   const priority=m=>m.kind==='ko'?3:m.kind==='hit'&&m.tier==='heavy'?2:m.kind==='charge'?1:0;
-   const ordered=data.marks.slice().sort((a,b)=>priority(a)-priority(b)||a.at-b.at);
-   for(const m of ordered){
-    const age=clamp((now-m.at)/m.duration,0,1),p=P(m.p);if(!p)continue;
-    const subordinate=priorityMark&&m!==priorityMark;
-    const emphasis=subordinate?.34:1;ctx.globalAlpha=Math.min(1,(1-age)*2.8)*emphasis;
-    if(m.kind==='charge'){
-     const a=P(point(fighter(s,m.id)))||p,b=m.d?P(add(m.p,m.d,65)):P(point(fighter(s,m.otherId)));
-     ring(a,12+age*7,c.cyan,1.6);arrow(p,b,c.cyan,2);
-     if(!subordinate)tag(a,'衝鋒發動',c.cyan,-30);
-    }else if(m.kind==='hit'){
-     const heavy=m.tier==='heavy',medium=m.tier==='medium',color=heavy?c.orange:medium?c.gold:c.white,elapsed=now-m.at;
-     const sparkLife=heavy?255:medium?155:100,u=clamp(elapsed/sparkLife,0,1);
-     if(elapsed<sparkLife){
-      if(inside(p))last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p});
-      const dirs=m.dirs.length?m.dirs:[{d:{x:1,y:0},speed:0}];
-      const count=heavy?13:medium?5:3;
-      // A short fan following recorded velocity change; spark travel is visual
-      // only, and never used as the rotor's measured trajectory.
-      for(let j=0;j<count;j++){
-       const entry=dirs[j%dirs.length],ang=Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%1.18-.59);
-       const d={x:Math.cos(ang),y:Math.sin(ang)},distance=(heavy?43:medium?20:12)*(.55+(j%4)*.18)*u;
-       const from=P(add(m.p,d,Math.max(0,distance-(heavy?13:6)))),to=P(add(m.p,d,distance+3));
-       ctx.globalAlpha=emphasis*(1-u)*(.95-(j%3)*.13);
-       line(from,to,heavy?'#ffab55':'#e8ddd0',heavy?2.5:1.4);
-       if(heavy&&j%3===0)line(from,to,'#fff0c4',1);
-      }
-      ctx.globalAlpha=emphasis*(1-u)*.85;if(heavy)ring(p,9+u*12,c.gold,1.4);
+   // Budget by real contact, with one strongest current impulse per rotor.
+   // Distinguish actual paired velocity changes from cosmetic sparks.
+   const hits=data.marks.filter(m=>m.kind==='hit').sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||b.at-a.at);
+   const currentHeavy=hits.filter(m=>m.tier==='heavy').slice(0,2);
+   const selectedHits=new Set([...currentHeavy,...hits.filter(m=>m.tier!=='heavy').slice(0,currentHeavy.length?2:4)]);
+   const directionOwners=new Set();
+   for(const m of hits){
+    if(!selectedHits.has(m))continue;
+    const p=P(m.p);if(!inside(p))continue;
+    const elapsed=now-m.at,heavy=m.tier==='heavy',medium=m.tier==='medium',sparkLife=heavy?230:medium?155:105;
+    const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=currentHeavy.length&&!heavy?.42:1;
+    const dirs=m.dirs.length?m.dirs:[];let sparks=0;
+    if(elapsed<sparkLife){
+     const count=heavy?12:medium?5:3;
+     for(let j=0;j<count;j++){
+      // No direction inferred from identity. With missing telemetry use a
+      // symmetrical tiny spark, not a made-up ejection arrow.
+      const entry=dirs[j%Math.max(1,dirs.length)],angle=entry?Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%1.10-.55):j*Math.PI*2/count;
+      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(heavy?49:medium?21:11)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
+      const from=P(add(m.p,d,Math.max(0,dist-(heavy?14:6)))),to=P(add(m.p,d,dist+3));
+      if(!from||!to)continue;
+      ctx.globalAlpha=emphasis*fade;line(from,to,heavy?'#eeb477':'#cfd5d2',heavy?2.0:1.2);
+      if(heavy&&j%3===0){ctx.globalAlpha=fade*.92;line(from,to,'#fff0ce',.85);}sparks++;
      }
-     if(heavy&&!subordinate){ctx.globalAlpha=emphasis*Math.min(1,(1-age)*2.6);tag(p,m.who+' × '+m.other+' · 重擊',color,-19);}
-    }else{
-     const color=c.red;
-     if(m.gate){
-      const mouthWorld={x:0,y:Math.sign(m.p.y)*((s?.radius||230)+25)},mouth=P(mouthWorld);
-      if(mouth){
-       if(inside(mouth))last.renderedEvents.push({seq:m.seq,kind:'ko',gate:true,confirmed:m.confirmed,contact:mouth});
-       const left=P({x:-42,y:mouthWorld.y}),right=P({x:42,y:mouthWorld.y}),outside=P({x:0,y:mouthWorld.y+Math.sign(mouthWorld.y)*28}),n=outside?norm(outside.x-mouth.x,outside.y-mouth.y):null;
-       const pulse=Math.max(0,1-(now-m.at)/420);ctx.globalAlpha=emphasis*Math.min(1,(1-age)*3);
-       line(left,right,color,3.2);if(n&&left&&right){line(left,add(left,n,9),color,2.5);line(right,add(right,n,9),color,2.5);if(pulse>0){ctx.globalAlpha=pulse;for(let j=-2;j<=2;j++){const start=add(mouth,{x:-n.y,y:n.x},j*6);arrow(start,add(start,n,9+15*(1-pulse)),j%2?'#ffd29a':color,2);}}}
-       ctx.globalAlpha=emphasis*Math.min(1,(1-age)*3);ring(mouth,12+age*5,color,2.6);tag(mouth,'門口出界 · '+m.who,color,mouth.y<h/2?-24:24);
-       // A static contact witness dot, no line or invented path. The event
-       // carries the last confirmed strong contact pair.
-       if(m.confirmed){const origin=P(m.contact);if(origin&&inside(origin)){ctx.globalAlpha=emphasis*.62;ring(origin,6,c.orange,1.8);if(!subordinate)tag(origin,'接觸 · '+m.other+' × '+m.who,c.orange,-18);}}
-      }
-     }else if(inside(p)){ring(p,12+age*6,color,2);line({x:p.x-7,y:p.y-7},{x:p.x+7,y:p.y+7},color,2.5);line({x:p.x+7,y:p.y-7},{x:p.x-7,y:p.y+7},color,2.5);if(!subordinate)tag(p,m.who+' · 出界',color,-19);}
+     // Bright contact core, no expanding disk.
+     ctx.globalAlpha=emphasis*fade;line({x:p.x-2,y:p.y},{x:p.x+2,y:p.y},'#fff4da',heavy?2.5:1.4);
     }
+    const actors=[];
+    if(heavy&&elapsed<430){
+     for(const entry of dirs){
+      const actor=fighter(s,entry.id);if(!entry.id||entry.speed<.65||!actor?.alive||directionOwners.has(entry.id))continue;
+      const base=P(point(actor)),ahead=P(add(actor,entry.d,40));if(!inside(base)||!ahead)continue;
+      const n=norm(ahead.x-base.x,ahead.y-base.y);if(!n)continue;
+      const edge=P({x:actor.x+23,y:actor.y}),r=clamp(edge?len(edge.x-base.x,edge.y-base.y)+5:18,12,27),tip=add(base,n,r+8);
+      const t={x:-n.y,y:n.x},back=add(tip,n,-6);
+      // A compact open chevron beyond this rotor, attached to its actual
+      // current pose. It denotes velocity change, not a future flight path.
+      ctx.globalAlpha=(1-elapsed/430)*.92;line(add(back,t,4),tip,'#f4ce91',2.1);line(add(back,t,-4),tip,'#f4ce91',2.1);
+      directionOwners.add(entry.id);actors.push({id:entry.id,delta:entry.speed,direction:entry.d,screen:base});
+     }
+    }
+    if(showText&&heavy&&m===currentHeavy[0]&&!data.marks.some(x=>x.kind==='ko')){ctx.globalAlpha=Math.min(1,(1-elapsed/m.duration)*2);tag(p,m.who+' × '+m.other+' · 重擊',c.orange,-18);}
+    if(sparks||actors.length)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors});
+    last.drawn++;
+   }
+   // A small accepted-charge accent, no fake contact or long aiming ray.
+   const charge=data.marks.filter(m=>m.kind==='charge').at(-1);
+   if(charge&&charge.d){const a=P(point(fighter(s,charge.id))),b=P(add(charge.p,charge.d,24)),origin=P(charge.p);if(inside(a)&&origin&&b&&!currentHeavy.length){const n=norm(b.x-origin.x,b.y-origin.y);if(n){ctx.globalAlpha=Math.max(0,1-(now-charge.at)/charge.duration)*.7;const t={x:-n.y,y:n.x},tip=add(a,n,17);line(add(add(tip,n,-5),t,4),tip,c.cyan,1.5);line(add(add(tip,n,-5),t,-4),tip,c.cyan,1.5);}}}
+   for(const m of data.marks.filter(m=>m.kind==='ko').slice(-2)){
+    const elapsed=now-m.at,alpha=Math.max(0,1-elapsed/m.duration),p=P(m.p);
+    if(m.gate){
+     const y=Math.sign(m.p.y)*((s?.radius||230)+25),mouth=P({x:0,y}),left=P({x:-42,y}),right=P({x:42,y}),outside=P({x:0,y:y+Math.sign(y)*28});
+     if(!inside(mouth)||!left||!right||!outside)continue;
+     const n=norm(outside.x-mouth.x,outside.y-mouth.y);if(!n)continue;
+     // Gate only, and only the actual confirmed gate. Solid stop bar and
+     // outward teeth distinguish this from metallic contact sparks.
+     ctx.globalAlpha=Math.min(1,alpha*2.7);line(left,right,'#ff6c52',3.5);
+     line(left,add(left,n,10),'#ffb58c',2.5);line(right,add(right,n,10),'#ffb58c',2.5);
+     if(elapsed<360){const t={x:-n.y,y:n.x},u=elapsed/360;for(let j=-2;j<=2;j++){const start=add(mouth,t,j*6);ctx.globalAlpha=1-u;line(start,add(start,n,6+12*u),j%2?'#ffcf9b':'#ff654e',2.4);}}
+     if(showText){ctx.globalAlpha=Math.min(1,alpha*2.7);tag(mouth,'門口出界 · '+m.who,c.red,mouth.y<h/2?-23:23);}
+     last.renderedEvents.push({seq:m.seq,kind:'ko',gate:true,confirmed:m.confirmed,contact:mouth});
+    }else if(inside(p)){ctx.globalAlpha=alpha;line({x:p.x-5,y:p.y-5},{x:p.x+5,y:p.y+5},c.red,2);line({x:p.x+5,y:p.y-5},{x:p.x-5,y:p.y+5},c.red,2);if(showText)tag(p,m.who+' · 出界',c.red,-16);}
     last.drawn++;
    }
    ctx.restore();return last;
