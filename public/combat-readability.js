@@ -86,7 +86,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null};
+   last={room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[]};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -113,10 +113,10 @@
      if(n){const t={x:-n.y,y:n.x},left=add(gate,t,14),right=add(gate,t,-14);line(left,right,color,2.5);line(left,add(left,n,8),color,2);line(right,add(right,n,8),color,2);}
      else ring(gate,11,color,2);
      if(hint.kind==='gate')arrow(b,gate,color,2,[6,5]);
-     if(!priorityMark){tag(gate,hint.kind==='gate'?'出口對齊':'準備 · 出口',color,gate.y<h/2?-20:20);tag(target,hint.kind==='gate'?'可出手':'觀察角度',color,-28);}
+     if(!priorityMark&&hint.kind==='gate')tag(gate,'出口對齊',color,gate.y<h/2?-20:20);
      drawnKind=hint.kind;drawnGate=hint.gate||hint.prepGate;last.focusCue={kind:drawnKind,targetId:hint.targetId,gateSign:Math.sign(drawnGate.y)};
     }
-    if(a&&!focus&&!priorityMark){ctx.globalAlpha=.97;tag(a,hint.approaching?'正在接近':hint.blocked?'路徑有障礙':'冷卻完成',color,32);}
+    // Neutral approach and cooldown are shown by the controls, not floating labels.
     if(a)last.drawn++;
    }
    recordWindow(drawnKind,hint?.targetId,drawnGate,now,s?.time);
@@ -138,6 +138,7 @@
      const heavy=m.tier==='heavy',medium=m.tier==='medium',color=heavy?c.orange:medium?c.gold:c.white,elapsed=now-m.at;
      const sparkLife=heavy?255:medium?155:100,u=clamp(elapsed/sparkLife,0,1);
      if(elapsed<sparkLife){
+      if(inside(p))last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p});
       const dirs=m.dirs.length?m.dirs:[{d:{x:1,y:0},speed:0}];
       const count=heavy?13:medium?5:3;
       // A short fan following recorded velocity change; spark travel is visual
@@ -150,14 +151,15 @@
        line(from,to,heavy?'#ffab55':'#e8ddd0',heavy?2.5:1.4);
        if(heavy&&j%3===0)line(from,to,'#fff0c4',1);
       }
-      ctx.globalAlpha=emphasis*(1-u)*.85;ring(p,heavy?9+u*12:4+u*4,heavy?c.gold:c.white,heavy?2:1.3);
+      ctx.globalAlpha=emphasis*(1-u)*.85;if(heavy)ring(p,9+u*12,c.gold,1.4);
      }
-     if(heavy&&!subordinate){ctx.globalAlpha=emphasis*Math.min(1,(1-age)*2.6);ring(p,9+age*6,c.orange,1.8);tag(p,m.who+' × '+m.other+' · 重擊',color,-19);}
+     if(heavy&&!subordinate){ctx.globalAlpha=emphasis*Math.min(1,(1-age)*2.6);tag(p,m.who+' × '+m.other+' · 重擊',color,-19);}
     }else{
      const color=c.red;
      if(m.gate){
       const mouthWorld={x:0,y:Math.sign(m.p.y)*((s?.radius||230)+25)},mouth=P(mouthWorld);
       if(mouth){
+       if(inside(mouth))last.renderedEvents.push({seq:m.seq,kind:'ko',gate:true,confirmed:m.confirmed,contact:mouth});
        const left=P({x:-42,y:mouthWorld.y}),right=P({x:42,y:mouthWorld.y}),outside=P({x:0,y:mouthWorld.y+Math.sign(mouthWorld.y)*28}),n=outside?norm(outside.x-mouth.x,outside.y-mouth.y):null;
        const pulse=Math.max(0,1-(now-m.at)/420);ctx.globalAlpha=emphasis*Math.min(1,(1-age)*3);
        line(left,right,color,3.2);if(n&&left&&right){line(left,add(left,n,9),color,2.5);line(right,add(right,n,9),color,2.5);if(pulse>0){ctx.globalAlpha=pulse;for(let j=-2;j<=2;j++){const start=add(mouth,{x:-n.y,y:n.x},j*6);arrow(start,add(start,n,9+15*(1-pulse)),j%2?'#ffd29a':color,2);}}}
