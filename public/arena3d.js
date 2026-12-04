@@ -201,6 +201,25 @@ function stageLighting(name){
  const shared=STAGES[({colosseum:'forge',vortex:'void',tempest:'storm'})[name]];if(shared){scene.background.set(shared.bg);scene.fog.color.set(shared.bg);sun.color.set(shared.key);rimA.color.set(shared.rim);rimB.color.set(shared.key)}else{sun.color.set(mode.acc);rimA.color.set(mode.accent);rimB.color.set(mode.acc);}
 }
 let stageName='';
+// Opaque floor plates remain flush with the real floor. Extruded shoulders
+// outside the gate are decorative only; the transparent guard colliders stay aligned.
+function addColosseumReadability(){
+ const layout=window.SPINBREAK_COLOSSEUM_LAYOUT;if(!layout)return;
+ const group=new THREE.Group();group.name='Colosseum visual floor architecture';battleground.add(group);
+ const materials=new Map(),heights={guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.255,exitShoulder:.265,hazardDark:.28,hazardLight:.285,laneRim:.245,laneDark:.26,laneEdge:.28,laneGroove:.275,laneChevron:.285};
+ for(const shape of layout.shapes){
+  let m=materials.get(shape.material);
+  if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:layout.colors[name],metalness:metal?.64:.25,roughness:metal?.38:.79,side:THREE.DoubleSide});materials.set(name,m);}
+  const geometry=new THREE.ShapeGeometry(new THREE.Shape(shape.points.map(([x,z])=>new THREE.Vector2(x,-z))));
+  const o=mesh(geometry,m,group);o.rotation.x=-Math.PI/2;o.position.y=heights[shape.material]||.28;o.receiveShadow=true;
+ }
+ // Vertical metal shoulders are only on the outside of the real gate gap.
+ const shoulder=materials.get('exitShoulder'),edge=materials.get('guardEdge');
+ for(const sign of [-1,1])for(const side of [-1,1]){
+  const o=mesh(new THREE.BoxGeometry(.25,.29,.95),shoulder,group);o.position.set(side*1.52,.26,sign*6.0);o.rotation.y=-side*sign*.22;
+  const cap=mesh(new THREE.BoxGeometry(.27,.055,.97),edge,group);cap.position.copy(o.position);cap.position.y=.43;cap.rotation.y=o.rotation.y;
+ }
+}
 function ringTube(radius,start,end,y,color,tube=.06,parent=battleground){const pts=[];for(let i=0;i<=Math.max(4,Math.round((end-start)*radius*3));i++){const a=start+(end-start)*i/Math.max(4,Math.round((end-start)*radius*3));pts.push(new THREE.Vector3(Math.cos(a)*radius,y,Math.sin(a)*radius));}const path=new THREE.CatmullRomCurve3(pts);return mesh(new THREE.TubeGeometry(path,pts.length*2,tube,6,false),mat(color,.75,.24,color,.2),parent);}
 function createStage(name){
  // Previous stages need GPU cleanup to avoid accumulating buffers on repeated room selection.
@@ -210,7 +229,7 @@ function createStage(name){
  // Shared FORGE ZERO architecture. The authoritative Rapier floor is flat, so use
  // the same floor surface shader/texture and markings with a flat height profile.
  const theme=({colosseum:'forge',vortex:'void',tempest:'storm',volcano:'forge',eclipse:'void'})[name]||'forge';
- const shell=theme==='forge'?buildArena(forgeMaterials):buildAlternateArena(forgeMaterials,theme);
+ const shell=theme==='forge'?buildArena(forgeMaterials,{openColosseum:name==='colosseum'}):buildAlternateArena(forgeMaterials,theme);
  battleground.add(shell);addBattleBowl(shell,forgeMaterials,theme,()=>.032,{rail:false});
  // Preserve exact return-lane and obstacle geometry; noninteractive architecture remains decorative.
  for(const side of [-1,1]){let deck=mesh(new THREE.BoxGeometry(2.55,.14,4.15),mat('#3c4448',.72,.42),battleground);deck.position.set(side*6.55,-.09,0);deck.receiveShadow=true;}
@@ -242,7 +261,8 @@ function createStage(name){
    }
  }
  laneWall.count=laneCount;laneWall.instanceMatrix.needsUpdate=true;laneWall.userData.qaTransparentGuard=true;battleground.add(laneWall);
- for(const sign of [-1,1]){const danger=mesh(new THREE.BoxGeometry(1.95,.07,.14),mat('#f35f44',.35,.25,'#ff4f25',1.3),battleground);danger.position.set(0,.12,sign*5.78);}
+ if(name==='colosseum')addColosseumReadability();
+ else for(const sign of [-1,1]){const danger=mesh(new THREE.BoxGeometry(1.95,.07,.14),mat('#f35f44',.35,.25,'#ff4f25',1.3),battleground);danger.position.set(0,.12,sign*5.78);}
  const placements={colosseum:[[0,-3.2,.42],[0,3.2,.42]],vortex:[[-2.8,-2.35,.42],[2.8,2.35,.42],[-2.8,2.35,.38],[2.8,-2.35,.38]],tempest:[[0,-3.35,.46],[0,3.35,.46]],volcano:[[-2.9,-2.65,.50],[2.9,2.65,.50]],eclipse:[[-2.5,0,.44],[2.5,0,.44]]};
  for(const [x,z,r] of (placements[name]||placements.colosseum)){
    const core=mesh(new THREE.CylinderGeometry(r,r,.7,20),mat('#293c53',.74,.33),battleground);core.position.set(x,.35,z);core.castShadow=!mobile;
