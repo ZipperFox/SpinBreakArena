@@ -175,7 +175,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [desktop2d, desktop3d]
+        # RC1.20 software 3D audit completed in run 47331369793.
+        # Re-enable when needed via the optional software-3d-audit PR label.
+        mode: ${{ fromJSON(contains(github.event.pull_request.labels.*.name, 'software-3d-audit') && '["desktop2d","desktop3d"]' || '["desktop2d"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
