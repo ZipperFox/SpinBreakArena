@@ -265,3 +265,18 @@
 
 /* RC1.18: battle text is optional, never a prerequisite for reading contact. */
 .combat-text-control{display:flex;align-items:center;gap:7px;font-size:12px;color:#d4dddc;min-height:32px}.combat-text-control input{width:17px;height:17px;accent-color:#d4a86e}.combat-text-off .event-panel,.combat-text-off #impactBanner,.combat-text-off #eventToast{display:none!important}.combat-text-off.pure-competition .combat-status-strip{display:none!important}.lock-ready{color:#f3d397!important}.touch-controller .target-switch.lock-ready{border-color:#c9a469!important;color:#f3d397!important}
+
+/* RC1.19: desktop combat is pinned before first paint, with an explicit
+   flexible stage track. Header/HUD insertion cannot push it out of view.
+   Leave the existing touch-device layout and controls untouched. */
+@media(min-width:721px){
+ body:not(.touch-device).round-playing{overflow:hidden;overflow-anchor:none}
+ body:not(.touch-device).round-playing .stage-col{position:fixed;z-index:30;inset:0 max(12px,calc((100vw - 1564px)/2)) 0;max-height:100dvh;height:100dvh;box-sizing:border-box;background:#0a0e11;display:flex;flex-direction:column;gap:4px;padding:8px 0;overflow:hidden}
+ body:not(.touch-device).round-playing .stage-col>.stage-frame{flex:1 1 0;width:100%;height:auto;min-height:0;max-height:none;aspect-ratio:auto;overflow:hidden;margin:0}
+ body:not(.touch-device).round-playing .stage-col>.stage-header,body:not(.touch-device).round-playing .stage-col>.forge-camera,body:not(.touch-device).round-playing .stage-col>.stage-top-fighters,body:not(.touch-device).round-playing .stage-col>.stage-foot,body:not(.touch-device).round-playing .stage-col>.practice-panel{flex:0 0 auto;min-width:0}
+ body:not(.touch-device).round-playing .stage-col>.stage-top-fighters{height:45px;min-height:45px;max-height:45px;margin:0;overflow:hidden}
+ body:not(.touch-device).round-playing .stage-col>.stage-top-fighters:empty{display:grid}
+ body:not(.touch-device).round-playing .stage-col>.match-command{display:none!important}
+ body:not(.touch-device).round-playing .stage-col>.stage-foot{margin:0;padding:2px 4px}
+ body:not(.touch-device).round-playing .stage-col>.practice-panel:not([hidden]){max-height:76px;overflow:auto}
+}
