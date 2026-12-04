@@ -70,8 +70,17 @@ function applyOrientation(){
  if(!wasPlaying||room?.status!=='playing')return;
  if(!$('rotateHint').hidden&&(!touch||landscape)){if(touch&&landscape)acknowledgeHint('rotated');else{hintDecision='not-touch';setHint(false,'not-touch');}}
 }
+// Entry layout is a synchronous DOM operation, independent of GPU/rAF cadence.
+// The desktop battle column is pinned by CSS; scrolling is only a fallback
+// for non-playing screens (results). Do not defer focus until a rendered frame.
 function bringBattleIntoView(){
- const frame=els.stageFrame;frame.focus({preventScroll:true});if(!touchDevice())document.querySelector('.stage-col').scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+ const frame=els.stageFrame;
+ if(!touchDevice()&&room?.status!=='playing')document.querySelector('.stage-col').scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+ frame.focus({preventScroll:true});
+}
+function entryBounds(reason){
+ const r=els.stageFrame.getBoundingClientRect(),col=document.querySelector('.stage-col').getBoundingClientRect();
+ traceHint(reason,{stage:{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height},column:{top:col.top,bottom:col.bottom},viewport:[innerWidth,innerHeight],scrollY,full:r.top>=-1&&r.bottom<=innerHeight+1&&r.left>=-1&&r.right<=innerWidth+1&&r.height>0,renderer:!!window.SPIN3D_READY});
 }
 function updateBattleLayout(playing){
  const roundKey=playing?room?.code+':'+room?.round:null,newRound=playing&&(!wasPlaying||hintRound!==roundKey);
@@ -80,8 +89,7 @@ function updateBattleLayout(playing){
    hintRound=roundKey;lastHudUpdate=-Infinity;
    hintDecision=!touchDevice()?'not-touch':portraitHintSeen?'already-acknowledged':innerWidth>=innerHeight?'landscape-at-entry':'offered';
    wasPlaying=true;applyOrientation();setHint(hintDecision==='offered','round-entry');traceHint('round-entry-decision');
-   const round=room?.round;
-   if(touchDevice())bringBattleIntoView();else requestAnimationFrame(()=>{if(room?.status==='playing'&&room.round===round)bringBattleIntoView();});
+   bringBattleIntoView();entryBounds('entry-layout-sync');
  }else if(!playing){
    if(wasPlaying){hintDecision='round-ended';setHint(false,'round-ended');traceHint('round-ended');if(room?.status==='results')requestAnimationFrame(()=>{if(room?.status==='results')bringBattleIntoView();});}
    wasPlaying=false;hintRound=null;
@@ -137,7 +145,7 @@ function onMessage(m){switch(m.t){
  else if(room.status==='playing')hideOverlay();else if(room.status==='results'){gameOverShown=false;showResults(room.results);}
  showMsg((m.resumed?'已恢復連線：':'已進入房間：')+room.code,'success');return;
  case 'room':{const oldStatus=room?.status,oldRound=room?.round,wasPractice=!!room?.practice;room=m.room;if(rematchPending&&room.status!=='results')clearRematch();if(wasPractice||room.practice){practiceBusy(false);syncPracticeMember();}if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}if(room.status==='playing'&&oldRound!==room.round){timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;targetId=null;lastRail=false;railReadyAt=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}renderLobby();if(room.status==='playing')hideOverlay();else if(wasPractice&&!room.practice)showOverlay('準備正式對戰','保留練習配裝與發射設定；三 AI、關閉異變。','開始戰鬥',()=>els.btnStart.click());else if(oldStatus==='results'&&room.status==='lobby'&&!room.practice){clearTimeout(resultTimer);gameOverShown=false;showOverlay('再戰準備','房間、配裝及發射設定已保留。','開始下一局',()=>els.btnStart.click());}return;}
- case 'tick':if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){refreshBattleHUD();}}}return;
+ case 'tick':if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){const first=lastHudUpdate===-Infinity;refreshBattleHUD();if(first)entryBounds('entry-first-tick-hud');}}}return;
  case 'event':if(m.kind==='start'){handleEvent(m);return;}if(Number.isFinite(m.at)&&Number.isFinite(m.round)){pendingEvents.push({...m,receivedAt:Date.now()});}else handleEvent(m);return;
  case 'result':clearTimeout(resultTimer);resultTimer=setTimeout(()=>{if(room?.round===m.round&&room.status==='results')showResults(m.results);},room?.arena==='colosseum'?Math.max(1100,timeline.delayMs+140):Math.max(280,timeline.delayMs+140));return;
  case 'error':practiceBusy(false);if(rematchPending){clearRematch();renderLobby();if(room?.status==='results'){gameOverShown=false;showResults(room.results);}}renderPractice();showMsg(m.msg,'error');notify(m.msg);if(queryRoom&&!room)inviteOverlay();return;
@@ -203,7 +211,7 @@ function renderArenaOptions(){els.arenaSelect.innerHTML=arenas.map(a=>`<option v
 function showMsg(s,type=''){els.roomMessage.textContent=s;els.roomMessage.className='room-message '+type;}
 function renderLobby(){if(room?.status==='lobby'||!room){els.fightHud.innerHTML='';els.arenaRosterStatus.textContent='';}document.body.classList.toggle('pure-competition',room?.chaos===false);els.stageFrame.classList.toggle('playing',room?.status==='playing');els.touchController?.classList.toggle('active',room?.status==='playing');updateBattleLayout(room?.status==='playing');const inRoom=!!room;const isHost=inRoom&&room.host===ownId;els.roomCode.textContent=room?.code||'-----';els.lobbyHeading.textContent=inRoom?(room.status==='lobby'?'挑戰者集結中':room.status==='playing'?'戰鬥進行中':'本局對戰結束'):'尚未加入房間';els.lobbyStatus.textContent=room?.status==='playing'?'FIGHT':room?.status==='results'?'RESULT':'WAITING';els.btnStart.disabled=!(isHost&&room.status==='lobby'&&room.players.length+room.bots>=2&&room.players.every(p=>p.connected!==false));els.btnStart.classList.toggle('hidden',!isHost||room.status!=='lobby');els.btnAgain.disabled=!(isHost&&room.status==='results'&&!room.practice&&!rematchPending&&status==='online');els.btnAgain.classList.toggle('hidden',!isHost||room.status!=='results'||!!room.practice);els.btnLeave.classList.toggle('hidden',!inRoom);els.arenaSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.value=room?.chaos===false?'off':'on';els.botCount.disabled=!isHost||room.status!=='lobby';els.btnCopy.disabled=!inRoom;els.btnShare.disabled=!inRoom;els.arenaSelect.value=room?.arena||'colosseum';els.arenaDescription.textContent=getArena(room?.arena)?.desc||'每座競技場都有不同的規則。';els.stageTitle.innerHTML=escapeHTML(getArena(room?.arena)?.name||'王者競技場')+' <span>· ARENA</span>';if(room){const maxBots=Math.max(0,4-room.players.length);els.botCount.innerHTML=Array.from({length:maxBots+1},(_,n)=>`<option value="${n}">${n} 位</option>`).join('');els.botCount.value=String(Math.min(room.bots,maxBots));}
  els.participants.innerHTML=inRoom?room.players.map((p,i)=>{const t=getTop(p.top);return `<div class="participant"><span class="p-number">0${i+1}</span><div class="p-detail"><strong>${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</strong><small>${escapeHTML(t?.name||'未知陀螺')} · ${escapeHTML(partCode('ratchets',p.build?.ratchet))} / ${escapeHTML(partCode('bits',p.build?.bit))}${p.id===room.host?' · 房主':''}</small></div><span class="p-tag ${p.connected===false?'disconnected':''}">${p.connected===false?'重連中':'READY'}</span></div>`;}).join('')+Array.from({length:room.bots},(_,i)=>`<div class="participant"><span class="p-number">AI</span><div class="p-detail"><strong>AI 對手 #${i+1}</strong><small>自動選角 · 智慧對戰</small></div><span class="p-tag">CPU</span></div>`).join(''):'<div class="placeholder-person">◎ 建立房間，準備開戰</div>';
- if(room?.status==='lobby'){els.roundState.textContent='STANDBY';els.gameTimer.textContent='01:30';}if(room?.status==='results')els.roundState.textContent='FINISHED';updateRosterStatus();renderPractice();
+ if(room?.status==='lobby'){els.roundState.textContent='STANDBY';els.gameTimer.textContent='01:30';}if(room?.status==='results')els.roundState.textContent='FINISHED';updateRosterStatus();renderPractice();if(room?.status==='playing'&&hintRound===room.code+':'+room.round&&lastHudUpdate===-Infinity)entryBounds('entry-room-complete');
 }
 els.btnCreate.addEventListener('click',()=>{if(status!=='online'||boot?.state.catalog!=='ready'){showMsg('請先完成伺服器連線及陀螺選單載入','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'create',name:els.playerName.value,top:selected,build,launch});});
 els.btnJoin.addEventListener('click',()=>{if(status!=='online'||boot?.state.catalog!=='ready'){showMsg('請先完成伺服器連線及陀螺選單載入','error');return;}const code=els.roomInput.value.toUpperCase().trim();if(code.length!==5){showMsg('請輸入五位房間代碼','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'join',code,name:els.playerName.value,top:selected,build,launch});});
