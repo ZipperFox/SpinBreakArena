@@ -135,7 +135,7 @@ function makeEngine(tops,parts,callbacks){
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
-      lastHit:null,lastHitAt:-100,lastHitSpeed:0,lastImpactAt:-100,chargeCount:0,flightCount:0,score:0};
+      lastHit:null,lastHitAt:-100,lastHitSpeed:0,lastContact:null,lastImpactAt:-100,chargeCount:0,flightCount:0,score:0};
   });
  }
  function sync(p){const pos=p.body.translation(),vel=p.body.linvel(),q=p.body.rotation(),w=p.body.angvel(),ax=quatAxis(q);
@@ -160,7 +160,7 @@ function makeEngine(tops,parts,callbacks){
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
   p.chargeCd=4.0;p.chargeUntil=r.age+.75;p.chargeCount++;
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
-  callbacks.event(r,'charge',`${p.name} · 極限衝鋒！`,p.id,Math.round(strength*40),{x:p.x,y:p.y,targetId:q.id});return true;
+  callbacks.event(r,'charge',`${p.name} · 極限衝鋒！`,p.id,Math.round(strength*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz});return true;
  }
  function counter(r,p){
   if(!p.alive||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
@@ -374,6 +374,8 @@ function makeEngine(tops,parts,callbacks){
      a.body.applyTorqueImpulse(V(tangent[1]*torque*a.body.mass(),0,-tangent[0]*torque*a.body.mass()),true);
      b.body.applyTorqueImpulse(V(-tangent[1]*torque*b.body.mass(),0,tangent[0]*torque*b.body.mass()),true);
      a.lastHit=b.name;b.lastHit=a.name;a.lastHitAt=b.lastHitAt=r.age;a.lastHitSpeed=b.lastHitSpeed=rel;
+     // Presentation provenance only; not read by any simulation rule.
+     a.lastContact={otherId:b.id,at:r.age,x:contactX,y:contactY,amount:Math.round(rel*40)};b.lastContact={otherId:a.id,at:r.age,x:contactX,y:contactY,amount:Math.round(rel*40)};
      const loss=clamp(rel*.20+(charged?3.0:0)+impulse*.0002,.6,9.0);
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
@@ -427,7 +429,7 @@ function makeEngine(tops,parts,callbacks){
    if(Math.abs(nowPos.z)>EXIT_CONFIRM_Z && Math.abs(nowPos.x)<1.25){
      const outward=v.z*sign;
      if(gateImpact(r,p)&&outward>EXIT_MIN_OUTWARD_SPEED){
-       callbacks.ko(r,p,'擊出場外');
+       callbacks.ko(r,p,'擊出場外',{gateConfirmed:true,exitX:nowPos.x*U,exitY:nowPos.z*U});
      }else{
        // Returning from a missed shot is a controlled impact, not teleportation.
        // Keep the rigid body in the lane and reflect only excessive outward speed.
