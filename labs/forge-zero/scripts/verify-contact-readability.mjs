@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/contact-readability',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.22',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.23',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -43,7 +43,7 @@ try{
    while(Date.now()<deadline&&!results.some(e=>e.round===round)){
     const snap=await p.evaluate(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta(),f=s.latest,me=f?.fighters.find(x=>x.id===s.ownId),goal=f?.practice?.progress?.goalTarget,q=f?.fighters.find(x=>x.id===goal);return {status:s.room?.status,round:s.room?.round,time:f?.time,me,q,progress:f?.practice?.progress,alive:f?.fighters.filter(x=>x.alive).length,foes:f?.fighters.filter(x=>x.alive&&x.id!==s.ownId).length,target:s.targetId,cue:q?.alive?window.SPINBREAK_COMBAT_READABILITY.opportunity(f,s.ownId,q.id):null};});
     if(snap.round===round&&snap.status==='playing'&&snap.progress?.railExit!=null&&snap.me?.alive&&snap.q?.alive&&snap.time!==lastTime){
-     const ok=snap.alive===4&&snap.cue?.aligned&&snap.cue.ready&&Math.abs(snap.q.y)-Math.abs(snap.me.y)>=20&&Math.abs(snap.q.y)>=105&&Math.abs(snap.q.x)<=80;
+     const ok=snap.alive===initial.length&&snap.cue?.aligned&&snap.cue.ready&&Math.abs(snap.q.y)-Math.abs(snap.me.y)>=20&&Math.abs(snap.q.y)>=105&&Math.abs(snap.q.x)<=80;
      if(ok&&!firstClosed){if(alignedSince===null){alignedSince=snap.time;firstStart??=snap.time;}
       if(lastTime!==null&&snap.time-lastTime>.18&&snap.time!==firstStart)firstClosed=true;
       // Select using the normal control as soon as the target is in place.
@@ -106,8 +106,8 @@ try{
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.drawnCategories=[...new Set(draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier))];report.draws=draws;
  assert.equal(report.rounds[1].round,report.rounds[0].round+1);assert.equal(report.sent.filter(e=>e.t==='create').length,webgl?1:0);assert.equal(report.sent.filter(e=>e.t==='again').length,1);assert(!report.sent.some(e=>e.t==='leave'));
- console.log('RC122_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:report.practice?{initialEqual:report.practice.initialEqual,contactPass:report.practice.contactPass,passivePass:report.practice.passivePass,trials:report.practice.trials.map(t=>({target:t.target,round:t.round,passive:t.passive,firstStart:t.firstStart,chosenAt:t.chosenAt,attempts:t.attempts,complete:t.progress.complete,charges:t.progress.charges,chargeGateExits:t.progress.chargeGateExits||0}))}:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass})=>({round,code,host,layout,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
+ console.log('RC123_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:report.practice?{initialEqual:report.practice.initialEqual,contactPass:report.practice.contactPass,passivePass:report.practice.passivePass,trials:report.practice.trials.map(t=>({target:t.target,round:t.round,passive:t.passive,firstStart:t.firstStart,chosenAt:t.chosenAt,attempts:t.attempts,complete:t.progress.complete,charges:t.progress.charges,chargeGateExits:t.progress.chargeGateExits||0}))}:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass})=>({round,code,host,layout,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
  await save();if(!webgl){assert(report.practice.initialEqual,'drill initial state changed');assert(report.practice.passivePass,'uncontrolled baseline falsely completed or lost target');assert(report.practice.contactPass,'first-window paired contact not reproduced in browser');}assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC122_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC123_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
