@@ -145,8 +145,9 @@ function createRoom(ws, msg, joinCode) {
 // Rapier 3D runs exclusively on the server. The browser only renders snapshots.
 let engine;
 function event(r,kind,msg,id,amount,extra={}){const e={t:'event',kind,msg,id,amount,...extra,round:r.round,at:+r.age.toFixed(4),seq:crypto.randomBytes(3).toString('hex')};r.events.push(e);if(r.events.length>12)r.events.shift();broadcast(r,e);}
-function ko(r,p,reason){if(!p.alive)return;p.alive=false;p.koReason=reason;if(p.body){try{p.body.setEnabled(false)}catch{}}
- event(r,'ko',`${p.name} ${reason==='擊出場外'?'被重擊轟出場外！':reason==='停止轉動'?'翻倒／停止轉動！':reason+'！'}`,p.id,0,{x:p.x,y:p.y,reason});
+function ko(r,p,reason,observation={}){if(!p.alive)return;p.alive=false;p.koReason=reason;if(p.body){try{p.body.setEnabled(false)}catch{}}
+ const recent=p.lastContact&&r.age-p.lastContact.at<=1.6&&p.lastContact.at<=r.age?{...p.lastContact,age:+(r.age-p.lastContact.at).toFixed(3)}:null;
+ event(r,'ko',`${p.name} ${reason==='擊出場外'?'出界！':reason==='停止轉動'?'翻倒／停止轉動！':reason+'！'}`,p.id,0,{x:observation.exitX??p.x,y:observation.exitY??p.y,reason,gateConfirmed:observation.gateConfirmed===true,lastContact:recent});
  if(r.status==='playing'&&r.fighters.filter(f=>f.alive).length<=1)finish(r);
 }
 function finish(r){if(r.status!=='playing')return;const ranked=[...r.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin||a.wobble-b.wobble);
@@ -196,7 +197,7 @@ const arenaEdge=()=>{};const collide=()=>{};
 function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;const r=ws.room;
  switch(msg.t){
   case 'resume':return resume(ws,msg.token);
-  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,version:'11.0-rc1.12'});
+  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,version:'11.0-rc1.13'});
   case 'ping':return send(ws,{t:'pong',sentAt:Number.isFinite(msg.sentAt)?msg.sentAt:null,serverNow:now()});
   case 'create':return createRoom(ws,msg,null);
   case 'join':return createRoom(ws,msg,msg.code);
@@ -222,7 +223,7 @@ function parseFrames(ws,chunk){ws.buffer=Buffer.concat([ws.buffer,chunk]);if(ws.
  } }
 const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.wav':'audio/wav','.ogg':'audio/ogg'};
 const server=http.createServer((req,res)=>{
-  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.12',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
+  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.13',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end('Method not allowed');return;}
   let uri;try{uri=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);res.end('Invalid path');return;}const file=path.resolve(ROOT,'.'+(uri==='/'?'/index.html':uri));
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
@@ -237,14 +238,14 @@ server.on('upgrade',(req,sock,head)=>{
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\n\r\n');
   const ws={id:'P'+(++nextClient),sock,closed:false,buffer:Buffer.alloc(0),room:null,rateStart:now(),rateCount:0};sockets.add(ws);
   sock.on('data',c=>{if(!ws.closed)parseFrames(ws,c);});sock.on('close',()=>disconnect(ws));sock.on('error',()=>disconnect(ws));sock.setNoDelay(true);if(head.length)parseFrames(ws,head);
-  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,version:'11.0-rc1.12' });
+  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,version:'11.0-rc1.13' });
 });
 if (require.main === module) {
   PHYSICS.init().then(()=>{engine=PHYSICS.makeEngine(TOPS,PARTS,{event,ko,finish});console.log('[SPIN//BREAK] RAPier 3D engine initialized');}) .catch(e=>{console.error('[SPIN//BREAK] Rapier initialization failed:',e);process.exit(1);});
   setInterval(()=>{for(const r of rooms.values())if(r.status==='playing')tickRoom(r,DT);},1000/TPS);
   setInterval(()=>{for(const r of rooms.values()){if(r.updated<now()-ROOM_IDLE_MS&&r.status!=='playing'){if(r.physics)engine.free(r);for(const p of r.players)if(!p.bot){send(p.ws,{t:'error',msg:'房間已逾時'});if(p.ws)p.ws.room=null;}rooms.delete(r.code);}}},50);
   setInterval(()=>{for(const r of rooms.values())purgeAbsent(r);},2000);
-  const launch=setInterval(()=>{if(engine){clearInterval(launch);server.listen(PORT,HOST,()=>console.log(`[SPIN//BREAK] V11.0 RC1.12 / Rapier 3D | http://localhost:${PORT} | WebSocket /ws`));}},80);
+  const launch=setInterval(()=>{if(engine){clearInterval(launch);server.listen(PORT,HOST,()=>console.log(`[SPIN//BREAK] V11.0 RC1.13 / Rapier 3D | http://localhost:${PORT} | WebSocket /ws`));}},80);
   process.on('SIGINT',()=>{server.close();process.exit(0);});
 }
 module.exports={TOPS,PARTS,BLADE_FORMS,validLaunch,ARENAS,fightersFor,tickRoom,skill,charge,start,snapshot,publicRoom,server,massOf,arenaFeatures,arenaEdge,collide,validBuild};
