@@ -31,7 +31,8 @@ function renderPractice(){const panel=$('practicePanel');if(!panel)return;const 
  const cfg=active?room.practice.launch:practiceCatalog?.side,mode=room?.practice?.mode,compare=mode==='side-angle'||mode==='side-ready';
  const line=active?(mode==='side-angle'?'側邊／等角度':mode==='side-ready'?'側邊／冷卻即撞':mode==='side'?'側邊弧線':'中央切入')+' · '+cfg.power+'% / '+cfg.angle+'°':practiceCatalog?'固定緋焰鳳凰 7-B／TA／AL，'+practiceCatalog.seconds+' 秒，導槽練習 '+practiceCatalog.rivalCount+' 位巡航對手，不記勝負。':'發射練習尚未就緒；一般對戰不受影響。';
  $('practiceTitle').textContent=active?'發射練習 · '+line:'發射路線練習';
- const message=active?(compare?(room.status==='results'?'本次對照已結束；不必出界。可重試或換另一種出手方式。':p?.railExit!=null?(mode==='side-angle'?'回場後，觀察自己、對手與缺口是否同向，再自行選擇衝鋒時機。':'回場後，選定對手，衝鋒可用就按。'):'先觀察自主巡航，兩種策略都在首次回場後開始衝鋒。'):(!p?'等待開場':p.complete?'完成：回場後，已與指定對手實際接觸。':room.status==='results'?'本次練習未完成，可重試或換路線。':p.railExit!==null?'已回場：等對手到缺口內側，從靠中央的一側衝鋒。':p.railEntry!==null?'已進入回場道，等待返回場內。':'沿導槽向內箭紋觀察回場；先不要衝鋒。')):line;
+ const duelLesson=active&&mode==='side'&&room.bots===1;
+ const message=duelLesson?(!p?'等待開場':room.status==='results'?(p.complete?'完成：回場後已與 A 實際接觸。':'尚未完成，可重試。'):p.complete?'已與 A 實際接觸。':targetId!==p.goalTarget?'TAB／點選 A 鎖定；灰色等待、青色準備、金色衝鋒。':p.railExit==null?'沿導槽回場；灰色等待、青色準備、金色衝鋒。':'已回場。灰色等待、青色準備、金色衝鋒。'):active?(compare?(room.status==='results'?'本次對照已結束；不必出界。可重試或換另一種出手方式。':p?.railExit!=null?(mode==='side-angle'?'回場後，觀察自己、對手與缺口是否同向，再自行選擇衝鋒時機。':'回場後，選定對手，衝鋒可用就按。'):'先觀察自主巡航，兩種策略都在首次回場後開始衝鋒。'):(!p?'等待開場':p.complete?'完成：回場後，已與指定對手實際接觸。':room.status==='results'?'本次練習未完成，可重試或換路線。':p.railExit!==null?'已回場：等對手到缺口內側，從靠中央的一側衝鋒。':p.railEntry!==null?'已進入回場道，等待返回場內。':'沿導槽向內箭紋觀察回場；先不要衝鋒。')):line;
  if($('practiceStatus').textContent!==message)$('practiceStatus').textContent=message;
  if(active&&room.status==='results'&&p){
   const rows=room.practice.comparison||{},a=rows['side-angle'],b=rows['side-ready'];
@@ -282,12 +283,13 @@ function updateChargeUI(){
  for(const [el,cd] of [[els.touchGuard,me.chargeCd],[els.touchCounter,me.counterCd],[els.touchBurst,me.cool]]){el.classList.toggle('cooling',cd>.08);el.disabled=!me.alive;}
  els.touchCounter.innerHTML=me.counterCd>0?`反擊 <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':'反擊 <small>PARRY</small>';
  if(lastRail&&!me.rail)railReadyAt=latest.time;lastRail=me.rail;
- const returnReady=me.alive&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
+ const duelLesson=room?.practice?.mode==='side'&&room.bots===1;
+ const returnReady=!duelLesson&&me.alive&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
  els.touchGuard.disabled=!me.alive||me.rail;els.touchGuard.classList.toggle('return-ready',returnReady);
  els.touchGuard.innerHTML=me.rail?'衝鋒 <small>軌道中</small>':me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:returnReady?'衝鋒 <small>回場可出手</small>':'衝鋒 <small>SPACE</small>';
  const key=$('chargeKeyText');if(key)key.textContent=me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';
  els.touchBurst.innerHTML=me.cool>0?`必殺 <small>${me.cool.toFixed(1)}s</small>`:'必殺 <small>SKILL</small>';
- const lock=latest?.fighters?.find(p=>p.id===targetId&&p.alive);const ready=me.alive&&!me.rail&&me.spin>=13&&me.chargeCd<=.08&&latest.fighters.some(p=>p.alive&&p.id!==ownId);
+ const lock=latest?.fighters?.find(p=>p.id===targetId&&p.alive);const ready=!duelLesson&&me.alive&&!me.rail&&me.spin>=13&&me.chargeCd<=.08&&latest.fighters.some(p=>p.alive&&p.id!==ownId);
  els.touchTarget.textContent='◎ '+(lock?.name||'最近對手');els.touchTarget.classList.toggle('lock-ready',!!lock&&ready);const keyTarget=$('targetKeyText');if(keyTarget){keyTarget.textContent=lock?.name||'最近對手';keyTarget.classList.toggle('lock-ready',!!lock&&ready);}
 }
 window.addEventListener('keydown',e=>{
