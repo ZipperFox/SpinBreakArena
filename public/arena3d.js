@@ -206,7 +206,7 @@ let stageName='';
 function addColosseumReadability(){
  const layout=window.SPINBREAK_COLOSSEUM_LAYOUT;if(!layout)return;
  const group=new THREE.Group();group.name='Colosseum visual floor architecture';battleground.add(group);
- const materials=new Map(),heights={guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.255,exitShoulder:.265,hazardDark:.28,hazardLight:.285,laneRim:.245,laneDark:.26,laneEdge:.28,laneGroove:.275,laneChevron:.285};
+ const materials=new Map(),heights={guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
  for(const shape of layout.shapes){
   let m=materials.get(shape.material);
   if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:layout.colors[name],metalness:metal?.64:.25,roughness:metal?.38:.79,side:THREE.DoubleSide});materials.set(name,m);}
@@ -229,7 +229,7 @@ function createStage(name){
  // Shared FORGE ZERO architecture. The authoritative Rapier floor is flat, so use
  // the same floor surface shader/texture and markings with a flat height profile.
  const theme=({colosseum:'forge',vortex:'void',tempest:'storm',volcano:'forge',eclipse:'void'})[name]||'forge';
- const shell=theme==='forge'?buildArena(forgeMaterials,{openColosseum:name==='colosseum'}):buildAlternateArena(forgeMaterials,theme);
+ const shell=theme==='forge'?(name==='colosseum'?buildArena(forgeMaterials,{openColosseum:true}):buildArena(forgeMaterials)):buildAlternateArena(forgeMaterials,theme);
  battleground.add(shell);addBattleBowl(shell,forgeMaterials,theme,()=>.032,{rail:false});
  // Preserve exact return-lane and obstacle geometry; noninteractive architecture remains decorative.
  for(const side of [-1,1]){let deck=mesh(new THREE.BoxGeometry(2.55,.14,4.15),mat('#3c4448',.72,.42),battleground);deck.position.set(side*6.55,-.09,0);deck.receiveShadow=true;}
