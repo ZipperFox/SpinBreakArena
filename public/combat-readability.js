@@ -89,6 +89,20 @@
   if(hint.aligned)return {id:q.id,sign:Math.sign(q.y),kind:'gate',mouth:hint.gate};
   return null;
  }
+ // A broader, *current-position* route choice, independent of the strict
+ // exit-alignment cue. This is not a flight prediction or an input command.
+ function insideRoute(state,raw=state.latest){
+  const room=state.room;if(room?.arena!=='colosseum'||room.status!=='playing'||room.practice)return null;
+  const me=fighter(raw,state.ownId),q=fighter(raw,state.targetId);
+  if(!me?.alive||!q?.alive||q.id===me.id||!point(me)||!point(q)||me.rail||q.rail)return null;
+  const radius=raw.radius||230,sign=Math.sign(q.y),mouth={x:0,y:sign*(radius+25)},d=norm(q.x-me.x,q.y-me.y),out=norm(mouth.x-q.x,mouth.y-q.y);
+  if(!sign||!d||!out||sign*q.y<radius*.24||Math.abs(q.x)>radius*.68)return null;
+  const dist=len(q.x-me.x,q.y-me.y),inner=sign*(q.y-me.y),alignment=d.x*out.x+d.y*out.y;
+  if(dist<30||dist>175||inner<19||alignment<.38||len(me.x,me.y)>radius*.89)return null;
+  const blocked=(raw.geometry?.pillars||[]).some(p=>{const a=clamp((p.x-me.x)*d.x+(p.y-me.y)*d.y,0,dist);return len(p.x-me.x-d.x*a,p.y-me.y-d.y*a)<(p.r||0)+19;});
+  if(blocked)return null;
+  return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:me.spin>=13&&me.chargeCd<=.08&&!me.charging};
+ }
  function create(){
   let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null;
   const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;};
@@ -106,20 +120,22 @@
    const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;
    if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId)ownCharge={id:ev.targetId,at:ev.at,seq:key};
    const ownPair=ev.kind==='hit'&&(ev.id===state.ownId||ev.otherId===state.ownId),opponent=ev.id===state.ownId?ev.otherId:ev.id;
-   const linked=!state.room.practice&&ownPair&&ownCharge?.id===opponent&&finite(ev.at)&&finite(ownCharge.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501;
+   const linked=!state.room.practice&&ownPair&&ownCharge?.id===opponent&&finite(ev.at)&&finite(ownCharge.at)&&ev.at>ownCharge.at&&ev.at-ownCharge.at<=.7501;
    const duration=ev.kind==='ko'?1250:ev.kind==='charge'?220:tier==='heavy'?520:tier==='medium'?220:135;
    marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
    // its old path; a new heavy contact may start a fresh one.
-   if(ev.kind==='hit'&&(ev.id===state.targetId||ev.otherId===state.targetId)){
+   if(ev.kind==='hit'&&rebound&&(ev.id===rebound.id||ev.otherId===rebound.id))rebound=null;
+   const recoilId=state.room.practice?state.targetId:ownPair?opponent:null;
+   if(ev.kind==='hit'&&recoilId&&(ev.id===recoilId||ev.otherId===recoilId)){
     rebound=null;
-    const direction=contactDirections(ev).find(x=>x.id===state.targetId&&x.speed>=.65);
-    const telemetry=ev.contact||{},v=ev.id===state.targetId?telemetry.after:telemetry.otherAfter;
+    const direction=contactDirections(ev).find(x=>x.id===recoilId&&x.speed>=.65);
+    const telemetry=ev.contact||{},v=ev.id===recoilId?telemetry.after:telemetry.otherAfter;
     const heading=Array.isArray(v)&&v.length===2&&v.every(finite)?norm(v[0],v[1]):null;
     if(tier==='heavy'&&direction&&heading&&finite(ev.at)){
-     rebound={id:state.targetId,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
+     rebound={id:recoilId,ownPair,linked,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
     }
    }
    if(ev.kind==='ko'&&rebound?.id===ev.id)rebound=null;
@@ -136,7 +152,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={lesson:null,arenaAngle:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null};
+   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -150,12 +166,23 @@
    // One target locator for the current explicit lock only. Readiness is
    // current observed state, not a hit prediction. Never illuminate a gate
    // for a hypothetical exit. Gate geometry remains useful without a hint.
-   const locked=fighter(s,state.targetId),me=fighter(s,state.ownId);
+   const locked=fighter(s,state.targetId),me=fighter(s,state.ownId),ordinary=!state.room?.practice&&state.room?.arena==='colosseum';
+   // Owner: a solid downward pennant plus two cut-out shoulders. Target:
+   // open square corners. Both work in monochrome and avoid the spinning rim.
+   if(ordinary&&state.room?.status==='playing'&&me?.alive){
+    const a=P(point(me)),e=P({x:me.x+23,y:me.y});
+    if(inside(a)){
+     const radius=clamp(e?len(e.x-a.x,e.y-a.y)+5:18,14,30),tip={x:a.x,y:a.y-radius-3},l={x:a.x-9,y:tip.y-12},r={x:a.x+9,y:tip.y-12};
+     ctx.globalAlpha=1;ctx.fillStyle='#f2f1df';ctx.strokeStyle='#101518';ctx.lineWidth=3.5;ctx.beginPath();ctx.moveTo(l.x,l.y);ctx.lineTo(r.x,r.y);ctx.lineTo(tip.x,tip.y);ctx.closePath();ctx.stroke();ctx.fill();
+     for(const sign of [-1,1]){const a1={x:a.x+sign*(radius+2),y:a.y+5},b={x:a.x+sign*(radius-4),y:a.y+12};line(a1,b,'#101518',6);line(a1,b,'#f2f1df',2.8);}
+     last.ownerMark={id:me.id,shape:'solid-pennant'};
+    }
+   }
    // Use post-contact velocity only to check whether observed movement still
    // agrees with the initial recoil. Draw ONLY observed pose history. No path
    // is extended into the future, through a turn, or across a missing sample.
    if(rebound){
-    const age=now-rebound.wallAt,t=s?.time,actor=locked;
+    const age=now-rebound.wallAt,t=s?.time,actor=ordinary?fighter(s,rebound.id):locked;
     if(!actor?.alive||actor.id!==rebound.id||!me?.alive||state.room?.status!=='playing'||!finite(t)||t<rebound.simAt-.005||t-rebound.simAt>.65||age>780||now-lastSimProgress>250)rebound=null;
     else if(rebound.lastTime!==t){
      const pos=point(actor),prev=rebound.points.at(-1);
@@ -176,10 +203,10 @@
       const alpha=clamp(1-(now-rebound.wallAt)/780,.18,1);
       // A short metallic wake ending at the model, with its final tangent
       // marked outside the rotor. Two tones improve contrast on the floor.
-      for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*.85;line(a,b,'#26201a',5);line(a,b,'#f3cc99',2.8);}
+      for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*.85;line(a,b,'#26201a',ordinary?6:5);line(a,b,ordinary?'#f5e4bc':'#f3cc99',ordinary?3.4:2.8);}
       const prev=projected.at(-2),n=norm(base.x-prev.x,base.y-prev.y);
       if(n){const e=P({x:head.x+23,y:head.y}),r=clamp(e?len(e.x-base.x,e.y-base.y)+4:17,12,27),tip=add(base,n,r+11),tangent={x:-n.y,y:n.x},back=add(tip,n,-8);ctx.globalAlpha=alpha;line(add(back,tangent,5),tip,'#f6ddaf',2.5);line(add(back,tangent,-5),tip,'#f6ddaf',2.5);}
-      last.rebound={seq:rebound.seq,id:rebound.id,simAt:rebound.simAt,heading:rebound.heading,delta:rebound.delta,points:pts.map(p=>({...p})),travelled,ageMs:ageSafe(now-rebound.wallAt)};
+      last.rebound={seq:rebound.seq,id:rebound.id,ownPair:rebound.ownPair,linked:rebound.linked,simAt:rebound.simAt,heading:rebound.heading,delta:rebound.delta,points:pts.map(p=>({...p})),travelled,ageMs:ageSafe(now-rebound.wallAt)};
      }
     }
    }
@@ -194,7 +221,8 @@
     if(validLesson&&lesson.phase==='prepare'){lessonPrepSince??=raw.time;}else lessonPrepSince=null;
     const phase=lesson?(validLesson?(lesson.phase==='prepare'&&!(finite(lessonPrepSince)&&raw.time-lessonPrepSince>=.16)?'wait':lesson.phase):'wait'):null;
     if(raw?.time!==arenaRawTime){arenaRawTime=raw?.time;arenaRawWall=now;}
-    const angle=!lesson&&fresh&&(!finite(raw?.time)||now-arenaRawWall<=250)?arenaAngle(state,raw):null;
+    const liveAngle=!lesson&&fresh&&(!finite(raw?.time)||now-arenaRawWall<=250);
+    const angle=liveAngle?arenaAngle(state,raw):null,route=liveAngle?insideRoute(state,raw):null;
     const available=lesson?phase==='strike':!!hint?.ready&&hint.targetId===locked.id;
     const color=lesson?(phase==='strike'?'#ffde36':phase==='prepare'?'#43d9ed':'#a4afb3'):state.room?.practice?(available?c.gold:c.muted):c.muted;ctx.globalAlpha=lesson?.99:priorityMark?.57:.9;
     if(lesson){
@@ -229,8 +257,21 @@
       }
      }
     }else{
-     for(const sign of [-1,1]){const x=target.x+sign*rr,y=target.y;
-      line({x,y:y-6},{x,y:y+6},color,1.8);line({x,y:y-6},{x:x-sign*5,y:y-6},color,1.8);line({x,y:y+6},{x:x-sign*5,y:y+6},color,1.8);}
+     for(const sign of [-1,1]){const x=target.x+sign*(rr+(ordinary?4:0)),y=target.y,half=ordinary?10:6,arm=ordinary?8:5;
+      const lines=[[{x,y:y-half},{x,y:y+half}],[{x,y:y-half},{x:x-sign*arm,y:y-half}],[{x,y:y+half},{x:x-sign*arm,y:y+half}]];
+      for(const [a,b] of lines){if(ordinary)line(a,b,'#101518',6);line(a,b,color,ordinary?2.8:1.8);}}
+     // The neutral double notch indicates an inside-to-outside route even
+     // before exact alignment. It is not the old gold-only waiting game.
+     if(route&&inside(P(route.mouth))){
+      const mouth=P(route.mouth),n=norm(mouth.x-target.x,mouth.y-target.y);
+      if(n){const t={x:-n.y,y:n.x},mid=add(target,n,rr+11);
+       ctx.globalAlpha=.94;for(const sign of [-1,1]){
+        const a=add(mid,t,sign*4),b=add(mid,t,sign*13),c=add(b,n,-5);
+        line(a,b,'#101518',6);line(b,c,'#101518',6);
+        line(a,b,'#e5e2ce',2.5);line(b,c,'#e5e2ce',2.5);
+       }
+       last.insideRoute={...route};}
+     }
      if(angle&&inside(P(angle.mouth))){
       // An open notch on the gate-facing side of the existing locator.
       // The opposite (inner) side is left open for the incoming player.
@@ -243,7 +284,7 @@
      }
     }
     if(lesson){if(phase==='strike')lessonSawStrike=true;last.lesson={phase,id:locked.id,sawStrike:lessonSawStrike,wall:now,reason:!validLesson?'stale-or-impact':phase==='wait'&&lesson.phase==='prepare'?'preparation-debounce':phase};}
-    last.targetMark={id:locked.id,ready:available};last.drawn++;
+    last.targetMark={id:locked.id,ready:available,shape:ordinary?'open-corners':'brackets'};last.drawn++;
     // Retain geometric state in the diagnostic hint only, not a visible gate opportunity.
     last.geometryHint=hint?.kind||null;
    }
@@ -255,7 +296,6 @@
    // Budget by real contact, with one strongest current impulse per rotor.
    // Distinguish actual paired velocity changes from cosmetic sparks.
    const hits=data.marks.filter(m=>m.kind==='hit').sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||b.at-a.at);
-   const ordinary=!state.room?.practice&&state.room?.arena==='colosseum';
    if(ordinary)hits.sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||Number(b.linked)-Number(a.linked)||Number(b.ownPair)-Number(a.ownPair)||b.at-a.at);
    const currentHeavy=hits.filter(m=>m.tier==='heavy').slice(0,2);
    const selectedHits=new Set([...currentHeavy,...hits.filter(m=>m.tier!=='heavy').slice(0,currentHeavy.length?2:4)]);
@@ -264,7 +304,8 @@
     if(!selectedHits.has(m))continue;
     const p=P(m.p);if(!inside(p))continue;
     const elapsed=now-m.at,heavy=m.tier==='heavy',medium=m.tier==='medium',sparkLife=ordinary?(heavy?205:medium?115:90):heavy?165:medium?120:85;
-    const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=currentHeavy.length&&!heavy?.42:1;
+    const playerHeavy=ordinary&&currentHeavy.some(x=>x.ownPair);
+    const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=playerHeavy&&!m.ownPair?.52:currentHeavy.length&&!heavy?.42:1;
     const dirs=m.dirs.length?m.dirs:[];let sparks=0;
     if(elapsed<sparkLife){
      const count=ordinary?(heavy?16:medium?5:3):heavy?12:medium?5:3;
@@ -291,7 +332,8 @@
       const t={x:-n.y,y:n.x},back=add(tip,n,-6);
       // A compact open chevron beyond this rotor, attached to its actual
       // current pose. It denotes velocity change, not a future flight path.
-      ctx.globalAlpha=(1-elapsed/(ordinary?500:430))*.92;if(ordinary){line(add(back,t,5),tip,'#15191b',5);line(add(back,t,-5),tip,'#15191b',5);}line(add(back,t,4),tip,'#f4ce91',ordinary?3:2.1);line(add(back,t,-4),tip,'#f4ce91',ordinary?3:2.1);
+      ctx.globalAlpha=(1-elapsed/(ordinary?500:430))*.92*(playerHeavy&&!m.ownPair?.52:1);if(ordinary){line(add(back,t,5),tip,'#15191b',5);line(add(back,t,-5),tip,'#15191b',5);}line(add(back,t,4),tip,'#f4ce91',ordinary?3:2.1);line(add(back,t,-4),tip,'#f4ce91',ordinary?3:2.1);
+      if(ordinary&&m.ownPair&&entry.id!==state.ownId){const rear=add(tip,n,-8),tail=add(rear,n,-6);line(add(tail,t,4),rear,'#15191b',5);line(add(tail,t,-4),rear,'#15191b',5);line(add(tail,t,4),rear,'#fff0cf',3);line(add(tail,t,-4),rear,'#fff0cf',3);}
       directionOwners.add(entry.id);actors.push({id:entry.id,delta:entry.speed,direction:entry.d,screen:base});
      }
     }
@@ -334,5 +376,5 @@
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest},performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport};
  }
- return {opportunity,tutorialCue,arenaAngle,create,attach,contactDirections};
+ return {opportunity,tutorialCue,arenaAngle,insideRoute,create,attach,contactDirections};
 });
