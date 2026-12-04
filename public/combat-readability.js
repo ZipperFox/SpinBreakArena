@@ -67,7 +67,7 @@
     const a=P(hint.me),b=P(hint.lead),gate=P(hint.gate),color=hint.aligned?c.gold:hint.approaching?c.cyan:c.muted;
     if(a&&b){const d=norm(b.x-a.x,b.y-a.y),l=len(b.x-a.x,b.y-a.y);if(d&&l>35){const from=add(a,d,20),to=add(b,d,-18);ctx.globalAlpha=hint.aligned?.93:.68;arrow(from,to,color,1.7,[4,5]);}}
     if(hint.aligned&&gate){ctx.globalAlpha=.9;arrow(b,gate,c.gold,2,[6,5]);ring(gate,11,c.gold,2);tag(gate,'出口方向',c.gold,-20);}
-    if(a){ctx.globalAlpha=.97;tag(a,hint.aligned?'角度有利':hint.approaching?'正在接近':hint.blocked?'路徑有障礙':'可衝鋒',color,32);last.drawn++;}
+    if(a){ctx.globalAlpha=.97;tag(a,hint.aligned?'出口對齊':hint.approaching?'正在接近':hint.blocked?'路徑有障礙':'冷卻完成',color,32);last.drawn++;}
    }
    for(const m of data.marks){
     const age=clamp((now-m.at)/m.duration,0,1),p=P(m.p);if(!p)continue;
@@ -88,7 +88,7 @@
     }else{
       const color=c.red,r=15+age*10;
       ring(p,r,color,3);line({x:p.x-r*.65,y:p.y-r*.65},{x:p.x+r*.65,y:p.y+r*.65},color,3);line({x:p.x+r*.65,y:p.y-r*.65},{x:p.x-r*.65,y:p.y+r*.65},color,3);
-      if(m.confirmed){const origin=P(m.contact);if(origin&&len(origin.x-p.x,origin.y-p.y)>12){arrow(origin,p,color,2.5,[5,5]);ring(origin,7,c.orange,2);}tag(p,m.other+' × '+m.who+' → 出界',c.red,-25);}
+      if(m.confirmed){const origin=P(m.contact);if(origin&&len(origin.x-p.x,origin.y-p.y)>12){arrow(origin,p,color,2.5,[5,5]);ring(origin,7,c.orange,2);}tag(p,m.other+' × '+m.who+' · 門口出界',c.red,-25);}
       else tag(p,m.who+' · 出界',c.red,-25);
     }
     last.drawn++;
