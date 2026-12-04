@@ -60,7 +60,7 @@ try{
     await sleep(60);
    }
    episodes.push(...windows.values());const result=results.find(e=>e.round===round);assert(result?.practice,'comparison trial must finish, not require KO');
-   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.round===round&&s.room.status==='results';});
+   await wait(expectedRound=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.round===expectedRound&&s.room.status==='results';},round);
    const done=await read();trials.push({policy,round,attempts,observations,windows:episodes.map(w=>({...w,durationMs:Math.round((w.end-w.start)*1000)})),progress:result.practice,summary:done.room.practice.comparison[mode]});
    report.practice={trials};await save();
   }
