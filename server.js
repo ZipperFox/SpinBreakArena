@@ -7,8 +7,8 @@ const path = require('node:path');
 const PHYSICS = require('./physics3d');
 const PRACTICE=require('./practice-launch.cjs');
 const {opportunity:practiceGeometry}=require('./public/combat-readability.js');
-let practicePlan=null;try{const plan=JSON.parse(fs.readFileSync(path.join(__dirname,'practice-route.json'),'utf8'));if(plan.version===2&&PRACTICE.SIDE_CANDIDATES.some(x=>JSON.stringify(x)===JSON.stringify(plan.side))&&plan.pass?.readyMs>=1000&&plan.repeat?.complete&&plan.action?.complete&&plan.window?.durationMs>=450&&plan.pass?.firstKO===null&&!plan.pass?.complete&&plan.samples?.length===5&&plan.samples.every(x=>x.contact===true)&&Array.isArray(plan.rivals)&&plan.rivals.length===3&&plan.rivals.some(q=>q.id===plan.goalTarget))practicePlan=plan;}catch{}
-const practiceCatalog=()=>practicePlan?{central:PRACTICE.CENTRAL,side:practicePlan.side,seconds:PRACTICE.SECONDS,build:PRACTICE.BUILD,top:'phoenix',railEntry:practicePlan.pass.entry?.at,railExit:practicePlan.pass.exit?.at,goalTarget:practicePlan.goalTarget}:null;
+let practicePlan=null;try{const plan=JSON.parse(fs.readFileSync(path.join(__dirname,'practice-route.json'),'utf8'));if(plan.version===3&&PRACTICE.SIDE_CANDIDATES.some(x=>JSON.stringify(x)===JSON.stringify(plan.side))&&plan.pass?.readyMs>=1000&&plan.repeat?.complete&&plan.action?.complete&&plan.window?.durationMs>=450&&plan.pass?.firstKO===null&&!plan.pass?.complete&&plan.samples?.length===5&&plan.samples.every(x=>x.contact===true)&&Array.isArray(plan.rivals)&&[1,3].includes(plan.rivals.length)&&Number.isFinite(plan.startOffset)&&plan.rivals.some(q=>q.id===plan.goalTarget))practicePlan=plan;}catch{}
+const practiceCatalog=()=>practicePlan?{central:PRACTICE.CENTRAL,side:practicePlan.side,seconds:PRACTICE.SECONDS,build:PRACTICE.BUILD,top:'phoenix',railEntry:practicePlan.pass.entry?.at,railExit:practicePlan.pass.exit?.at,goalTarget:practicePlan.goalTarget,rivalCount:practicePlan.rivals.length}:null;
 
 const PORT = +(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -159,7 +159,7 @@ function finish(r,practiceReason=null){if(r.status!=='playing')return;
  r.results=ranked.map((p,i)=>({id:p.id,name:p.name,top:p.top,rank:i+1,spin:Math.round(p.spin),reason:p.koReason|| (r.age>=90?'時間到：轉速判定':i===0?'最後旋轉者':'轉速判定')}));
  r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,practice:r.practice?.progress||null});updateLobby(r);
 }
-function fightersFor(r){if(r.practice)return engine.create(r,PRACTICE.members(r.players[0],r.practice.mode,practicePlan));const members=r.players.filter(p=>!p.bot).map(p=>({...p}));const picks=TOPS.slice();for(let i=picks.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[picks[i],picks[j]]=[picks[j],picks[i]];}
+function fightersFor(r){if(r.practice)return PRACTICE.createFighters(engine,r,r.players[0],r.practice.mode,practicePlan);const members=r.players.filter(p=>!p.bot).map(p=>({...p}));const picks=TOPS.slice();for(let i=picks.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[picks[i],picks[j]]=[picks[j],picks[i]];}
  for(let i=0;i<r.bots;i++)members.push({id:'bot'+i,name:['烈焰','閃電','旋風'][i]+'機神',top:picks[(i+r.round*3)%picks.length].id,build:{ratchet:PARTS.ratchets[(i+r.round)%PARTS.ratchets.length].id,bit:PARTS.bits[(i*3+r.round)%PARTS.bits.length].id},launch:validLaunch({angle:(i-1)*16,power:78+(i%3)*7,lane:(i%3)-1}),bot:true});
  return engine.create(r,members);
 }
@@ -210,14 +210,14 @@ function practiceStart(ws,mode){
  if(!r){
   if(rooms.size>=MAX_ROOMS)return error(ws,'伺服器房間已達上限');
   if([...rooms.values()].filter(x=>x.status==='playing').length>=12)return error(ws,'物理房間已滿，稍後再試');
-  r={code:code(),host:ws.id,status:'lobby',arena:'colosseum',chaos:false,bots:3,players:[],fighters:[],events:[],results:null,round:0,updated:now(),age:0,hitPairs:new Map(),practice:{mode,progress:PRACTICE.newProgress(),comparison:{}}};
+  r={code:code(),host:ws.id,status:'lobby',arena:'colosseum',chaos:false,bots:PRACTICE.rivalCount(mode,practicePlan),players:[],fighters:[],events:[],results:null,round:0,updated:now(),age:0,hitPairs:new Map(),practice:{mode,progress:PRACTICE.newProgress(),comparison:{}}};
   rooms.set(r.code,r);ws.room=r;
   const token=crypto.randomBytes(32).toString('hex');
   r.players.push({id:ws.id,name:safeName(ws.practiceName),top:'phoenix',build:{...PRACTICE.BUILD},launch:PRACTICE.playerLaunch(mode,practicePlan),bot:false,ws,connected:true,lostAt:0,token});
   send(ws,{t:'joined',id:ws.id,room:publicRoom(r),token,resumed:false});
  }else{
   if(r.status!=='playing'&&[...rooms.values()].filter(x=>x.status==='playing').length>=12)return error(ws,'物理房間已滿，稍後再試');
-  engine.free(r);r.fighters=[];r.status='lobby';r.results=null;r.practice={mode,progress:PRACTICE.newProgress(),comparison:r.practice.comparison||{}};
+  engine.free(r);r.fighters=[];r.status='lobby';r.results=null;r.practice={mode,progress:PRACTICE.newProgress(),comparison:r.practice.comparison||{}};r.bots=PRACTICE.rivalCount(mode,practicePlan);
   Object.assign(r.players[0],{top:'phoenix',build:{...PRACTICE.BUILD},launch:PRACTICE.playerLaunch(mode,practicePlan)});
   updateLobby(r);
  }
@@ -230,7 +230,7 @@ function practiceExit(ws,r){
 function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;const r=ws.room;
  switch(msg.t){
   case 'resume':return resume(ws,msg.token);
-  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.22'});
+  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.23'});
   case 'ping':return send(ws,{t:'pong',sentAt:Number.isFinite(msg.sentAt)?msg.sentAt:null,serverNow:now()});
   case 'practice_start':ws.practiceName=msg.name;return practiceStart(ws,msg.mode);
   case 'practice_exit':return practiceExit(ws,r);
@@ -259,7 +259,7 @@ function parseFrames(ws,chunk){ws.buffer=Buffer.concat([ws.buffer,chunk]);if(ws.
  } }
 const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.wav':'audio/wav','.ogg':'audio/ogg'};
 const server=http.createServer((req,res)=>{
-  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.22',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
+  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.23',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end('Method not allowed');return;}
   let uri;try{uri=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);res.end('Invalid path');return;}const file=path.resolve(ROOT,'.'+(uri==='/'?'/index.html':uri));
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
@@ -274,14 +274,14 @@ server.on('upgrade',(req,sock,head)=>{
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\n\r\n');
   const ws={id:'P'+(++nextClient),sock,closed:false,buffer:Buffer.alloc(0),room:null,rateStart:now(),rateCount:0};sockets.add(ws);
   sock.on('data',c=>{if(!ws.closed)parseFrames(ws,c);});sock.on('close',()=>disconnect(ws));sock.on('error',()=>disconnect(ws));sock.setNoDelay(true);if(head.length)parseFrames(ws,head);
-  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.22' });
+  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.23' });
 });
 if (require.main === module) {
   PHYSICS.init().then(()=>{engine=PHYSICS.makeEngine(TOPS,PARTS,{event,ko,finish});console.log('[SPIN//BREAK] RAPier 3D engine initialized');}) .catch(e=>{console.error('[SPIN//BREAK] Rapier initialization failed:',e);process.exit(1);});
   setInterval(()=>{for(const r of rooms.values())if(r.status==='playing')tickRoom(r,DT);},1000/TPS);
   setInterval(()=>{for(const r of rooms.values()){if(r.updated<now()-ROOM_IDLE_MS&&r.status!=='playing'){if(r.physics)engine.free(r);for(const p of r.players)if(!p.bot){send(p.ws,{t:'error',msg:'房間已逾時'});if(p.ws)p.ws.room=null;}rooms.delete(r.code);}}},50);
   setInterval(()=>{for(const r of rooms.values())purgeAbsent(r);},2000);
-  const launch=setInterval(()=>{if(engine){clearInterval(launch);server.listen(PORT,HOST,()=>console.log(`[SPIN//BREAK] V11.0 RC1.22 / Rapier 3D | http://localhost:${PORT} | WebSocket /ws`));}},80);
+  const launch=setInterval(()=>{if(engine){clearInterval(launch);server.listen(PORT,HOST,()=>console.log(`[SPIN//BREAK] V11.0 RC1.23 / Rapier 3D | http://localhost:${PORT} | WebSocket /ws`));}},80);
   process.on('SIGINT',()=>{server.close();process.exit(0);});
 }
 module.exports={TOPS,PARTS,BLADE_FORMS,validLaunch,ARENAS,fightersFor,tickRoom,skill,charge,start,snapshot,publicRoom,server,massOf,arenaFeatures,arenaEdge,collide,validBuild};
