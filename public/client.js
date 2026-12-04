@@ -28,19 +28,25 @@ function renderPractice(){const panel=$('practicePanel');if(!panel)return;const 
  $('practiceRoutes').hidden=active&&room.status==='playing';$('practiceActions').hidden=!active;$('practiceIntro').hidden=active;
  $('practiceCentral').disabled=!available||practicePending;$('practiceSide').disabled=!available||practicePending;$('practiceRetry').disabled=!available||practicePending;$('practiceExit').disabled=practicePending||status!=='online';
  const p=(room?.status==='playing'&&latest?.round===room?.round&&latest?.practice?.progress)||room?.practice?.progress;
- const cfg=active?room.practice.launch:practiceCatalog?.side;
- const line=active?(room.practice.mode==='side'?'側邊弧線':'中央切入')+' · '+cfg.power+'% / '+cfg.angle+'°':practiceCatalog?'固定緋焰鳳凰 7-B／TA／AL，'+practiceCatalog.seconds+' 秒，3 位只巡航的對手，不記勝負。':'發射練習尚未就緒；一般對戰不受影響。';
+ const cfg=active?room.practice.launch:practiceCatalog?.side,mode=room?.practice?.mode,compare=mode==='side-angle'||mode==='side-ready';
+ const line=active?(mode==='side-angle'?'側邊／等角度':mode==='side-ready'?'側邊／冷卻即撞':mode==='side'?'側邊弧線':'中央切入')+' · '+cfg.power+'% / '+cfg.angle+'°':practiceCatalog?'固定緋焰鳳凰 7-B／TA／AL，'+practiceCatalog.seconds+' 秒，3 位只巡航的對手，不記勝負。':'發射練習尚未就緒；一般對戰不受影響。';
  $('practiceTitle').textContent=active?'發射練習 · '+line:'發射路線練習';
- const message=active?(!p?'等待開場':p.complete?'完成：回場後親自選定對手並成功發動衝鋒。':room.status==='results'?'本次練習未完成，可重試或換路線。':p.railExit!==null?'已回場：用 TAB／點擊對手選擇，再按衝鋒。':p.railEntry!==null?'已進入回場道，等待返回場內。':'觀察開局路線；側邊路線先不要衝鋒。'):line;
+ const message=active?(compare?(room.status==='results'?'本次對照已結束；不必出界。可重試或換另一種出手方式。':p?.railExit!=null?(mode==='side-angle'?'回場後，觀察自己、對手與缺口是否同向，再自行選擇衝鋒時機。':'回場後，選定對手，衝鋒可用就按。'):'先觀察自主巡航，兩種策略都在首次回場後開始衝鋒。'):(!p?'等待開場':p.complete?'完成：回場後親自選定對手並成功發動衝鋒。':room.status==='results'?'本次練習未完成，可重試或換路線。':p.railExit!==null?'已回場：用 TAB／點擊對手選擇，再按衝鋒。':p.railEntry!==null?'已進入回場道，等待返回場內。':'觀察開局路線；側邊路線先不要衝鋒。')):line;
  if($('practiceStatus').textContent!==message)$('practiceStatus').textContent=message;
- if(active&&room.status==='results'&&p){const info='實際接觸 '+p.contacts+' 次；確認對手門口出界 '+p.gateExits+' 次。';$('practiceReport').textContent=info;}else $('practiceReport').textContent='';
+ if(active&&room.status==='results'&&p){
+  const rows=room.practice.comparison||{},a=rows['side-angle'],b=rows['side-ready'];
+  const describe=(label,x)=>label+'：'+x.afterReturn+' 次回場後衝鋒／'+x.paired+' 次指定對手接觸／'+x.heavy+' 次重擊／'+x.gateExits+' 次相關門口出界';
+  const equal=a&&b&&a.initial&&b.initial?JSON.stringify(a.initial)===JSON.stringify(b.initial):null;
+  $('practiceReport').textContent=compare?([a&&describe('等角度',a),b&&describe('冷卻即撞',b),equal===null?'完成兩種策略即可對照。':equal?'開局物理快照一致；接觸統計為衝鋒後 0.75 秒內同一對手的實際事件，不代表單次命中必然由衝鋒造成。':'初始快照不一致，不能直接比較。'].filter(Boolean).join(' ｜ ')):'實際接觸 '+p.contacts+' 次；確認對手門口出界 '+p.gateExits+' 次。';
+ }else $('practiceReport').textContent='';
+ $('practiceAngle').disabled=!available||practicePending;$('practiceReady').disabled=!available||practicePending;
  if(practiceCatalog){$('practiceCentral').textContent='中央切入 '+practiceCatalog.central.angle+'°';$('practiceSide').textContent='側邊弧線 '+practiceCatalog.side.angle+'°';}
  const locked=active;for(const id of ['bladeSelect','ratchetSelect','bitSelect','coreSelect','paintSelect','paintReset','presetSave','presetLoad','launchPower','launchAngle','launchLane'])els[id].disabled=locked;
  if(!active&&status==='online'&&boot?.state.catalog==='ready'){els.btnCreate.disabled=false;els.btnJoin.disabled=false;}
  if(active){for(const id of ['btnCreate','btnJoin','btnCopy','btnShare','arenaSelect','chaosSelect','botCount','btnStart','btnAgain'])els[id].disabled=true;els.btnAgain.classList.add('hidden');els.btnStart.classList.add('hidden');els.lobbyHeading.textContent='私人發射練習';els.participants.querySelectorAll('.participant .p-tag').forEach((e,i)=>{if(i>0)e.textContent='CRUISE';});}
 }
 function syncPracticeMember(){const mine=room?.players?.find(p=>p.id===ownId);if(!mine)return;selected=mine.top;build=mine.build;launch=mine.launch;syncGarageControls();renderBuildOptions();renderRoster();renderProfile();}
-for(const [id,fn] of [['practiceCentral',()=>requestPractice('central')],['practiceSide',()=>requestPractice('side')],['practiceRetry',()=>requestPractice(room?.practice?.mode||'side')],['practiceExit',requestPracticeExit]])$(id)?.addEventListener('click',fn);
+for(const [id,fn] of [['practiceCentral',()=>requestPractice('central')],['practiceSide',()=>requestPractice('side')],['practiceAngle',()=>requestPractice('side-angle')],['practiceReady',()=>requestPractice('side-ready')],['practiceRetry',()=>requestPractice(room?.practice?.mode||'side')],['practiceExit',requestPracticeExit]])$(id)?.addEventListener('click',fn);
 function presentationState(){return timeline.sample()||latest;}
 function showSyncedEvents(){
  const now=Date.now(),visualTime=timeline.visualTime;
