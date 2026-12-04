@@ -279,13 +279,13 @@ const models=new Map(),effects=[];
 function createFighterBadge(p,order,color,isMine=false){
  const canvas=document.createElement('canvas');canvas.width=384;canvas.height=96;
  const ctx=canvas.getContext('2d');if(!ctx)return null;
- ctx.fillStyle='rgba(5,13,29,.82)';ctx.beginPath();ctx.roundRect(4,6,376,82,18);ctx.fill();
- ctx.strokeStyle=color||'#8bdfff';ctx.lineWidth=4;ctx.stroke();
+ ctx.clearRect(0,0,384,96);ctx.fillStyle='rgba(14,20,22,.8)';ctx.fillRect(24,23,336,50);
+ ctx.fillStyle=color||'#8bdfff';ctx.fillRect(24,23,8,50);
  ctx.font='bold 37px system-ui, sans-serif';ctx.fillStyle='#f8fbff';ctx.textAlign='center';ctx.textBaseline='middle';
  const name=String(p.name||p.id).slice(0,12);ctx.fillText(isMine?`★ 你 · ${name}`:`${order+1} · ${name}`,192,46,350);
  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
  const material=new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false});
- const badge=new THREE.Sprite(material);badge.scale.set(1.65,.42,1);badge.renderOrder=200;scene.add(badge);
+ const badge=new THREE.Sprite(material);badge.scale.set(1.55,.36,1);badge.renderOrder=200;scene.add(badge);
  return badge;
 }
 function releaseFighter(obj){
@@ -297,6 +297,18 @@ function releaseFighter(obj){
 // V9.3 visual-only redesign: game-scale layered mechanical spinning tops.
 // Keep every mesh inside the original ~0.5 m collision footprint; Rapier remains authoritative.
 function buildTop(top,parts={},battle=false){const t=makeMechanicalTop(THREE,top,parts,{high:graphics.level==='high',shadows:!mobile});if(!legacy){t.userData.batch=batchRigidMeshes(t);if(battle)t.userData.battleBatch=batchBattleRotor(t,{retainOriginal:!!perf?.config.rotorBatchAB});}return t;}
+// Lobby display only: the two real game meshes are presented inside the arena,
+// not as authoritative competitors. Removed before the first playable snapshot.
+const lobbyDisplay=new THREE.Group();scene.add(lobbyDisplay);let lobbyDisplayKey='';
+function updateLobbyDisplay(state){
+ const show=!state.latest?.fighters?.length&&(!state.room||state.room.status==='lobby');lobbyDisplay.visible=show;
+ if(!show)return;
+ const top=state.tops?.find(t=>t.id===state.selected),rival=state.tops?.find(t=>t.id!==(top?.id||'')&&t.id==='raptor')||state.tops?.find(t=>t.id!==top?.id);if(!top||!rival)return;
+ const key=[top.id,rival.id,state.build?.ratchet,state.build?.bit,state.build?.core,state.build?.paint,graphics.level].join('|');
+ if(key!==lobbyDisplayKey){for(const o of [...lobbyDisplay.children]){lobbyDisplay.remove(o);disposeMechanicalTop(o);}lobbyDisplayKey=key;
+  for(const [i,t,b] of [[0,top,state.build||{}],[1,rival,{ratchet:'wide7',bit:'taper',core:'alloy'}]]){const group=buildTop(t,b);group.position.set(i?1.85:-1.85,.4,i?-.55:1.0);group.rotation.y=i?1.1:.35;lobbyDisplay.add(group);}
+ }
+}
 // Garage preview uses the same procedural artwork as battle; Rapier colliders remain simplified for performance.
 const garageCanvas=document.getElementById('garage3d');
 let garageRenderer=null,garagePreview=null,garageKey='',garageExplode=0,garageAim=0,garageYaw=.65,garagePitch=.52,garageDrag=null,garagePrev=performance.now(),garageW=0,garageH=0;const garageScene=new THREE.Scene();
@@ -520,7 +532,7 @@ function releaseMotionLayer(layer){
 let impactFocus=null;
 // Visible through translucent guards so the player never loses their own top in a crowded arena.
 const myMarker=new THREE.Group();scene.add(myMarker);
-const myHalo=new THREE.Mesh(new THREE.RingGeometry(.53,.69,48),new THREE.MeshBasicMaterial({color:'#7bf8ff',side:THREE.DoubleSide,transparent:true,opacity:.90,depthTest:false,depthWrite:false}));
+const myHalo=new THREE.Mesh(new THREE.RingGeometry(.53,.59,48),new THREE.MeshBasicMaterial({color:'#7bf8ff',side:THREE.DoubleSide,transparent:true,opacity:.72,depthTest:false,depthWrite:false}));
 myHalo.rotation.x=-Math.PI/2;myHalo.renderOrder=180;myMarker.add(myHalo);
 const myArrow=new THREE.Mesh(new THREE.ConeGeometry(.16,.27,5),new THREE.MeshBasicMaterial({color:'#ffffff',depthTest:false,depthWrite:false}));
 myArrow.position.y=.95;myArrow.rotation.z=Math.PI;myArrow.renderOrder=181;myMarker.add(myArrow);
@@ -635,7 +647,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);
  const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height));if(w!==baseline?.w||h!==baseline?.h){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  const sceneStart=performance.now();updateAnomaly3D(s,dt);
- const active=new Set();const fighters=s?.fighters||[];
+ const active=new Set();const fighters=s?.fighters||[];updateLobbyDisplay(state);
  for(const [index,p] of fighters.entries()){active.add(p.id);let obj=models.get(p.id);
    // Never silently lose a competitor merely because a top definition arrives late.
    const top=state.tops?.find(t=>t.id===p.top)||state.tops?.[0]||{id:p.top,color:'#72d9ed',accent:'#ffffff',blade:{lobes:5,shape:'wave'}};
@@ -663,7 +675,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
    if(!obj.group.userData.init){obj.group.position.copy(obj.targetP);obj.group.quaternion.copy(obj.targetQ);obj.group.userData.init=true;}
    else{obj.group.position.copy(obj.targetP);obj.group.quaternion.copy(obj.targetQ);}
    obj.group.userData.setExposure?.(p.alive?(p.rpm||0):0,dt,time);
-   if(obj.badge){obj.badge.visible=!!p.alive;obj.badge.position.set(obj.group.position.x,obj.group.position.y+1.15,obj.group.position.z);}
+   if(obj.badge){obj.badge.visible=!!p.alive&&(p.id===state.ownId||p.id===state.targetId);obj.badge.position.set(obj.group.position.x,obj.group.position.y+1.15,obj.group.position.z);}
    updateMotionLayer(obj,p,Number.isFinite(s?.time)?s.time:time);
    const tail=obj.group.userData.tail;if(!tail){const line=mesh(new THREE.TorusGeometry(.53,.020,6,30),mat(top?.color||'#5be2ef',.1,.7,top?.color||'#5be2ef',.8),obj.group);line.position.y=-.02;line.rotation.x=Math.PI/2;obj.group.userData.tail=line;line.visible=!!p.charging||!!p.boost||!!p.countering;}else tail.visible=!!p.charging||!!p.boost||!!p.countering;
  }
@@ -672,7 +684,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  myMarker.visible=!!(myActor?.alive&&myModel?.group.visible);
  if(myMarker.visible){myMarker.position.set(myModel.group.position.x,.16,myModel.group.position.z);myMarker.rotation.y=time*.4;}
 // The owner-only rotor silhouette follows the same coordinate as the physical top.
-myTopSilhouette.visible=myMarker.visible;myTopSilhouette.children.forEach(o=>{if(o.material)o.material.opacity=.22});
+myTopSilhouette.visible=myMarker.visible;myTopSilhouette.children.forEach(o=>{if(o.material)o.material.opacity=o===silhouetteRim?.36:.07});
 if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position);myTopSilhouette.rotation.set(0,Number.isFinite(myActor?.spinPhase)?myActor.spinPhase:time*16,0);}
  forgeFx.update(dt,fighters.map(p=>({x:p.x/40,z:p.y/40,alive:p.alive,charge:p.charging?1:0,boost:p.boost?1:0,guard:p.countering?1:0,color:state.tops?.find(t=>t.id===p.top)?.accent||0xe5a456})));
  window.SPINBREAK_RENDER_DIAGNOSTICS={visualPipeline:'FORGE_SHARED_V11',theme:stageName,postprocessing:graphics.level==='high',effects:forgeFx.diagnostics,accretion:anomalyOverlay.children.some(o=>o.userData.accretion),serverFighters:fighters.length,models:models.size,
