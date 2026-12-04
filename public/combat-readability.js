@@ -79,9 +79,9 @@
   return wait;
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null;
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false;
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;roomKey=key;}return key!==null;}
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
    if(!['charge','hit','ko'].includes(ev.kind)||!point(ev))return;
@@ -216,7 +216,7 @@
      for(const sign of [-1,1]){const x=target.x+sign*rr,y=target.y;
       line({x,y:y-6},{x,y:y+6},color,1.8);line({x,y:y-6},{x:x-sign*5,y:y-6},color,1.8);line({x,y:y+6},{x:x-sign*5,y:y+6},color,1.8);}
     }
-    if(lesson)last.lesson={phase,id:locked.id,reason:!validLesson?'stale-or-impact':phase==='wait'&&lesson.phase==='prepare'?'preparation-debounce':phase};
+    if(lesson){if(phase==='strike')lessonSawStrike=true;last.lesson={phase,id:locked.id,sawStrike:lessonSawStrike,wall:now,reason:!validLesson?'stale-or-impact':phase==='wait'&&lesson.phase==='prepare'?'preparation-debounce':phase};}
     last.targetMark={id:locked.id,ready:available};last.drawn++;
     // Retain geometric state in the diagnostic hint only, not a visible gate opportunity.
     last.geometryHint=hint?.kind||null;
