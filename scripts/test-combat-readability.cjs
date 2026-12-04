@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {opportunity,create,contactDirections}=require('../public/combat-readability.js');
+const {opportunity,tutorialCue,create,contactDirections}=require('../public/combat-readability.js');
 const room={code:'TEST',round:1,arena:'colosseum',status:'playing'};
 const me={id:'me',name:'鳳凰',x:0,y:80,vx:0,vy:80,alive:true,spin:90,chargeCd:0};
 const q={id:'q',name:'對手',x:0,y:155,vx:0,vy:0,alive:true,spin:90,chargeCd:0};
@@ -52,6 +52,23 @@ const focused=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFr
 const cooled=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.2,fighters:[{...nearMe,x:60,chargeCd:.5},nearQ]}},200);assert.equal(cooled.targetMark.ready,false);
 focus.paint(ctx,600,400,project,goldState,400);assert.equal(focus.paint(ctx,600,400,project,goldState,700).targetMark.ready,false);
 assert.equal(focus.windowReport().windows.length,0,'never report unshown gate cue as visible window');
+// Lesson state is independent of the rail-return notice and ordinary rooms.
+const lessonRoom={...room,practice:{mode:'side'},bots:1},progress={goalTarget:'q',railExit:1,selected:{id:'q'}};
+const ls=(a,b,p=progress,time=2)=>({...state,room:lessonRoom,latest:{...frame,round:1,time,fighters:[a,b],practice:{progress:p}}});
+assert.equal(tutorialCue(ls(me,q,{...progress,railExit:null})).phase,'wait');
+assert.equal(tutorialCue(ls(me,q,{...progress,selected:null})).phase,'wait');
+const prepLesson=ls({...me,x:30,y:75,vx:0,vy:0},{...q,x:40,y:165,vx:-30,vy:0});
+assert.equal(tutorialCue(prepLesson).phase,'prepare');
+assert.equal(tutorialCue(ls(me,q)).phase,'strike');
+assert.equal(tutorialCue(ls({...me,chargeCd:4},q)).phase,'wait');
+assert.equal(tutorialCue(ls(me,{...q,x:160})).phase,'wait');
+assert.equal(tutorialCue({...ls(me,q),room}),null);
+const teaching=create();assert.equal(teaching.paint(ctx,600,400,project,prepLesson,0).lesson.phase,'prepare');
+const goldLesson=ls(me,q,progress,2.1);
+assert.equal(teaching.paint(ctx,600,400,project,goldLesson,100).lesson.phase,'strike');
+assert.equal(teaching.paint(ctx,600,400,project,goldLesson,400).lesson.phase,'wait','stale cue resets');
+assert.equal(teaching.paint(ctx,600,400,project,ls(me,{...q,x:160},progress,2.2),450).lesson.phase,'wait','missed opening resets');
+assert.equal(teaching.diagnostic().renderedEvents.length,0,'no gate flash before real exit');
 // Real pose history, not an extrapolated line from collision telemetry.
 const recoil=create(),pose=(time,x,targetId='q')=>({...state,targetId,latest:{...frame,time,fighters:[me,{...q,x}]}});
 const contact={...hit,at:1,seq:'recoil'};
