@@ -79,9 +79,9 @@
   return wait;
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null;
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null;
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;roomKey=key;}return key!==null;}
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
    if(!['charge','hit','ko'].includes(ev.kind)||!point(ev))return;
@@ -172,24 +172,51 @@
    if(state.room?.arena==='colosseum'&&state.room.status==='playing'&&locked?.alive&&me?.alive&&inside(P(point(locked)))){
     const target=P(point(locked)),edge=P({x:locked.x+23,y:locked.y}),rr=clamp(edge?len(edge.x-target.x,edge.y-target.y)+5:17,11,28);
     const lesson=tutorialCue(state,state.authoritative||s),fresh=!finite(s?.time)||now-lastSimProgress<=250;
-    const phase=lesson?(fresh&&!priorityMark?lesson.phase:'wait'):null;
+    const raw=state.authoritative||s;
+    if(raw?.time!==lessonRawTime){lessonRawTime=raw?.time;lessonRawWall=now;}
+    const validLesson=lesson&&fresh&&!priorityMark&&(!finite(raw?.time)||now-lessonRawWall<=250);
+    // Require uninterrupted observed preparation before displaying it. Gold
+    // is never latched and does not depend on the preparation debounce.
+    if(validLesson&&lesson.phase==='prepare'){lessonPrepSince??=raw.time;}else lessonPrepSince=null;
+    const phase=lesson?(validLesson?(lesson.phase==='prepare'&&!(finite(lessonPrepSince)&&raw.time-lessonPrepSince>=.16)?'wait':lesson.phase):'wait'):null;
     const available=lesson?phase==='strike':!!hint?.ready&&hint.targetId===locked.id;
     const color=lesson?(phase==='strike'?'#ffde36':phase==='prepare'?'#43d9ed':'#a4afb3'):available?c.gold:c.muted;ctx.globalAlpha=lesson?.99:priorityMark?.57:.9;
-    // Same two target brackets, three distinct silhouettes. Preparation
-    // narrows to inward chevrons; gold closes into thicker square corners.
-    // The actual gate remains untouched until a confirmed KO event.
-    for(const sign of [-1,1]){
-     const x=target.x+sign*(rr+(lesson?3:0)),y=target.y;
-     if(phase==='prepare'){
-      line({x:x+sign*4,y:y-8},{x,y},color,3);line({x,y},{x:x+sign*4,y:y+8},color,3);
-     }else{
-      const half=phase==='strike'?10:6,arm=phase==='strike'?9:5,width=phase==='strike'?4:1.8;
-      line({x,y:y-half},{x,y:y+half},color,width);
-      line({x,y:y-half},{x:x-sign*arm,y:y-half},color,width);
-      line({x,y:y+half},{x:x-sign*arm,y:y+half},color,width);
+    if(lesson){
+     // Screen-space geometry between the *current displayed* centres and
+     // physical gate. No predicted collision, extrapolation or gate lighting.
+     // Leave an exclusion radius around each rotor and stop short of the lip.
+     const self=P(point(me)),gate=P({x:0,y:Math.sign(locked.y||1)*((s.radius||230)+25)}),ownEdge=P({x:me.x+23,y:me.y});
+     const radius=clamp(rr+8,22,38),ownRadius=clamp(ownEdge&&self?len(ownEdge.x-self.x,ownEdge.y-self.y)+9:24,20,38);
+     const inward=self?norm(target.x-self.x,target.y-self.y):null,outer=gate?norm(gate.x-target.x,gate.y-target.y):null;
+     const stroke=(a,b,ink,width)=>{line(a,b,'#0b1115',width+4);line(a,b,ink,width);};
+     // Wide outer shoulders aligned perpendicular to the player's approach.
+     const axis=inward||{x:0,y:-1},side={x:-axis.y,y:axis.x},arm=phase==='strike'?12:8,half=phase==='strike'?13:10;
+     for(const sign of [-1,1]){
+      const mid=add(target,side,sign*radius),lo=add(mid,axis,-half),hi=add(mid,axis,half);
+      stroke(lo,hi,color,phase==='strike'?4.5:3);
+      stroke(lo,add(lo,side,-sign*arm),color,phase==='strike'?4.5:3);
+      stroke(hi,add(hi,side,-sign*arm),color,phase==='strike'?4.5:3);
      }
+     if(phase!=='wait'&&self&&gate&&inward&&outer){
+      const d=len(target.x-self.x,target.y-self.y),outD=len(gate.x-target.x,gate.y-target.y);
+      // Short inner-side arrow terminates outside the target, showing
+      // approach direction. Gate-side segment is neutral ivory, not a
+      // projected trajectory; it always ends before the real gate.
+      if(d>ownRadius+radius+8){
+       const tip=add(target,inward,-radius),start=add(tip,inward,-Math.min(42,d-ownRadius-radius)),back=add(tip,inward,-9);
+       stroke(start,tip,color,phase==='strike'?4.5:3);
+       stroke(add(back,side,6),tip,color,phase==='strike'?4.5:3);stroke(add(back,side,-6),tip,color,phase==='strike'?4.5:3);
+      }
+      if(outD>radius+23){
+       const start=add(target,outer,radius+3),end=add(start,outer,Math.min(34,outD-radius-20));
+       stroke(start,end,'#b9b7a3',2.5);
+      }
+     }
+    }else{
+     for(const sign of [-1,1]){const x=target.x+sign*rr,y=target.y;
+      line({x,y:y-6},{x,y:y+6},color,1.8);line({x,y:y-6},{x:x-sign*5,y:y-6},color,1.8);line({x,y:y+6},{x:x-sign*5,y:y+6},color,1.8);}
     }
-    if(lesson)last.lesson={phase,id:locked.id};
+    if(lesson)last.lesson={phase,id:locked.id,reason:!validLesson?'stale-or-impact':phase==='wait'&&lesson.phase==='prepare'?'preparation-debounce':phase};
     last.targetMark={id:locked.id,ready:available};last.drawn++;
     // Retain geometric state in the diagnostic hint only, not a visible gate opportunity.
     last.geometryHint=hint?.kind||null;
