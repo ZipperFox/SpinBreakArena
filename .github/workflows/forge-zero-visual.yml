@@ -170,12 +170,12 @@ jobs:
           path: captures-nextgen/guard-pass/
           retention-days: 7
 
-  rematch-ui:
+  contact-readability:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     strategy:
       fail-fast: false
       matrix:
-        mode: [desktop2d, phone2d, desktop3d]
+        mode: [desktop2d, desktop3d]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -186,12 +186,12 @@ jobs:
       - run: npm install --omit=dev --no-audit --no-fund
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rematch-ui.mjs
+      - run: node labs/forge-zero/scripts/verify-contact-readability.mjs
         env:
           QA_MODE: ${{ matrix.mode }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc117-rematch-${{ matrix.mode }}
-          path: captures-nextgen/rematch-ui/
+          name: rc118-contact-${{ matrix.mode }}
+          path: captures-nextgen/contact-readability/
           retention-days: 7
