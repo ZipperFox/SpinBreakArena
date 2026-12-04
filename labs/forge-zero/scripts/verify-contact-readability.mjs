@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/contact-readability',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.24',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.25',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -44,10 +44,10 @@ try{
     if(r>=249&&g>=216&&g<=226&&b>=49&&b<=59)gold++;
     if(r>=62&&r<=72&&g>=212&&g<=222&&b>=232&&b<=242)cyan++;
    }
-   return {gold,cyan,phase:gold>=8?'strike':cyan>=8?'prepare':'wait',focus:document.hasFocus(),visible:document.visibilityState==='visible'};
+   return {gold,cyan,phase:gold>=90?'strike':cyan>=65?'prepare':'wait',focus:document.hasFocus(),visible:document.visibilityState==='visible'};
   });
   for(let trial=0;trial<3;trial++){
-   const passive=trial===0;
+   const passive=trial===0,delay=trial===1?280:350;
    await tap(trial===0?'#practiceSide':'#practiceRetry');
    await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.practice&&s.latest.round===s.room.round;});
    const begin=await read(),round=begin.room.round;practiceCode??=begin.room.code;assert.equal(begin.room.code,practiceCode);
@@ -60,18 +60,18 @@ try{
     if(pixels.phase!==phase){phase=pixels.phase;observed.push({phase,wall:Date.now(),gold:pixels.gold,cyan:pixels.cyan,visible:pixels.visible,focus:pixels.focus});}
     if(phase==='prepare'&&!attempts)prepBeforeGold=true;
     if(!passive&&!attempts&&phase==='strike'&&pixels.focus&&pixels.visible){
-     firstGoldWall=Date.now();await p.keyboard.press('Space');spaceWall=Date.now();attempts++;
-    }
+     firstGoldWall??=Date.now();if(Date.now()-firstGoldWall>=delay){await p.keyboard.press('Space');spaceWall=Date.now();attempts++;}
+    }else if(!attempts&&firstGoldWall!==null&&phase!=='strike'){observed.push({phase:'missed-before-input',wall:Date.now()});firstGoldWall=null;}
     if(attempts&&phase==='wait')reset=true;
     await sleep(35);
    }
    const result=results.find(e=>e.round===round);assert(result?.practice,'drill did not finish');
    await wait(expected=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.round===expected&&s.room.status==='results';},round);
-   trials.push({round,owner:begin.ownId,initial,target,passive,firstGoldWall,spaceWall,attempts,prepBeforeGold,reset,observed,progress:result.practice,events:events.filter(e=>e.round===round)});report.practice={trials};await save();
+   trials.push({round,owner:begin.ownId,initial,target,passive,delay:passive?null:delay,firstGoldWall,spaceWall,attempts,prepBeforeGold,reset,observed,progress:result.practice,events:events.filter(e=>e.round===round)});report.practice={trials};await save();
   }
   report.practice.initialEqual=trials.every(t=>JSON.stringify(t.initial)===JSON.stringify(trials[0].initial));
   const baseline=trials[0];report.practice.passivePass=!baseline.progress.complete&&baseline.progress.charges.length===0&&!baseline.events.some(e=>e.kind==='ko');
-  report.practice.contactPass=trials.slice(1).every(t=>{const c=t.progress.charges.find(c=>c.afterReturn&&c.explicit&&c.id===t.target&&c.contact);return t.progress.complete&&!!c&&t.attempts===1&&t.prepBeforeGold&&t.reset&&t.firstGoldWall!==null&&t.events.some(e=>e.kind==='charge'&&e.id===t.owner&&e.targetId===t.target&&e.at===c.at)&&t.events.some(e=>e.kind==='hit'&&[e.id,e.otherId].includes(t.target)&&[e.id,e.otherId].includes(t.owner)&&e.at===t.progress.charge?.contactAt&&e.at>=c.at&&e.at-c.at<=.7501);});
+  report.practice.contactPass=trials.slice(1).every(t=>{const c=t.progress.charges.find(c=>c.afterReturn&&c.explicit&&c.id===t.target&&c.contact);return t.progress.complete&&!!c&&t.attempts===1&&t.prepBeforeGold&&t.reset&&t.firstGoldWall!==null&&t.spaceWall-t.firstGoldWall>=t.delay&&t.events.some(e=>e.kind==='charge'&&e.id===t.owner&&e.targetId===t.target&&e.at===c.at)&&t.events.some(e=>e.kind==='hit'&&[e.id,e.otherId].includes(t.target)&&[e.id,e.otherId].includes(t.owner)&&e.at===t.progress.charge?.contactAt&&e.at>=c.at&&e.at-c.at<=.7501);});
   await save();await tap('#practiceExit');await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='lobby'&&!s.room.practice;});
  }else{await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);}
  const carried=(await read()).launch;
@@ -117,8 +117,8 @@ try{
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.drawnCategories=[...new Set(draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier))];report.draws=draws;
  assert.equal(report.rounds[1].round,report.rounds[0].round+1);assert.equal(report.sent.filter(e=>e.t==='create').length,webgl?1:0);assert.equal(report.sent.filter(e=>e.t==='again').length,1);assert(!report.sent.some(e=>e.t==='leave'));
- console.log('RC124_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:report.practice?{initialEqual:report.practice.initialEqual,contactPass:report.practice.contactPass,passivePass:report.practice.passivePass,trials:report.practice.trials.map(t=>({target:t.target,round:t.round,passive:t.passive,firstGoldWall:t.firstGoldWall,spaceWall:t.spaceWall,prepBeforeGold:t.prepBeforeGold,reset:t.reset,observed:t.observed,attempts:t.attempts,complete:t.progress.complete,charges:t.progress.charges,chargeGateExits:t.progress.chargeGateExits||0}))}:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass})=>({round,code,host,layout,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
+ console.log('RC125_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:report.practice?{initialEqual:report.practice.initialEqual,contactPass:report.practice.contactPass,passivePass:report.practice.passivePass,trials:report.practice.trials.map(t=>({target:t.target,round:t.round,passive:t.passive,delay:t.delay,firstGoldWall:t.firstGoldWall,spaceWall:t.spaceWall,prepBeforeGold:t.prepBeforeGold,reset:t.reset,observed:t.observed,attempts:t.attempts,complete:t.progress.complete,charges:t.progress.charges,chargeGateExits:t.progress.chargeGateExits||0}))}:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass})=>({round,code,host,layout,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
  await save();if(!webgl){assert(report.practice.initialEqual,'drill initial state changed');assert(report.practice.passivePass,'uncontrolled baseline falsely completed or lost target');assert(report.practice.contactPass,'visual cue did not lead to paired contact with single Space');}assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC124_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC125_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
