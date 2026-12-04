@@ -29,7 +29,7 @@ function renderPractice(){const panel=$('practicePanel');if(!panel)return;const 
  $('practiceCentral').disabled=!available||practicePending;$('practiceSide').disabled=!available||practicePending;$('practiceRetry').disabled=!available||practicePending;$('practiceExit').disabled=practicePending||status!=='online';
  const p=(room?.status==='playing'&&latest?.round===room?.round&&latest?.practice?.progress)||room?.practice?.progress;
  const cfg=active?room.practice.launch:practiceCatalog?.side,mode=room?.practice?.mode,compare=mode==='side-angle'||mode==='side-ready';
- const line=active?(mode==='side-angle'?'側邊／等角度':mode==='side-ready'?'側邊／冷卻即撞':mode==='side'?'側邊弧線':'中央切入')+' · '+cfg.power+'% / '+cfg.angle+'°':practiceCatalog?'固定緋焰鳳凰 7-B／TA／AL，'+practiceCatalog.seconds+' 秒，3 位只巡航的對手，不記勝負。':'發射練習尚未就緒；一般對戰不受影響。';
+ const line=active?(mode==='side-angle'?'側邊／等角度':mode==='side-ready'?'側邊／冷卻即撞':mode==='side'?'側邊弧線':'中央切入')+' · '+cfg.power+'% / '+cfg.angle+'°':practiceCatalog?'固定緋焰鳳凰 7-B／TA／AL，'+practiceCatalog.seconds+' 秒，導槽練習 '+practiceCatalog.rivalCount+' 位巡航對手，不記勝負。':'發射練習尚未就緒；一般對戰不受影響。';
  $('practiceTitle').textContent=active?'發射練習 · '+line:'發射路線練習';
  const message=active?(compare?(room.status==='results'?'本次對照已結束；不必出界。可重試或換另一種出手方式。':p?.railExit!=null?(mode==='side-angle'?'回場後，觀察自己、對手與缺口是否同向，再自行選擇衝鋒時機。':'回場後，選定對手，衝鋒可用就按。'):'先觀察自主巡航，兩種策略都在首次回場後開始衝鋒。'):(!p?'等待開場':p.complete?'完成：回場後，已與指定對手實際接觸。':room.status==='results'?'本次練習未完成，可重試或換路線。':p.railExit!==null?'已回場：等對手到缺口內側，從靠中央的一側衝鋒。':p.railEntry!==null?'已進入回場道，等待返回場內。':'沿導槽向內箭紋觀察回場；先不要衝鋒。')):line;
  if($('practiceStatus').textContent!==message)$('practiceStatus').textContent=message;
