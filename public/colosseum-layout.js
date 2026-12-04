@@ -25,6 +25,9 @@
   // the rotor contact surface visually (not a raised physical threshold).
   box('hazardDark',0,sign*5.30,1.98,.39);
   for(let i=0;i<6;i++){const x=-.96+i*.32;poly('hazardLight',mz([[x,5.115],[x+.16,5.115],[x+.32,5.485],[x+.16,5.485]]));}
+  // A short flush metal inlay just inside each return mouth. Fixed terrain,
+  // not a prediction of the top's future position or an extra collider.
+  poly('laneEdge',mx([[4.14,0],[4.53,-.28],[4.70,-.28],[4.34,0],[4.70,.28],[4.53,.28]]));
   // Recessed lane with two tapered edge grooves and inward-facing chevrons.
   poly('laneRim',mx([[5.05,-1.02],[6.18,-2.04],[6.95,-1.64],[7.19,0],[6.95,1.64],[6.18,2.04],[5.05,1.02]]));
   poly('laneDark',mx([[5.04,-.76],[6.19,-1.70],[6.72,-1.36],[6.96,0],[6.72,1.36],[6.19,1.70],[5.04,.76]]));
