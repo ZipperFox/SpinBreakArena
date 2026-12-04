@@ -78,10 +78,21 @@
   }
   return wait;
  }
+ // Ordinary Colosseum only. Geometry is a tactical observation, not a
+ // collision forecast. No input or simulation changes.
+ function arenaAngle(state,raw=state.latest){
+  const room=state.room;if(room?.arena!=='colosseum'||room.status!=='playing'||room.practice)return null;
+  const me=fighter(raw,state.ownId),q=fighter(raw,state.targetId);
+  if(!me?.alive||!q?.alive||!point(me)||!point(q)||me.rail||q.rail||me.charging||me.chargeCd>.08)return null;
+  const hint=opportunity(raw,me.id,q.id);
+  if(!hint?.ready||hint.targetId!==q.id||Math.abs(q.y)-Math.abs(me.y)<15||Math.sign(q.y)!==Math.sign(hint.d.y))return null;
+  if(hint.aligned)return {id:q.id,sign:Math.sign(q.y),kind:'gate',mouth:hint.gate};
+  return null;
+ }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false;
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null;
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;roomKey=key;}return key!==null;}
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
    if(!['charge','hit','ko'].includes(ev.kind)||!point(ev))return;
@@ -93,8 +104,11 @@
    const tier=ev.impactTier==='heavy'?'heavy':ev.impactTier==='medium'?'medium':'light';
    const contact=ev.lastContact,confirmed=ev.kind==='ko'&&ev.gateConfirmed===true&&contact&&finite(contact.age)&&contact.age>=0&&contact.age<=1.6&&contact.amount>=140&&contact.otherId!==ev.id&&point(contact);
    const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;
+   if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId)ownCharge={id:ev.targetId,at:ev.at,seq:key};
+   const ownPair=ev.kind==='hit'&&(ev.id===state.ownId||ev.otherId===state.ownId),opponent=ev.id===state.ownId?ev.otherId:ev.id;
+   const linked=!state.room.practice&&ownPair&&ownCharge?.id===opponent&&finite(ev.at)&&finite(ownCharge.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501;
    const duration=ev.kind==='ko'?1250:ev.kind==='charge'?220:tier==='heavy'?520:tier==='medium'?220:135;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
+   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -122,7 +136,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={lesson:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null};
+   last={lesson:null,arenaAngle:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -179,8 +193,10 @@
     // is never latched and does not depend on the preparation debounce.
     if(validLesson&&lesson.phase==='prepare'){lessonPrepSince??=raw.time;}else lessonPrepSince=null;
     const phase=lesson?(validLesson?(lesson.phase==='prepare'&&!(finite(lessonPrepSince)&&raw.time-lessonPrepSince>=.16)?'wait':lesson.phase):'wait'):null;
+    if(raw?.time!==arenaRawTime){arenaRawTime=raw?.time;arenaRawWall=now;}
+    const angle=!lesson&&fresh&&(!finite(raw?.time)||now-arenaRawWall<=250)?arenaAngle(state,raw):null;
     const available=lesson?phase==='strike':!!hint?.ready&&hint.targetId===locked.id;
-    const color=lesson?(phase==='strike'?'#ffde36':phase==='prepare'?'#43d9ed':'#a4afb3'):available?c.gold:c.muted;ctx.globalAlpha=lesson?.99:priorityMark?.57:.9;
+    const color=lesson?(phase==='strike'?'#ffde36':phase==='prepare'?'#43d9ed':'#a4afb3'):state.room?.practice?(available?c.gold:c.muted):c.muted;ctx.globalAlpha=lesson?.99:priorityMark?.57:.9;
     if(lesson){
      // Screen-space geometry between the *current displayed* centres and
      // physical gate. No predicted collision, extrapolation or gate lighting.
@@ -215,13 +231,23 @@
     }else{
      for(const sign of [-1,1]){const x=target.x+sign*rr,y=target.y;
       line({x,y:y-6},{x,y:y+6},color,1.8);line({x,y:y-6},{x:x-sign*5,y:y-6},color,1.8);line({x,y:y+6},{x:x-sign*5,y:y+6},color,1.8);}
+     if(angle&&inside(P(angle.mouth))){
+      // An open notch on the gate-facing side of the existing locator.
+      // The opposite (inner) side is left open for the incoming player.
+      const mouth=P(angle.mouth),n=norm(mouth.x-target.x,mouth.y-target.y);
+      if(n){const t={x:-n.y,y:n.x},mid=add(target,n,rr+6),a=add(mid,t,-9),b=add(mid,t,9);
+       ctx.globalAlpha=.94;line(a,b,'#0b1115',6);line(a,b,'#e9c27a',3);
+       for(const side of [-1,1]){const end=add(mid,t,9*side),corner=add(end,n,-5);line(end,corner,'#0b1115',6);line(end,corner,'#e9c27a',3);}
+       drawnKind='gate';drawnGate=angle.mouth;last.arenaAngle={id:angle.id,sign:angle.sign,kind:'gate'};last.focusCue={kind:'gate',targetId:angle.id,gateSign:angle.sign};
+      }
+     }
     }
     if(lesson){if(phase==='strike')lessonSawStrike=true;last.lesson={phase,id:locked.id,sawStrike:lessonSawStrike,wall:now,reason:!validLesson?'stale-or-impact':phase==='wait'&&lesson.phase==='prepare'?'preparation-debounce':phase};}
     last.targetMark={id:locked.id,ready:available};last.drawn++;
     // Retain geometric state in the diagnostic hint only, not a visible gate opportunity.
     last.geometryHint=hint?.kind||null;
    }
-   recordWindow(drawnKind,hint?.targetId,drawnGate,now,s?.time);
+   recordWindow(drawnKind,last.arenaAngle?.id,drawnGate,now,s?.time);
 
    // Event effects are anchored in world space. No contact-to-KO connector or
    // extrapolated victim trajectory: the ordinary model and measured pose trail
@@ -229,32 +255,34 @@
    // Budget by real contact, with one strongest current impulse per rotor.
    // Distinguish actual paired velocity changes from cosmetic sparks.
    const hits=data.marks.filter(m=>m.kind==='hit').sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||b.at-a.at);
+   const ordinary=!state.room?.practice&&state.room?.arena==='colosseum';
+   if(ordinary)hits.sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||Number(b.linked)-Number(a.linked)||Number(b.ownPair)-Number(a.ownPair)||b.at-a.at);
    const currentHeavy=hits.filter(m=>m.tier==='heavy').slice(0,2);
    const selectedHits=new Set([...currentHeavy,...hits.filter(m=>m.tier!=='heavy').slice(0,currentHeavy.length?2:4)]);
    const directionOwners=new Set();
    for(const m of hits){
     if(!selectedHits.has(m))continue;
     const p=P(m.p);if(!inside(p))continue;
-    const elapsed=now-m.at,heavy=m.tier==='heavy',medium=m.tier==='medium',sparkLife=heavy?165:medium?120:85;
+    const elapsed=now-m.at,heavy=m.tier==='heavy',medium=m.tier==='medium',sparkLife=ordinary?(heavy?205:medium?115:90):heavy?165:medium?120:85;
     const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=currentHeavy.length&&!heavy?.42:1;
     const dirs=m.dirs.length?m.dirs:[];let sparks=0;
     if(elapsed<sparkLife){
-     const count=heavy?12:medium?5:3;
+     const count=ordinary?(heavy?16:medium?5:3):heavy?12:medium?5:3;
      for(let j=0;j<count;j++){
       // No direction inferred from identity. With missing telemetry use a
       // symmetrical tiny spark, not a made-up ejection arrow.
       const entry=dirs[j%Math.max(1,dirs.length)],angle=entry?Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%1.10-.55):j*Math.PI*2/count;
-      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
+      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(ordinary?(heavy?39:medium?15:7):heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
       const from=P(add(m.p,d,Math.max(0,dist-(heavy?11:4)))),to=P(add(m.p,d,dist+3));
       if(!from||!to)continue;
-      ctx.globalAlpha=emphasis*fade;line(from,to,heavy?'#ffd09a':'#cfd5d2',heavy?2.7:1.0);
+      ctx.globalAlpha=emphasis*fade;if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?'#ffd09a':'#cfd5d2',heavy?ordinary?3.1:2.7:1.0);
       if(heavy&&j%3===0){ctx.globalAlpha=fade*.92;line(from,to,'#fff0ce',.85);}sparks++;
      }
      // Bright contact core, no expanding disk.
      ctx.globalAlpha=emphasis*fade;line({x:p.x-2,y:p.y},{x:p.x+2,y:p.y},'#fff4da',heavy?3.1:1.0);
     }
     const actors=[];
-    if(heavy&&elapsed<430){
+    if(heavy&&elapsed<(ordinary?500:430)){
      for(const entry of dirs){
       const actor=fighter(s,entry.id);if(!entry.id||entry.speed<.65||!actor?.alive||directionOwners.has(entry.id)||rebound?.id===entry.id&&last.rebound)continue;
       const base=P(point(actor)),ahead=P(add(actor,entry.d,40));if(!inside(base)||!ahead)continue;
@@ -263,12 +291,12 @@
       const t={x:-n.y,y:n.x},back=add(tip,n,-6);
       // A compact open chevron beyond this rotor, attached to its actual
       // current pose. It denotes velocity change, not a future flight path.
-      ctx.globalAlpha=(1-elapsed/430)*.92;line(add(back,t,4),tip,'#f4ce91',2.1);line(add(back,t,-4),tip,'#f4ce91',2.1);
+      ctx.globalAlpha=(1-elapsed/(ordinary?500:430))*.92;if(ordinary){line(add(back,t,5),tip,'#15191b',5);line(add(back,t,-5),tip,'#15191b',5);}line(add(back,t,4),tip,'#f4ce91',ordinary?3:2.1);line(add(back,t,-4),tip,'#f4ce91',ordinary?3:2.1);
       directionOwners.add(entry.id);actors.push({id:entry.id,delta:entry.speed,direction:entry.d,screen:base});
      }
     }
     if(showText&&heavy&&m===currentHeavy[0]&&!data.marks.some(x=>x.kind==='ko')){ctx.globalAlpha=Math.min(1,(1-elapsed/m.duration)*2);tag(p,m.who+' × '+m.other+' · 重擊',c.orange,-18);}
-    if(sparks||actors.length)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors});
+    if(sparks||actors.length)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked});
     last.drawn++;
    }
    // A small accepted-charge accent, no fake contact or long aiming ray.
@@ -306,5 +334,5 @@
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest},performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport};
  }
- return {opportunity,tutorialCue,create,attach,contactDirections};
+ return {opportunity,tutorialCue,arenaAngle,create,attach,contactDirections};
 });
