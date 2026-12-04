@@ -34,7 +34,7 @@
  const page=()=>({visibility:document.visibilityState,focus:document.hasFocus(),viewport:[innerWidth,innerHeight],userAgent:navigator.userAgent,origin:location.origin});
  const recalc=()=>{width=Math.max(0,field.clientWidth-50);};
  function showStatus(){status.textContent='頁面可見：'+document.visibilityState+'｜焦點：'+(document.hasFocus()?'有':'無')+'\n視窗：'+innerWidth+' × '+innerHeight+'｜最近 rAF 間隔：'+fmt(rafGap)+' ms\n'+(run?'量測中（6 秒）':'動畫持續；可按鍵或重新量測');}
- function showKeys(){const lines=rows.slice(-8).map(r=>'#'+r.id+' '+r.key+'｜事件→處理 '+fmt(r.dispatchMs)+' ms｜處理→DOM '+fmt(r.handlerToDOMMs)+' ms｜事件→DOM '+fmt(r.eventToDOMMs)+' ms｜DOM→下一 rAF '+fmt(r.nextRAFMs)+' ms'+(r.valid?'':'｜無效'));keyView.textContent='有效完成 '+rows.filter(r=>r.valid).length+' 筆｜無效 '+(invalidKeys+rows.filter(r=>!r.valid).length)+' 筆（保留最近 '+MAX_KEYS+' 筆）｜待更新 '+pending.length+' 筆\n'+(lines.join('\n')||'尚無按鍵紀錄。');}
+ function showKeys(){const lines=rows.slice(-8).map(r=>'#'+r.id+' '+r.key+'｜事件→處理 '+fmt(r.dispatchMs)+' ms｜處理→DOM '+fmt(r.handlerToDOMMs)+' ms｜事件→DOM '+fmt(r.eventToDOMMs)+' ms｜DOM→下一 rAF '+fmt(r.nextRAFMs)+' ms'+(r.sharedFrame?'｜多鍵共用一幀':'')+(r.valid?'':'｜無效／未獨立呈現'));keyView.textContent='有效完成 '+rows.filter(r=>r.valid&&r.nextRAFMs!==null).length+' 筆｜無效 '+(invalidKeys+rows.filter(r=>!r.valid).length)+' 筆（保留最近 '+MAX_KEYS+' 筆）｜待更新 '+pending.length+' 筆\n'+(lines.join('\n')||'尚無按鍵紀錄。');}
  function finish(reason){
   if(!run)return;const r=run;run=null;clearTimeout(r.timer);const elapsed=performance.now()-r.start,sorted=r.gaps.slice().sort((a,b)=>a-b);
   const quantile=q=>sorted.length?sorted[Math.floor((sorted.length-1)*q)]:null;
@@ -64,7 +64,7 @@
   if(pending.length){const batch=pending;pending=[];for(const row of batch){
     // Distinct visible update per input; multiple queued inputs can share one displayed frame.
     response.textContent='按鍵回饋：'+row.id+' · '+row.key;response.classList.toggle('on',row.id%2===1);
-    const now=performance.now();row.domAt=now;row.handlerToDOMMs=now-row.handlerAt;row.eventToDOMMs=row.eventAt===null?null:Math.max(0,now-row.eventAt);row.nextRAFMs=null;row.sharedFrame=batch.length>1;rows.push(row);awaitNext.push(row);
+    const now=performance.now();row.domAt=now;row.handlerToDOMMs=now-row.handlerAt;row.eventToDOMMs=row.eventAt===null?null:Math.max(0,now-row.eventAt);row.nextRAFMs=null;row.sharedFrame=batch.length>1;if(row!==batch.at(-1))row.valid=false;rows.push(row);awaitNext.push(row);
    }while(rows.length>MAX_KEYS)rows.shift();keyChanged=true;}
   if(keyChanged)showKeys();
   if(run){if(disruptions!==run.disruptions){finish('環境變更');return;}run.frames++;if(run.previous!==null)run.gaps.push(t-run.previous);run.previous=t;}
