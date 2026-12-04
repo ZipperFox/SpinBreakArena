@@ -177,7 +177,7 @@ jobs:
       matrix:
         # RC1.20 software 3D audit completed in run 47331369793.
         # Re-enable when needed via the optional software-3d-audit PR label.
-        mode: ${{ fromJSON(contains(github.event.pull_request.labels.*.name, 'software-3d-audit') && '["desktop2d","desktop3d"]' || '["desktop2d"]') }}
+        mode: ${{ fromJSON(contains(github.event.pull_request.labels.*.name, 'software-3d-audit') && '["desktop2d","phone2d","desktop3d"]' || '["desktop2d","phone2d"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -194,6 +194,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc125-contact-${{ matrix.mode }}
+          name: rc126-contact-${{ matrix.mode }}
           path: captures-nextgen/contact-readability/
           retention-days: 7
