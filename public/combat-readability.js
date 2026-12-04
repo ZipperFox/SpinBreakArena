@@ -140,7 +140,7 @@
       const alpha=clamp(1-(now-rebound.wallAt)/780,.18,1);
       // A short metallic wake ending at the model, with its final tangent
       // marked outside the rotor. Two tones improve contrast on the floor.
-      for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*.85;line(a,b,'#26201a',5);line(a,b,'#eac18b',2.2);}
+      for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*.85;line(a,b,'#26201a',5);line(a,b,'#f3cc99',2.8);}
       const prev=projected.at(-2),n=norm(base.x-prev.x,base.y-prev.y);
       if(n){const e=P({x:head.x+23,y:head.y}),r=clamp(e?len(e.x-base.x,e.y-base.y)+4:17,12,27),tip=add(base,n,r+11),tangent={x:-n.y,y:n.x},back=add(tip,n,-8);ctx.globalAlpha=alpha;line(add(back,tangent,5),tip,'#f6ddaf',2.5);line(add(back,tangent,-5),tip,'#f6ddaf',2.5);}
       last.rebound={seq:rebound.seq,id:rebound.id,simAt:rebound.simAt,heading:rebound.heading,delta:rebound.delta,points:pts.map(p=>({...p})),travelled,ageMs:ageSafe(now-rebound.wallAt)};
@@ -171,7 +171,7 @@
    for(const m of hits){
     if(!selectedHits.has(m))continue;
     const p=P(m.p);if(!inside(p))continue;
-    const elapsed=now-m.at,heavy=m.tier==='heavy',medium=m.tier==='medium',sparkLife=heavy?230:medium?155:105;
+    const elapsed=now-m.at,heavy=m.tier==='heavy',medium=m.tier==='medium',sparkLife=heavy?165:medium?120:85;
     const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=currentHeavy.length&&!heavy?.42:1;
     const dirs=m.dirs.length?m.dirs:[];let sparks=0;
     if(elapsed<sparkLife){
@@ -180,14 +180,14 @@
       // No direction inferred from identity. With missing telemetry use a
       // symmetrical tiny spark, not a made-up ejection arrow.
       const entry=dirs[j%Math.max(1,dirs.length)],angle=entry?Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%1.10-.55):j*Math.PI*2/count;
-      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(heavy?49:medium?21:11)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
-      const from=P(add(m.p,d,Math.max(0,dist-(heavy?14:6)))),to=P(add(m.p,d,dist+3));
+      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
+      const from=P(add(m.p,d,Math.max(0,dist-(heavy?11:4)))),to=P(add(m.p,d,dist+3));
       if(!from||!to)continue;
-      ctx.globalAlpha=emphasis*fade;line(from,to,heavy?'#eeb477':'#cfd5d2',heavy?2.0:1.2);
+      ctx.globalAlpha=emphasis*fade;line(from,to,heavy?'#ffd09a':'#cfd5d2',heavy?2.7:1.0);
       if(heavy&&j%3===0){ctx.globalAlpha=fade*.92;line(from,to,'#fff0ce',.85);}sparks++;
      }
      // Bright contact core, no expanding disk.
-     ctx.globalAlpha=emphasis*fade;line({x:p.x-2,y:p.y},{x:p.x+2,y:p.y},'#fff4da',heavy?2.5:1.4);
+     ctx.globalAlpha=emphasis*fade;line({x:p.x-2,y:p.y},{x:p.x+2,y:p.y},'#fff4da',heavy?3.1:1.0);
     }
     const actors=[];
     if(heavy&&elapsed<430){
