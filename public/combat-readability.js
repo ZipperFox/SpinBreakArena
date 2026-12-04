@@ -47,9 +47,9 @@
 
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0;
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null;
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;roomKey=key;}return key!==null;}
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
    if(!['charge','hit','ko'].includes(ev.kind)||!point(ev))return;
@@ -76,6 +76,7 @@
   // One shared screen-space canvas. The two renderers provide only projection.
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest;
+   if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
    last={room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
@@ -130,7 +131,7 @@
     }else{
       const color=c.red,r=15+age*10;
       ring(p,r,color,3);line({x:p.x-r*.65,y:p.y-r*.65},{x:p.x+r*.65,y:p.y+r*.65},color,3);line({x:p.x+r*.65,y:p.y-r*.65},{x:p.x-r*.65,y:p.y+r*.65},color,3);
-      if(m.confirmed){const origin=P(m.contact),mouth=P({x:0,y:Math.sign(m.p.y)*((s?.radius||230)+25)});if(origin&&mouth&&len(origin.x-mouth.x,origin.y-mouth.y)>12){line(origin,mouth,'#111923',5);arrow(origin,mouth,color,2.8,[5,4]);ring(origin,8,c.orange,2.5);ring(mouth,13,c.red,3);tag(origin,'接觸 · '+m.other+' × '+m.who,c.orange,-20);tag(mouth,'門口出界 · '+m.who,c.red,mouth.y<h/2?-23:23);}else tag(p,m.other+' × '+m.who+' · 門口出界',c.red,-25);}
+      if(m.confirmed){const origin=P(m.contact),mouth=P({x:0,y:Math.sign(m.p.y)*((s?.radius||230)+25)});if(origin&&mouth&&len(origin.x-mouth.x,origin.y-mouth.y)>12){const end=inside(p)?p:mouth;line(origin,end,'#111923',5);arrow(origin,end,color,2.8,[5,4]);ring(origin,8,c.orange,2.5);ring(mouth,13,c.red,3);tag(origin,'接觸 · '+m.other+' × '+m.who,c.orange,-20);tag(mouth,'門口出界 · '+m.who,c.red,mouth.y<h/2?-23:23);}else tag(p,m.other+' × '+m.who+' · 門口出界',c.red,-25);}
       else tag(p,m.who+' · 出界',c.red,-25);
     }
     last.drawn++;
