@@ -56,6 +56,28 @@
   return {me:point(me),target:point(q),lead,d,dist,closing,targetId:q.id,ready,aligned,approaching,gate:gold?g.mouth:null,prepGate:prep?g.mouth:null,preparing:prep,blocked,kind:gold?'gate':prep?'prepare':!ready?'cooldown':approaching?'approach':blocked?'blocked':'neutral',cooldown:me.chargeCd};
 
  }
+ // Side lesson only: use fresh authoritative snapshots for the cue so
+ // interpolation delay cannot turn an already-closed angle into a gold signal.
+ // A short constant-velocity trend is used ONLY for preparation, not contact
+ // prediction, input assistance or a latched gold window.
+ function tutorialCue(state,raw=state.latest){
+  const room=state.room,p=raw?.practice?.progress;
+  if(room?.arena!=='colosseum'||room.status!=='playing'||room.practice?.mode!=='side'||room.bots!==1||raw?.fighters?.length!==2||raw.round!==room.round||!p)return null;
+  const me=fighter(raw,state.ownId),q=fighter(raw,p.goalTarget);
+  if(!me?.alive||!q?.alive||!point(me)||!point(q)||state.targetId!==q.id)return null;
+  const wait={phase:'wait',id:q.id};
+  if(p.railExit==null||p.complete||p.selected?.id!==q.id||me.rail||me.charging||me.spin<13||me.chargeCd!==0||q.rail)return wait;
+  const aligned=(s,a,b)=>{const cue=opportunity(s,a.id,b.id);return !!cue?.aligned&&cue.ready&&Math.abs(b.y)-Math.abs(a.y)>=20&&Math.abs(b.y)>=105&&Math.abs(b.x)<=80;};
+  if(aligned(raw,me,q))return {phase:'strike',id:q.id};
+  if(![me.vx,me.vy,q.vx,q.vy].every(finite)||Math.abs(q.y)<90||Math.abs(q.x)>120)return wait;
+  // Distinct early cue only if measured motion approaches the same opening.
+  // It disappears as soon as the trend ceases to qualify.
+  for(const t of [.18,.36,.54,.72]){
+   const a={...me,x:me.x+me.vx*t,y:me.y+me.vy*t},b={...q,x:q.x+q.vx*t,y:q.y+q.vy*t};
+   if(Math.sign(b.y)===Math.sign(q.y)&&aligned({...raw,fighters:[a,b]},a,b))return {phase:'prepare',id:q.id};
+  }
+  return wait;
+ }
  function create(){
   let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null;
   const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;};
@@ -100,7 +122,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null};
+   last={lesson:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -149,10 +171,25 @@
    }
    if(state.room?.arena==='colosseum'&&state.room.status==='playing'&&locked?.alive&&me?.alive&&inside(P(point(locked)))){
     const target=P(point(locked)),edge=P({x:locked.x+23,y:locked.y}),rr=clamp(edge?len(edge.x-target.x,edge.y-target.y)+5:17,11,28);
-    const available=!!hint?.ready&&hint.targetId===locked.id;
-    const color=available?c.gold:c.muted;ctx.globalAlpha=priorityMark?.57:.9;
-    // Two separated corner strokes, rather than a second full circle.
-    for(const sign of [-1,1]){const x=target.x+sign*rr;line({x,y:target.y-6},{x,y:target.y+6},color,1.8);line({x,y:target.y-6},{x:x-sign*5,y:target.y-6},color,1.8);line({x,y:target.y+6},{x:x-sign*5,y:target.y+6},color,1.8);}
+    const lesson=tutorialCue(state,state.authoritative||s),fresh=!finite(s?.time)||now-lastSimProgress<=250;
+    const phase=lesson?(fresh&&!priorityMark?lesson.phase:'wait'):null;
+    const available=lesson?phase==='strike':!!hint?.ready&&hint.targetId===locked.id;
+    const color=lesson?(phase==='strike'?'#ffde36':phase==='prepare'?'#43d9ed':'#a4afb3'):available?c.gold:c.muted;ctx.globalAlpha=lesson?.99:priorityMark?.57:.9;
+    // Same two target brackets, three distinct silhouettes. Preparation
+    // narrows to inward chevrons; gold closes into thicker square corners.
+    // The actual gate remains untouched until a confirmed KO event.
+    for(const sign of [-1,1]){
+     const x=target.x+sign*(rr+(lesson?3:0)),y=target.y;
+     if(phase==='prepare'){
+      line({x:x+sign*4,y:y-8},{x,y},color,3);line({x,y},{x:x+sign*4,y:y+8},color,3);
+     }else{
+      const half=phase==='strike'?10:6,arm=phase==='strike'?9:5,width=phase==='strike'?4:1.8;
+      line({x,y:y-half},{x,y:y+half},color,width);
+      line({x,y:y-half},{x:x-sign*arm,y:y-half},color,width);
+      line({x,y:y+half},{x:x-sign*arm,y:y+half},color,width);
+     }
+    }
+    if(lesson)last.lesson={phase,id:locked.id};
     last.targetMark={id:locked.id,ready:available};last.drawn++;
     // Retain geometric state in the diagnostic hint only, not a visible gate opportunity.
     last.geometryHint=hint?.kind||null;
@@ -239,8 +276,8 @@
   root.addEventListener('spinbreak-impact',e=>layer.event(e.detail,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now()));
   return {draw(state,project,w,h){if(!(w>0&&h>0))return;const dpr=Math.min(root.devicePixelRatio||1,2);
     if(w!==width||h!==height||dpr!==ratio){width=w;height=h;ratio=dpr;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));}
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);layer.paint(ctx,w,h,project,state,performance.now());},
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest},performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport};
  }
- return {opportunity,create,attach,contactDirections};
+ return {opportunity,tutorialCue,create,attach,contactDirections};
 });
