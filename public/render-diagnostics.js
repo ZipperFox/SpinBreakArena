@@ -30,5 +30,6 @@
   previous=d;
  }
  function toggle(on){panel.hidden=!on;button.setAttribute('aria-expanded',String(on));if(timer!==null){clearInterval(timer);timer=null;}previous=null;if(on){sample();timer=setInterval(sample,1000);}}
- button.addEventListener('click',()=>toggle(panel.hidden));close.addEventListener('click',()=>{toggle(false);button.focus();});toggle(false);
+ const restoreBattleFocus=()=>{if(window.SPINBREAK_3D_BRIDGE?.getMeta?.().room?.status==='playing')document.getElementById('stageFrame')?.focus({preventScroll:true});};
+ button.addEventListener('click',()=>{toggle(panel.hidden);restoreBattleFocus();});close.addEventListener('click',()=>{toggle(false);if(window.SPINBREAK_3D_BRIDGE?.getMeta?.().room?.status==='playing')restoreBattleFocus();else button.focus();});toggle(false);
 })();
