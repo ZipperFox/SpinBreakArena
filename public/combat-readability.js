@@ -164,7 +164,8 @@
    // A small accepted-charge accent, no fake contact or long aiming ray.
    const charge=data.marks.filter(m=>m.kind==='charge').at(-1);
    if(charge&&charge.d){const a=P(point(fighter(s,charge.id))),b=P(add(charge.p,charge.d,24)),origin=P(charge.p);if(inside(a)&&origin&&b&&!currentHeavy.length){const n=norm(b.x-origin.x,b.y-origin.y);if(n){ctx.globalAlpha=Math.max(0,1-(now-charge.at)/charge.duration)*.7;const t={x:-n.y,y:n.x},tip=add(a,n,17);line(add(add(tip,n,-5),t,4),tip,c.cyan,1.5);line(add(add(tip,n,-5),t,-4),tip,c.cyan,1.5);}}}
-   for(const m of data.marks.filter(m=>m.kind==='ko').slice(-2)){
+   const exits=data.marks.filter(m=>m.kind==='ko'),gates=[...new Map(exits.filter(m=>m.gate).map(m=>[Math.sign(m.p.y),m])).values()];
+   for(const m of [...exits.filter(m=>!m.gate).slice(-1),...gates]){
     const elapsed=now-m.at,alpha=Math.max(0,1-elapsed/m.duration),p=P(m.p);
     if(m.gate){
      const y=Math.sign(m.p.y)*((s?.radius||230)+25),mouth=P({x:0,y}),left=P({x:-42,y}),right=P({x:42,y}),outside=P({x:0,y:y+Math.sign(y)*28});
