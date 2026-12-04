@@ -19,13 +19,22 @@ function members(player,mode,plan){
  const rivals=mode==='central'?RIVALS:(plan.rivals||RIVALS);
  return [{...player,top:'phoenix',build:{...BUILD},launch:playerLaunch(mode,plan),bot:false},...rivals.map(p=>({...p,build:{...BUILD},launch:{...p.launch},bot:false}))];
 }
+// Preserve RC1.21 player, B and C exactly. Only A's legal initial
+// launch is varied. No runtime steering or body repositioning.
+const SIDE_RIVALS=Object.freeze([
+ {...RIVALS[0],launch:{power:75,angle:40,lane:1}},
+ {...RIVALS[1],launch:{power:55,angle:-20,lane:1}},
+ {...RIVALS[2],launch:{power:95,angle:0,lane:0}}
+]);
+const TARGET_CANDIDATES=Object.freeze(
+ [1,0,-1].flatMap(lane=>Array.from({length:17},(_,i)=>-40+5*i).flatMap(angle=>
+ Array.from({length:10},(_,i)=>55+5*i).map(power=>({power,angle,lane}))))
+ .sort((a,b)=>cost(a)-cost(b))
+);
+function cost(x){return Math.abs(x.angle-40)/5+Math.abs(x.power-75)/5+Math.abs(x.lane-1)*3;}
 function rivalCandidates(index){
- // Deterministic, diverse legal launch combinations; first candidate is
- // deliberately separated in route/angle from the player's former collision.
- const angles=[-40,-30,-20,-10,0,10,20,30,40],lanes=[-1,0,1],powers=[55,65,75,85,95];
- let seed=(Math.imul(index+1,2654435761)>>>0);
- const next=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed/4294967296*n);};
- return RIVALS.map((p,i)=>({...p,launch:{power:powers[next(powers.length)],angle:angles[next(angles.length)],lane:lanes[next(lanes.length)]}}));
+ const launch=TARGET_CANDIDATES[index];if(!launch)throw Error('invalid target candidate');
+ return SIDE_RIVALS.map((p,i)=>({...p,launch:{...(i===0?launch:p.launch)}}));
 }
 function newProgress(){return {railEntry:null,railExit:null,selected:null,charge:null,contacts:0,gateExits:0,complete:false,endReason:null,charges:[],heavyContacts:0,initial:null};}
 function observeRail(progress,p,at){
@@ -56,4 +65,4 @@ function initialState(snapshot,ownId){
  return (snapshot.fighters||[]).map(p=>({id:p.id===ownId?'self':p.id,top:p.top,build:p.build,launch:p.launch,x:p.x,y:p.y,h:p.h,vx:p.vx,vy:p.vy,spin:p.spin,spinPhase:p.spinPhase,q:p.q}));
 }
 function summarize(p){return {initial:p.initial,railEntry:p.railEntry,railExit:p.railExit,charges:p.charges.length,afterReturn:p.charges.filter(x=>x.afterReturn).length,aligned:p.charges.filter(x=>x.afterReturn&&x.aligned===true).length,paired:p.charges.filter(x=>x.afterReturn&&x.contact).length,heavy:p.charges.filter(x=>x.afterReturn&&x.heavy).length,contacts:p.contacts,heavyContacts:p.heavyContacts,gateExits:p.gateExits,chargeGateExits:p.chargeGateExits||0,endReason:p.endReason,actions:p.charges.map(x=>({...x}))};}
-module.exports={BUILD,POWER,SECONDS,CENTRAL,SIDE_CANDIDATES,RIVALS,rivalCandidates,MODES,comparisonMode,playerLaunch,members,newProgress,observeRail,select,observeEvent,initialState,summarize};
+module.exports={BUILD,POWER,SECONDS,CENTRAL,SIDE_CANDIDATES,RIVALS,SIDE_RIVALS,TARGET_CANDIDATES,rivalCandidates,MODES,comparisonMode,playerLaunch,members,newProgress,observeRail,select,observeEvent,initialState,summarize};
