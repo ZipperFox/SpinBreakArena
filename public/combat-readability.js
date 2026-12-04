@@ -15,7 +15,7 @@
   const out=[];for(const [before,after,id] of pairs){if(!Array.isArray(before)||!Array.isArray(after)||![...before,...after].every(finite))continue;const x=after[0]-before[0],y=after[1]-before[1],speed=len(x,y),d=norm(x,y);if(d&&speed>.1)out.push({d,speed,id});}
   out.sort((a,b)=>b.speed-a.speed);
   if(out.length)return out.slice(0,2);
-  const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;return d?[{d,speed:0,id:null}]:[];
+  return [];
  }
  // Directional opportunity, not a simulated shot. The charge engine leads the
  // target by 0.12 s; use that same observation with current snapshot velocities.
@@ -108,7 +108,8 @@
     // Two separated corner strokes, rather than a second full circle.
     for(const sign of [-1,1]){const x=target.x+sign*rr;line({x,y:target.y-6},{x,y:target.y+6},color,1.8);line({x,y:target.y-6},{x:x-sign*5,y:target.y-6},color,1.8);line({x,y:target.y+6},{x:x-sign*5,y:target.y+6},color,1.8);}
     last.targetMark={id:locked.id,ready:available};last.drawn++;
-    if(hint?.kind==='gate'||hint?.kind==='prepare'){drawnKind=hint.kind;drawnGate=hint.gate||hint.prepGate;last.focusCue={kind:drawnKind,targetId:locked.id,gateSign:Math.sign(drawnGate.y)};}
+    // Retain geometric state in the diagnostic hint only, not a visible gate opportunity.
+    last.geometryHint=hint?.kind||null;
    }
    recordWindow(drawnKind,hint?.targetId,drawnGate,now,s?.time);
 
