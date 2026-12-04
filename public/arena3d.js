@@ -40,6 +40,9 @@ const qualitySelect=document.getElementById('graphicsQuality'),fpsLabel=document
 const allowedQualities=new Set(['auto','low','medium','high']);
 let qualityChoice='auto',autoTier=null,slowWindows=0,fastWindows=0;
 let stageBatch=null,lastBattleFrame=null,windowStart=performance.now(),windowFrames=0,lastProfile='';
+// Adopt only after repeated same-pose timings and visual parity are reviewed.
+const GUARD_SINGLE_PASS=false;
+let cadencePaused=false;
 try {const saved=localStorage.getItem('spinbreak-graphics-quality');if(allowedQualities.has(saved))qualityChoice=saved;}catch{}
 if(qualitySelect)qualitySelect.value=qualityChoice;
 const graphics={level:'medium',ratio:1.2,initialRatio:1.2,fxScale:1,trail:18,shadows:false,frames:0,elapsed:0,averageFps:60};
@@ -214,7 +217,7 @@ function createStage(name){
  if(name==='volcano'||name==='eclipse'){
  const floor=mesh(new THREE.CircleGeometry(5.57,128),new THREE.MeshStandardMaterial({map:makeStageFloor(name),metalness:.55,roughness:.46,side:THREE.DoubleSide}),battleground);floor.rotation.x=-Math.PI/2;floor.position.y=.039;floor.receiveShadow=true;}
  // Physical guard segments match fixed Rapier collider positions / dangerous gates.
- const guardMat=new THREE.MeshStandardMaterial({color:'#82d7e5',metalness:.56,roughness:.22,transparent:true,opacity:.12,depthWrite:false,side:THREE.DoubleSide});
+ const guardMat=new THREE.MeshStandardMaterial({color:'#82d7e5',metalness:.56,roughness:.22,transparent:true,opacity:.12,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:GUARD_SINGLE_PASS});
  const guardGeo=new THREE.CylinderGeometry(.225,.225,3.36,9);
  const wall=new THREE.InstancedMesh(guardGeo,guardMat,104);let count=0;
  const dummy=new THREE.Object3D();
@@ -229,7 +232,7 @@ function createStage(name){
  // Upper guard trim makes the true 3D wall height visible to players.
  ringTube(5.75,.22,Math.PI/2-.185,3.19,cyan,.018);ringTube(5.75,Math.PI/2+.185,Math.PI-.22,3.19,cyan,.018);
  ringTube(5.75,Math.PI+.22,Math.PI*1.5-.185,3.19,cyan,.018);ringTube(5.75,Math.PI*1.5+.185,Math.PI*2-.22,3.19,cyan,.018);
- const laneMat=new THREE.MeshStandardMaterial({color:'#3cb9d9',metalness:.60,roughness:.28,transparent:true,opacity:.15,depthWrite:false,side:THREE.DoubleSide});
+ const laneMat=new THREE.MeshStandardMaterial({color:'#3cb9d9',metalness:.60,roughness:.28,transparent:true,opacity:.15,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:GUARD_SINGLE_PASS});
  const laneGeo=new THREE.CylinderGeometry(.245,.245,2.80,8);
  const laneWall=new THREE.InstancedMesh(laneGeo,laneMat,44);let laneCount=0;
  for(const side of [-1,1]){
@@ -519,8 +522,8 @@ const marker=mesh(new THREE.ConeGeometry(.12,.25,4),new THREE.MeshBasicMaterial(
 let lastLobbyDraw=0;
 // Local QA only: compare the same real battle pose/camera with one variable changed.
 // Server clock and inputs continue; no physics injection, no recording, no production override.
-let probeRequest=null,probeRunning=false,lastRaf=null,rotorABRequest=null,loadABRequest=null;
-if(perf?.config.loadAB&&typeof gl.fenceSync==='function')window.SPINBREAK_LOAD_AB={sample(){if(probeRunning||loadABRequest||rotorABRequest||probeRequest)return Promise.reject(Error('Probe busy'));return new Promise((resolve,reject)=>{loadABRequest={resolve,reject};});}};
+let probeRequest=null,probeRunning=false,lastRaf=null,rotorABRequest=null,guardABRequest=null;
+if(perf?.config.guardAB&&typeof gl.fenceSync==='function')window.SPINBREAK_GUARD_AB={sample(){if(probeRunning||guardABRequest||rotorABRequest||probeRequest||cadencePaused)return Promise.reject(Error('Probe busy'));return new Promise((resolve,reject)=>{guardABRequest={resolve,reject};});}};
 if(perf?.config.rotorBatchAB&&typeof gl.fenceSync==='function')window.SPINBREAK_ROTOR_BATCH_AB={sample(){if(probeRunning||rotorABRequest||probeRequest)return Promise.reject(Error('Probe busy'));return new Promise((resolve,reject)=>{rotorABRequest={resolve,reject};});}};
 if(perf?.config.isolate&&typeof gl.fenceSync==='function')window.SPINBREAK_RENDER_PROBE={sample(){if(probeRequest||probeRunning)return Promise.reject(Error('Probe busy'));return new Promise((resolve,reject)=>{probeRequest={resolve,reject};});}};
 async function compareRenderPose(state,w,h){
@@ -563,55 +566,45 @@ async function compareRotorBatchPose(state,w,h){
  }catch(e){req.reject(e);}finally{for(const b of batches)b?.setBaseline?.(false);probeRunning=false;lastRaf=null;oldFrame=performance.now();windowStart=performance.now();windowFrames=0;}
 }
 
-// Local diagnostic candidate: fill depth with the unchanged opaque static arena before
-// expensive lighting. Never enabled in ordinary play until timing and image parity pass.
-// Transparent guards/FX and every rotor still use their original renderer/materials.
-function makeStageDepthPass(){
- const depthScene=new THREE.Scene(),materials=new Map();
- battleground.updateMatrixWorld(true);
- let count=0;
- battleground.traverseVisible(o=>{
-  const m=o.material;
-  if(!o.isMesh||o.isSkinnedMesh||!o.geometry||!m||Array.isArray(m)||m.transparent||m.isShaderMaterial||!m.depthWrite||!m.depthTest||m.alphaTest>0||m.displacementMap||m.wireframe||m.polygonOffset||m.clippingPlanes?.length||Object.keys(o.geometry.morphAttributes||{}).length) return;
-  if(!materials.has(m.side))materials.set(m.side,new THREE.MeshDepthMaterial({side:m.side,colorWrite:false,depthWrite:true,depthTest:true,depthPacking:THREE.BasicDepthPacking}));
-  const copy=o.clone(false);copy.material=materials.get(m.side);copy.matrix.copy(o.matrixWorld);copy.matrixAutoUpdate=false;copy.castShadow=false;copy.receiveShadow=false;copy.renderOrder=0;depthScene.add(copy);count++;
- });
- return {scene:depthScene,count,dispose(){depthScene.clear();for(const m of materials.values())m.dispose();}};
-}
-function drawWithStageDepth(pass){
- // Main background still clears color; preserve prefilled depth (no shadow/postprocessing path).
- const old=[renderer.autoClear,renderer.autoClearColor,renderer.autoClearDepth,renderer.autoClearStencil];
- try{
-  renderer.autoClear=false;renderer.clear(true,true,true);
-  renderer.render(pass.scene,cam);
-  renderer.autoClearColor=true;renderer.autoClearDepth=false;renderer.autoClearStencil=false;
-  renderer.render(scene,cam);
- }finally{[renderer.autoClear,renderer.autoClearColor,renderer.autoClearDepth,renderer.autoClearStencil]=old;}
-}
-async function compareRenderLoad(state,w,h){
- const request=loadABRequest;loadABRequest=null;probeRunning=true;
+// Only the transparent double-sided guard material's draw-pass policy changes.
+// All instances, geometry, visible faces, colors, alpha, rail trim and effects remain.
+async function compareGuardPasses(state,w,h){
+ const req=guardABRequest;guardABRequest=null;probeRunning=true;
  const guards=[];battleground.traverseVisible(o=>{if(o.userData.qaTransparentGuard)guards.push(o);});
- const snapshot={room:state.room?.code,round:state.room?.round,arena:state.room?.arena,seq:state.latest?.seq,time:state.latest?.time,alive:state.latest?.fighters?.filter(f=>f.alive).map(f=>f.id),camera:cam.matrixWorld.toArray(),projection:cam.projectionMatrix.toArray(),quality:graphics.level,ratio:renderer.getPixelRatio(),viewport:[w,h],gpu:gpuInfo,shadows:renderer.shadowMap.enabled,postprocess:graphics.level==='high',guards:guards.map(o=>({count:o.count,visible:o.visible})),effects:forgeFx.diagnostics,garage:perf?.diagnostic?.().garageBattleCount};
- let depth=null;const results=[],images={};
+ const original=guards.map(o=>o.material.forceSinglePass);
+ const snapshot={room:state.room?.code,round:state.room?.round,arena:state.room?.arena,seq:state.latest?.seq,time:state.latest?.time,alive:state.latest?.fighters?.filter(f=>f.alive).map(f=>f.id),camera:cam.matrixWorld.toArray(),projection:cam.projectionMatrix.toArray(),quality:graphics.level,ratio:renderer.getPixelRatio(),viewport:[w,h],canvas:[surface.width,surface.height],gpu:gpuInfo,shadows:renderer.shadowMap.enabled,postprocess:graphics.level==='high',guards:guards.map(o=>({count:o.count,visible:o.visible,side:o.material.side,opacity:o.material.opacity,forceSinglePass:o.material.forceSinglePass})),effects:forgeFx.diagnostics};
+ const results=[],images={};
  const waitGPU=()=>new Promise((resolve,reject)=>{const t=performance.now(),sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync){reject(Error('GPU fence unavailable'));return;}gl.flush();function poll(){const v=gl.clientWaitSync(sync,0,0);if(v===gl.TIMEOUT_EXPIRED&&performance.now()-t<12000){setTimeout(poll,4);return;}gl.deleteSync(sync);if(v===gl.WAIT_FAILED||v===gl.TIMEOUT_EXPIRED)reject(Error('GPU fence timeout'));else resolve(performance.now()-t);}poll();});
- async function draw(mode,measureIt,capture=false){
-  guards.forEach(o=>{o.visible=mode!=='guards-off';});renderer.info.reset();const start=performance.now();
-  if(mode==='stage-depth')drawWithStageDepth(depth);else renderer.render(scene,cam);
+ async function draw(mode,cycle,measureIt,capture=false){
+  guards.forEach(o=>{o.material.forceSinglePass=mode==='single-pass';});
+  renderer.info.reset();const start=performance.now();renderer.render(scene,cam);
   const submitMs=performance.now()-start,info={...renderer.info.render};
   if(capture)images[mode]=surface.toDataURL('image/png');
-  const completionWaitMs=await waitGPU();if(measureIt)results.push({mode,submitMs,completionWaitMs,endToEndMs:performance.now()-start,calls:info.calls,triangles:info.triangles});
+  const completionWaitMs=await waitGPU();if(measureIt)results.push({mode,cycle,submitMs,completionWaitMs,endToEndMs:performance.now()-start,calls:info.calls,triangles:info.triangles});
  }
  try{
-  if(document.hidden||!document.hasFocus()||snapshot.alive?.length!==4||snapshot.quality!=='low'||snapshot.shadows||snapshot.postprocess||guards.length!==2)throw Error('Need four live foreground rotors, low direct render, two transparent guard groups');
-  depth=makeStageDepthPass();snapshot.depthMeshes=depth.count;if(!depth.count)throw Error('No static opaque depth geometry');
-  await waitGPU();
-  for(const mode of ['baseline','guards-off','stage-depth'])await draw(mode,false);
-  for(const mode of ['baseline','guards-off','baseline','stage-depth','stage-depth','baseline','guards-off','baseline'])await draw(mode,true);
-  for(const mode of ['baseline','guards-off','stage-depth'])await draw(mode,false,true);
-  request.resolve({snapshot,results,images,method:'same frozen four-live pose, camera, quality and resolution; only guards visibility OR static opaque depth prepass changed; warmed variants, repeated baselines, fence completion'});
- }catch(e){request.reject(e);}finally{guards.forEach(o=>{o.visible=true;});depth?.dispose();probeRunning=false;lastRaf=null;oldFrame=performance.now();windowStart=performance.now();windowFrames=0;}
+  if(document.hidden||!document.hasFocus()||snapshot.alive?.length!==4||snapshot.quality!=='low'||snapshot.shadows||snapshot.postprocess||guards.length!==2||guards.some(o=>!o.visible||o.material.side!==THREE.DoubleSide||!o.material.transparent))throw Error('Need four foreground live rotors and both unchanged transparent double-sided guard groups');
+  await waitGPU();for(const mode of ['baseline','single-pass'])await draw(mode,0,false);
+  for(let cycle=1;cycle<=3;cycle++)for(const mode of ['baseline','single-pass','single-pass','baseline']){if(document.hidden||!document.hasFocus())throw Error('Foreground lost during ABBA');await draw(mode,cycle,true);}
+  for(const mode of ['baseline','single-pass'])await draw(mode,0,false,true);
+  req.resolve({snapshot,results,images,method:'three ABBA cycles, one frozen four-live authoritative pose, original double-sided two-pass vs same material forceSinglePass, GPU fence completion and separate PNG captures'});
+ }catch(e){req.reject(e);}finally{guards.forEach((o,i)=>{o.material.forceSinglePass=original[i];});probeRunning=false;lastRaf=null;oldFrame=performance.now();windowStart=performance.now();windowFrames=0;}
 }
+// User-initiated, bounded by the diagnostics UI. In an active match, no scene pause
+// is permitted. Both arena and garage are bypassed before any draw/update work.
+window.SPINBREAK_CADENCE_CONTROL={
+ setPaused(on){
+  const status=metadata().room?.status;
+  if(on&&(!window.SPIN3D_READY||document.hidden||!document.hasFocus()||status==='playing'||probeRunning||guardABRequest||rotorABRequest||probeRequest))return false;
+  cadencePaused=!!on;
+  if(!on){lastRaf=null;oldFrame=performance.now();windowStart=oldFrame;windowFrames=0;}
+  return true;
+ },
+ get paused(){return cadencePaused;},
+ get config(){return {arena:stageName,room:metadata().room?.code||null,status:metadata().room?.status||'idle',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],camera:cam.matrixWorld.toArray(),viewport:[innerWidth,innerHeight]};}
+};
 function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(t);if(lastRaf!==null)perf?.mark('rafInterval',t-lastRaf);lastRaf=t;if(!window.SPIN3D_READY||document.hidden){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
+ if(cadencePaused){if(metadata().room?.status==='playing'){window.SPINBREAK_CADENCE_CONTROL.setPaused(false);}else return;}
  const frameBegin=performance.now();pollFences();
  // The lobby must never monopolize a software GPU before the other clients join.
  const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
@@ -713,12 +706,12 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
   if(legacy||key!==lastProfile||Math.abs(garageAim-garageExplode)>.002||!garageRenderer){const g=performance.now();lastGarageFrame=t;lastProfile=key;updateGarage(state);measure('garageRender',g);}
  }
  // Count successful arena draw submissions only; the garage is never included.
- if(loadABRequest&&state.room?.status==='playing'&&fighters.length===4&&fighters.every(f=>f.alive)&&models.size===4){void compareRenderLoad(state,w,h);return;}
+ if(guardABRequest&&state.room?.status==='playing'&&fighters.length===4&&fighters.every(f=>f.alive)&&models.size===4){void compareGuardPasses(state,w,h);return;}
  if(rotorABRequest&&state.room?.status==='playing'&&fighters.length===4&&fighters.every(f=>f.alive)&&models.size===4){void compareRotorBatchPose(state,w,h);return;}
  if(probeRequest&&state.room?.status==='playing'&&fighters.length===4&&models.size===4){void compareRenderPose(state,w,h);return;}
  renderer.info.reset();const drawStart=performance.now();if(graphics.level==='high')composer.render(dt);else renderer.render(scene,cam);
  const drawEnd=performance.now(),info=renderer.info.render;if(fenceQA&&fences.length<8){const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)fences.push({fence,time:drawEnd});}
- perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),battleBatches:[...models.values()].map(o=>o.group.userData.battleBatch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,shadows:renderer.shadowMap.enabled,postprocess:graphics.level==='high',gpu:gpuInfo,pendingGpuFences:fences.length,gpuFenceMeasurement:fenceQA});
+ perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),battleBatches:[...models.values()].map(o=>o.group.userData.battleBatch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,shadows:renderer.shadowMap.enabled,postprocess:graphics.level==='high',guardSinglePass:GUARD_SINGLE_PASS,gpu:gpuInfo,pendingGpuFences:fences.length,gpuFenceMeasurement:fenceQA});
  measure('arenaFrameCPU',frameBegin);
  windowFrames++;
  if(drawEnd-windowStart>=2000){
@@ -741,8 +734,8 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
 stage.style.visibility='hidden';window.SPIN3D_READY=true;
 boot?.update({renderer:'ready'});
 // Context loss is reported separately; do not reload a live room.
-document.addEventListener('visibilitychange',()=>{lastRaf=null;windowStart=performance.now();windowFrames=0;oldFrame=performance.now();if(document.hidden&&fpsLabel){fpsLabel.textContent='暫停';fpsLabel.title='背景分頁停止戰場渲染';}});
-surface.addEventListener('webglcontextlost',e=>{e.preventDefault();perf?.setDevice?.({kind:'unavailable'});window.SPIN3D_READY=false;stage.style.visibility='visible';surface.style.visibility='hidden';boot?.update({renderer:'failed',detail:'WebGL 畫面中斷，已切換 2D 備援；連線及房間保留。'});});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&cadencePaused)window.SPINBREAK_CADENCE_CONTROL.setPaused(false);lastRaf=null;windowStart=performance.now();windowFrames=0;oldFrame=performance.now();if(document.hidden&&fpsLabel){fpsLabel.textContent='暫停';fpsLabel.title='背景分頁停止戰場渲染';}});
+surface.addEventListener('webglcontextlost',e=>{e.preventDefault();if(cadencePaused)window.SPINBREAK_CADENCE_CONTROL.setPaused(false);perf?.setDevice?.({kind:'unavailable'});window.SPIN3D_READY=false;stage.style.visibility='visible';surface.style.visibility='hidden';boot?.update({renderer:'failed',detail:'WebGL 畫面中斷，已切換 2D 備援；連線及房間保留。'});});
 surface.addEventListener('webglcontextrestored',()=>{perf?.setDevice?.(gpuInfo);stage.style.visibility='hidden';surface.style.visibility='visible';window.SPIN3D_READY=true;boot?.update({renderer:'ready',detail:''});});
 requestAnimationFrame(loop);
 console.info('[SpinBreak] Three.js WebGL3D renderer enabled, authoritative Rapier snapshots');
