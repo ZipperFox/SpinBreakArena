@@ -22,8 +22,14 @@ surface.id='stage3d';surface.setAttribute('aria-label','Three-dimensional spinni
 wrapper.prepend(surface);
 let renderer;
 try { renderer=new THREE.WebGLRenderer({canvas:surface,alpha:false,antialias:!matchMedia('(max-width: 720px)').matches,powerPreference:'high-performance'}); }
-catch(e){console.warn('[SpinBreak 3D] WebGL unsupported, displaying fallback renderer',e);surface.remove();throw e;}
-const gl=renderer.getContext(),debugGL=gl.getExtension('WEBGL_debug_renderer_info');const gpuInfo={renderer:gl.getParameter(debugGL?.UNMASKED_RENDERER_WEBGL??gl.RENDERER),vendor:gl.getParameter(debugGL?.UNMASKED_VENDOR_WEBGL??gl.VENDOR)};
+catch(e){perf?.setDevice?.({kind:'unavailable'});console.warn('[SpinBreak 3D] WebGL unsupported, displaying fallback renderer',e);surface.remove();throw e;}
+const gl=renderer.getContext();
+const safeParameter=k=>{try{return k==null?null:gl.getParameter(k);}catch{return null;}};
+let debugGL=null;try{debugGL=gl.getExtension('WEBGL_debug_renderer_info');}catch{}
+const rendererName=safeParameter(debugGL?.UNMASKED_RENDERER_WEBGL),vendorName=safeParameter(debugGL?.UNMASKED_VENDOR_WEBGL);
+const identity=typeof rendererName==='string'?rendererName:'';
+const gpuInfo={renderer:rendererName||null,vendor:vendorName||null,kind:/swiftshader|llvmpipe|softpipe|software|warp|basic render driver/i.test(identity)?'software':/NVIDIA|GeForce|Radeon|AMD|Intel.*(HD|UHD|Iris|Arc)|Apple GPU|Apple M[1-9]|Adreno|Mali|PowerVR/i.test(identity)?'hardware':'unknown',webgl:safeParameter(gl.VERSION),samples:safeParameter(gl.SAMPLES)};
+perf?.setDevice?.(gpuInfo);
 // Optional local QA-only asynchronous GPU completion check. Never gl.finish/readPixels or wait on GPU.
 const fences=[];const fenceQA=!!perf?.config.gpuFences&&typeof gl.fenceSync==='function';
 function pollFences(){if(!fenceQA)return;while(fences.length){const first=fences[0],v=gl.clientWaitSync(first.fence,0,0);if(v===gl.TIMEOUT_EXPIRED)break;fences.shift();gl.deleteSync(first.fence);if(v!==gl.WAIT_FAILED)perf?.mark('gpuCompletionLag',performance.now()-first.time);}}
@@ -219,7 +225,7 @@ function createStage(name){
   if(danger||portal)continue;
   dummy.position.set(Math.cos(a)*5.75,1.50,Math.sin(a)*5.75);dummy.updateMatrix();wall.setMatrixAt(count++,dummy.matrix);
  }
- wall.count=count;wall.instanceMatrix.needsUpdate=true;battleground.add(wall);
+ wall.count=count;wall.instanceMatrix.needsUpdate=true;wall.userData.qaTransparentGuard=true;battleground.add(wall);
  // Upper guard trim makes the true 3D wall height visible to players.
  ringTube(5.75,.22,Math.PI/2-.185,3.19,cyan,.018);ringTube(5.75,Math.PI/2+.185,Math.PI-.22,3.19,cyan,.018);
  ringTube(5.75,Math.PI+.22,Math.PI*1.5-.185,3.19,cyan,.018);ringTube(5.75,Math.PI*1.5+.185,Math.PI*2-.22,3.19,cyan,.018);
@@ -232,7 +238,7 @@ function createStage(name){
      dummy.position.set(6.84*Math.cos(a),1.27,6.84*Math.sin(a));dummy.updateMatrix();laneWall.setMatrixAt(laneCount++,dummy.matrix);
    }
  }
- laneWall.count=laneCount;laneWall.instanceMatrix.needsUpdate=true;battleground.add(laneWall);
+ laneWall.count=laneCount;laneWall.instanceMatrix.needsUpdate=true;laneWall.userData.qaTransparentGuard=true;battleground.add(laneWall);
  for(const sign of [-1,1]){const danger=mesh(new THREE.BoxGeometry(1.95,.07,.14),mat('#f35f44',.35,.25,'#ff4f25',1.3),battleground);danger.position.set(0,.12,sign*5.78);}
  const placements={colosseum:[[0,-3.2,.42],[0,3.2,.42]],vortex:[[-2.8,-2.35,.42],[2.8,2.35,.42],[-2.8,2.35,.38],[2.8,-2.35,.38]],tempest:[[0,-3.35,.46],[0,3.35,.46]],volcano:[[-2.9,-2.65,.50],[2.9,2.65,.50]],eclipse:[[-2.5,0,.44],[2.5,0,.44]]};
  for(const [x,z,r] of (placements[name]||placements.colosseum)){
@@ -289,7 +295,7 @@ function updateGarage(state){
  if(!garageRenderer){try{garageRenderer=new THREE.WebGLRenderer({canvas:garageCanvas,antialias:!mobile,powerPreference:'low-power'});garageRenderer.setPixelRatio(Math.min(devicePixelRatio||1,mobile?1.0:1.25));garageRenderer.outputColorSpace=THREE.SRGBColorSpace;garageRenderer.toneMapping=THREE.ACESFilmicToneMapping;garageRenderer.toneMappingExposure=1.0;}catch(e){console.warn('Garage preview unavailable',e);return;}}
  const rc=garageCanvas.getBoundingClientRect(),w=Math.max(2,Math.round(rc.width)),h=Math.max(2,Math.round(rc.height));
  if(garageW!==w||garageH!==h){garageW=w;garageH=h;garageRenderer.setSize(w,h,false);garageCamera.aspect=w/h;garageCamera.updateProjectionMatrix();}
- const gd=Math.min(.1,(performance.now()-garagePrev)/1000);garagePrev=performance.now();garageExplode+=(garageAim-garageExplode)*Math.min(1,gd*7);garagePreview.userData.setExplode(garageExplode);let d=2.45+garageExplode*.65;garageCamera.position.set(Math.cos(garageYaw)*Math.cos(garagePitch)*d,Math.sin(garagePitch)*d,Math.sin(garageYaw)*Math.cos(garagePitch)*d);garageCamera.lookAt(0,.04,0);garageRenderer.render(garageScene,garageCamera);
+ const gd=Math.min(.1,(performance.now()-garagePrev)/1000);garagePrev=performance.now();garageExplode+=(garageAim-garageExplode)*Math.min(1,gd*7);garagePreview.userData.setExplode(garageExplode);let d=2.45+garageExplode*.65;garageCamera.position.set(Math.cos(garageYaw)*Math.cos(garagePitch)*d,Math.sin(garagePitch)*d,Math.sin(garageYaw)*Math.cos(garagePitch)*d);garageCamera.lookAt(0,.04,0);garageRenderer.render(garageScene,garageCamera);perf?.garageSubmitted?.(state.room?.status==='playing');
 }
 // GPU-friendly soft spark sprites: one Points draw call per impact, not dozens of meshes.
 const glowCanvas=document.createElement('canvas');glowCanvas.width=glowCanvas.height=64;
@@ -513,7 +519,8 @@ const marker=mesh(new THREE.ConeGeometry(.12,.25,4),new THREE.MeshBasicMaterial(
 let lastLobbyDraw=0;
 // Local QA only: compare the same real battle pose/camera with one variable changed.
 // Server clock and inputs continue; no physics injection, no recording, no production override.
-let probeRequest=null,probeRunning=false,lastRaf=null,rotorABRequest=null;
+let probeRequest=null,probeRunning=false,lastRaf=null,rotorABRequest=null,loadABRequest=null;
+if(perf?.config.loadAB&&typeof gl.fenceSync==='function')window.SPINBREAK_LOAD_AB={sample(){if(probeRunning||loadABRequest||rotorABRequest||probeRequest)return Promise.reject(Error('Probe busy'));return new Promise((resolve,reject)=>{loadABRequest={resolve,reject};});}};
 if(perf?.config.rotorBatchAB&&typeof gl.fenceSync==='function')window.SPINBREAK_ROTOR_BATCH_AB={sample(){if(probeRunning||rotorABRequest||probeRequest)return Promise.reject(Error('Probe busy'));return new Promise((resolve,reject)=>{rotorABRequest={resolve,reject};});}};
 if(perf?.config.isolate&&typeof gl.fenceSync==='function')window.SPINBREAK_RENDER_PROBE={sample(){if(probeRequest||probeRunning)return Promise.reject(Error('Probe busy'));return new Promise((resolve,reject)=>{probeRequest={resolve,reject};});}};
 async function compareRenderPose(state,w,h){
@@ -555,7 +562,56 @@ async function compareRotorBatchPose(state,w,h){
   req.resolve({snapshot,results,images,method:'ABBA same frozen authoritative four-live pose; warmed modes; GPU fence completion includes polling; no physics changes'});
  }catch(e){req.reject(e);}finally{for(const b of batches)b?.setBaseline?.(false);probeRunning=false;lastRaf=null;oldFrame=performance.now();windowStart=performance.now();windowFrames=0;}
 }
-function loop(t){requestAnimationFrame(loop);if(probeRunning)return;if(lastRaf!==null)perf?.mark('rafInterval',t-lastRaf);lastRaf=t;if(!window.SPIN3D_READY||document.hidden){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
+
+// Local diagnostic candidate: fill depth with the unchanged opaque static arena before
+// expensive lighting. Never enabled in ordinary play until timing and image parity pass.
+// Transparent guards/FX and every rotor still use their original renderer/materials.
+function makeStageDepthPass(){
+ const depthScene=new THREE.Scene(),materials=new Map();
+ battleground.updateMatrixWorld(true);
+ let count=0;
+ battleground.traverseVisible(o=>{
+  const m=o.material;
+  if(!o.isMesh||o.isSkinnedMesh||!o.geometry||!m||Array.isArray(m)||m.transparent||m.isShaderMaterial||!m.depthWrite||!m.depthTest||m.alphaTest>0||m.displacementMap||m.wireframe||m.polygonOffset||m.clippingPlanes?.length||Object.keys(o.geometry.morphAttributes||{}).length) return;
+  if(!materials.has(m.side))materials.set(m.side,new THREE.MeshDepthMaterial({side:m.side,colorWrite:false,depthWrite:true,depthTest:true,depthPacking:THREE.BasicDepthPacking}));
+  const copy=o.clone(false);copy.material=materials.get(m.side);copy.matrix.copy(o.matrixWorld);copy.matrixAutoUpdate=false;copy.castShadow=false;copy.receiveShadow=false;copy.renderOrder=0;depthScene.add(copy);count++;
+ });
+ return {scene:depthScene,count,dispose(){depthScene.clear();for(const m of materials.values())m.dispose();}};
+}
+function drawWithStageDepth(pass){
+ // Main background still clears color; preserve prefilled depth (no shadow/postprocessing path).
+ const old=[renderer.autoClear,renderer.autoClearColor,renderer.autoClearDepth,renderer.autoClearStencil];
+ try{
+  renderer.autoClear=false;renderer.clear(true,true,true);
+  renderer.render(pass.scene,cam);
+  renderer.autoClearColor=true;renderer.autoClearDepth=false;renderer.autoClearStencil=false;
+  renderer.render(scene,cam);
+ }finally{[renderer.autoClear,renderer.autoClearColor,renderer.autoClearDepth,renderer.autoClearStencil]=old;}
+}
+async function compareRenderLoad(state,w,h){
+ const request=loadABRequest;loadABRequest=null;probeRunning=true;
+ const guards=[];battleground.traverseVisible(o=>{if(o.userData.qaTransparentGuard)guards.push(o);});
+ const snapshot={room:state.room?.code,round:state.room?.round,arena:state.room?.arena,seq:state.latest?.seq,time:state.latest?.time,alive:state.latest?.fighters?.filter(f=>f.alive).map(f=>f.id),camera:cam.matrixWorld.toArray(),projection:cam.projectionMatrix.toArray(),quality:graphics.level,ratio:renderer.getPixelRatio(),viewport:[w,h],gpu:gpuInfo,shadows:renderer.shadowMap.enabled,postprocess:graphics.level==='high',guards:guards.map(o=>({count:o.count,visible:o.visible})),effects:forgeFx.diagnostics,garage:perf?.diagnostic?.().garageBattleCount};
+ let depth=null;const results=[],images={};
+ const waitGPU=()=>new Promise((resolve,reject)=>{const t=performance.now(),sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync){reject(Error('GPU fence unavailable'));return;}gl.flush();function poll(){const v=gl.clientWaitSync(sync,0,0);if(v===gl.TIMEOUT_EXPIRED&&performance.now()-t<12000){setTimeout(poll,4);return;}gl.deleteSync(sync);if(v===gl.WAIT_FAILED||v===gl.TIMEOUT_EXPIRED)reject(Error('GPU fence timeout'));else resolve(performance.now()-t);}poll();});
+ async function draw(mode,measureIt,capture=false){
+  guards.forEach(o=>{o.visible=mode!=='guards-off';});renderer.info.reset();const start=performance.now();
+  if(mode==='stage-depth')drawWithStageDepth(depth);else renderer.render(scene,cam);
+  const submitMs=performance.now()-start,info={...renderer.info.render};
+  if(capture)images[mode]=surface.toDataURL('image/png');
+  const completionWaitMs=await waitGPU();if(measureIt)results.push({mode,submitMs,completionWaitMs,endToEndMs:performance.now()-start,calls:info.calls,triangles:info.triangles});
+ }
+ try{
+  if(document.hidden||!document.hasFocus()||snapshot.alive?.length!==4||snapshot.quality!=='low'||snapshot.shadows||snapshot.postprocess||guards.length!==2)throw Error('Need four live foreground rotors, low direct render, two transparent guard groups');
+  depth=makeStageDepthPass();snapshot.depthMeshes=depth.count;if(!depth.count)throw Error('No static opaque depth geometry');
+  await waitGPU();
+  for(const mode of ['baseline','guards-off','stage-depth'])await draw(mode,false);
+  for(const mode of ['baseline','guards-off','baseline','stage-depth','stage-depth','baseline','guards-off','baseline'])await draw(mode,true);
+  for(const mode of ['baseline','guards-off','stage-depth'])await draw(mode,false,true);
+  request.resolve({snapshot,results,images,method:'same frozen four-live pose, camera, quality and resolution; only guards visibility OR static opaque depth prepass changed; warmed variants, repeated baselines, fence completion'});
+ }catch(e){request.reject(e);}finally{guards.forEach(o=>{o.visible=true;});depth?.dispose();probeRunning=false;lastRaf=null;oldFrame=performance.now();windowStart=performance.now();windowFrames=0;}
+}
+function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(t);if(lastRaf!==null)perf?.mark('rafInterval',t-lastRaf);lastRaf=t;if(!window.SPIN3D_READY||document.hidden){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
  const frameBegin=performance.now();pollFences();
  // The lobby must never monopolize a software GPU before the other clients join.
  const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
@@ -657,16 +713,17 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
   if(legacy||key!==lastProfile||Math.abs(garageAim-garageExplode)>.002||!garageRenderer){const g=performance.now();lastGarageFrame=t;lastProfile=key;updateGarage(state);measure('garageRender',g);}
  }
  // Count successful arena draw submissions only; the garage is never included.
+ if(loadABRequest&&state.room?.status==='playing'&&fighters.length===4&&fighters.every(f=>f.alive)&&models.size===4){void compareRenderLoad(state,w,h);return;}
  if(rotorABRequest&&state.room?.status==='playing'&&fighters.length===4&&fighters.every(f=>f.alive)&&models.size===4){void compareRotorBatchPose(state,w,h);return;}
  if(probeRequest&&state.room?.status==='playing'&&fighters.length===4&&models.size===4){void compareRenderPose(state,w,h);return;}
  renderer.info.reset();const drawStart=performance.now();if(graphics.level==='high')composer.render(dt);else renderer.render(scene,cam);
  const drawEnd=performance.now(),info=renderer.info.render;if(fenceQA&&fences.length<8){const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)fences.push({fence,time:drawEnd});}
- perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),battleBatches:[...models.values()].map(o=>o.group.userData.battleBatch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,gpu:gpuInfo,pendingGpuFences:fences.length,gpuFenceMeasurement:fenceQA});
+ perf?.frame(drawEnd-drawStart,{room:state.room?.status||'lobby',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],css:[w,h],drawCalls:info.calls,triangles:info.triangles,stageBatch,rotorBatches:[...models.values()].map(o=>o.group.userData.batch||null),battleBatches:[...models.values()].map(o=>o.group.userData.battleBatch||null),activeModels:[...models.values()].filter(o=>o.group.visible).length,shadows:renderer.shadowMap.enabled,postprocess:graphics.level==='high',gpu:gpuInfo,pendingGpuFences:fences.length,gpuFenceMeasurement:fenceQA});
  measure('arenaFrameCPU',frameBegin);
  windowFrames++;
  if(drawEnd-windowStart>=2000){
    const fps=windowFrames*1000/(drawEnd-windowStart);graphics.averageFps=Math.round(fps);
-   if(fpsLabel){fpsLabel.textContent=fps.toFixed(fps<10?1:0)+' FPS';fpsLabel.title='戰場成功送出渲染次數／前景秒數；非螢幕刷新率。'+(state.room?.status==='playing'?' 對戰車庫停渲染。':' 大廳可能限幀。');}
+   if(fpsLabel){fpsLabel.textContent=fps.toFixed(fps<10?1:0)+' FPS';perf?.hud?.(fpsLabel.textContent);fpsLabel.title='戰場成功送出渲染次數／前景秒數；非螢幕刷新率。'+(state.room?.status==='playing'?' 對戰車庫停渲染。':' 大廳可能限幀。');}
    if(qualityChoice==='auto'){
      if(legacy){const floor=mobile?.73:.90;let next=graphics.ratio;if(fps<(mobile?39:46))next=Math.max(floor,graphics.ratio-.12);else if(fps>57)next=Math.min(graphics.initialRatio,graphics.ratio+.06);if(Math.abs(next-graphics.ratio)>.03){graphics.ratio=next;renderer.setPixelRatio(next);renderer.setSize(w,h,false);composer.setPixelRatio(next);composer.setSize(w,h);}}
      else if(!idleRoom){
@@ -685,7 +742,7 @@ stage.style.visibility='hidden';window.SPIN3D_READY=true;
 boot?.update({renderer:'ready'});
 // Context loss is reported separately; do not reload a live room.
 document.addEventListener('visibilitychange',()=>{lastRaf=null;windowStart=performance.now();windowFrames=0;oldFrame=performance.now();if(document.hidden&&fpsLabel){fpsLabel.textContent='暫停';fpsLabel.title='背景分頁停止戰場渲染';}});
-surface.addEventListener('webglcontextlost',e=>{e.preventDefault();window.SPIN3D_READY=false;stage.style.visibility='visible';surface.style.visibility='hidden';boot?.update({renderer:'failed',detail:'WebGL 畫面中斷，已切換 2D 備援；連線及房間保留。'});});
-surface.addEventListener('webglcontextrestored',()=>{stage.style.visibility='hidden';surface.style.visibility='visible';window.SPIN3D_READY=true;boot?.update({renderer:'ready',detail:''});});
+surface.addEventListener('webglcontextlost',e=>{e.preventDefault();perf?.setDevice?.({kind:'unavailable'});window.SPIN3D_READY=false;stage.style.visibility='visible';surface.style.visibility='hidden';boot?.update({renderer:'failed',detail:'WebGL 畫面中斷，已切換 2D 備援；連線及房間保留。'});});
+surface.addEventListener('webglcontextrestored',()=>{perf?.setDevice?.(gpuInfo);stage.style.visibility='hidden';surface.style.visibility='visible';window.SPIN3D_READY=true;boot?.update({renderer:'ready',detail:''});});
 requestAnimationFrame(loop);
 console.info('[SpinBreak] Three.js WebGL3D renderer enabled, authoritative Rapier snapshots');
