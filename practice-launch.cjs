@@ -65,8 +65,8 @@ function observeRail(progress,p,at){
  if(p.railTimer>0&&progress.railEntry===null){progress.railEntry=+at.toFixed(4);}
  if(progress.railEntry!==null&&progress.railExit===null&&p.railTimer<=0){progress.railExit=+at.toFixed(4);}
 }
-function select(progress,player,target,at){
- if(progress.railExit===null||progress.complete||!player?.alive||!target?.alive||target.id===player.id)return false;
+function select(progress,player,target,at,allowEarly=false){
+ if(!allowEarly&&progress.railExit===null||progress.complete||!player?.alive||!target?.alive||target.id===player.id)return false;
  progress.selected={id:target.id,name:target.name,at:+at.toFixed(4)};return true;
 }
 function observeEvent(progress,ev,ownId,observation=null){
