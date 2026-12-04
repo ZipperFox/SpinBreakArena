@@ -2,6 +2,7 @@
    snapshot units (40 per metre). No input, physics, collision or target mutation. */
 (function(root,factory){'use strict';const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.SPINBREAK_COMBAT_READABILITY=api;})(typeof window==='undefined'?null:window,function(){
  'use strict';
+ const ageSafe=n=>Math.max(0,Math.round(n));
  const finite=Number.isFinite,clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),len=(x,y)=>Math.hypot(x,y);
  const point=p=>p&&finite(p.x)&&finite(p.y)?{x:p.x,y:p.y}:null;
  const norm=(x,y)=>{const n=len(x,y);return n>.01?{x:x/n,y:y/n}:null;};
@@ -56,9 +57,9 @@
 
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null;
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null;
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;roomKey=key;}return key!==null;}
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
    if(!['charge','hit','ko'].includes(ev.kind)||!point(ev))return;
@@ -73,6 +74,19 @@
    const duration=ev.kind==='ko'?1250:ev.kind==='charge'?220:tier==='heavy'?520:tier==='medium'?220:135;
    marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
    if(marks.length>24)marks.splice(0,marks.length-24);
+   // Only a real heavy contact involving the currently locked fighter earns
+   // the longer, actor-attached recoil accent. A later contact invalidates
+   // its old path; a new heavy contact may start a fresh one.
+   if(ev.kind==='hit'&&(ev.id===state.targetId||ev.otherId===state.targetId)){
+    rebound=null;
+    const direction=contactDirections(ev).find(x=>x.id===state.targetId&&x.speed>=.65);
+    const telemetry=ev.contact||{},v=ev.id===state.targetId?telemetry.after:telemetry.otherAfter;
+    const heading=Array.isArray(v)&&v.length===2&&v.every(finite)?norm(v[0],v[1]):null;
+    if(tier==='heavy'&&direction&&heading&&finite(ev.at)){
+     rebound={id:state.targetId,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
+    }
+   }
+   if(ev.kind==='ko'&&rebound?.id===ev.id)rebound=null;
   }
   const visible=(state,now)=>{if(!scope(state?.room))return {hint:null,marks:[]};marks=marks.filter(m=>now-m.at<m.duration);return {hint:state.room.status==='playing'?opportunity(state.latest,state.ownId,state.targetId):null,marks:marks.slice()};};
   // Count actually drawn, continuous screen-space episodes; never count polling samples as appearances.
@@ -86,7 +100,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null};
+   last={room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -101,6 +115,38 @@
    // current observed state, not a hit prediction. Never illuminate a gate
    // for a hypothetical exit. Gate geometry remains useful without a hint.
    const locked=fighter(s,state.targetId),me=fighter(s,state.ownId);
+   // Use post-contact velocity only to check whether observed movement still
+   // agrees with the initial recoil. Draw ONLY observed pose history. No path
+   // is extended into the future, through a turn, or across a missing sample.
+   if(rebound){
+    const age=now-rebound.wallAt,t=s?.time,actor=locked;
+    if(!actor?.alive||actor.id!==rebound.id||!me?.alive||state.room?.status!=='playing'||!finite(t)||t<rebound.simAt-.005||t-rebound.simAt>.65||age>780||now-lastSimProgress>250)rebound=null;
+    else if(rebound.lastTime!==t){
+     const pos=point(actor),prev=rebound.points.at(-1);
+     if(!pos)rebound=null;
+     else if(prev){
+      const dx=pos.x-prev.x,dy=pos.y-prev.y,distance=len(dx,dy),along=dx*rebound.heading.x+dy*rebound.heading.y;
+      if(t-prev.t>.20||distance>100||along < -1.5)rebound=null;
+      else if(distance>=.9){rebound.points.push({...pos,t});}
+     }else rebound.points.push({...pos,t});
+     if(rebound){rebound.lastTime=t;while(rebound.points.length>1&&(t-rebound.points[0].t>.34||rebound.points.length>12))rebound.points.shift();}
+    }
+   }
+   if(rebound&&rebound.points.length>=2){
+    const pts=rebound.points,head=pts.at(-1),projected=pts.map(P),base=P(head);
+    if(inside(base)&&projected.every(Boolean)){
+     const travelled=pts.slice(1).reduce((sum,p,i)=>sum+len(p.x-pts[i].x,p.y-pts[i].y),0);
+     if(travelled>=4){
+      const alpha=clamp(1-(now-rebound.wallAt)/780,.18,1);
+      // A short metallic wake ending at the model, with its final tangent
+      // marked outside the rotor. Two tones improve contrast on the floor.
+      for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*.85;line(a,b,'#26201a',5);line(a,b,'#eac18b',2.2);}
+      const prev=projected.at(-2),n=norm(base.x-prev.x,base.y-prev.y);
+      if(n){const e=P({x:head.x+23,y:head.y}),r=clamp(e?len(e.x-base.x,e.y-base.y)+4:17,12,27),tip=add(base,n,r+11),tangent={x:-n.y,y:n.x},back=add(tip,n,-8);ctx.globalAlpha=alpha;line(add(back,tangent,5),tip,'#f6ddaf',2.5);line(add(back,tangent,-5),tip,'#f6ddaf',2.5);}
+      last.rebound={seq:rebound.seq,id:rebound.id,simAt:rebound.simAt,heading:rebound.heading,delta:rebound.delta,points:pts.map(p=>({...p})),travelled,ageMs:ageSafe(now-rebound.wallAt)};
+     }
+    }
+   }
    if(state.room?.arena==='colosseum'&&state.room.status==='playing'&&locked?.alive&&me?.alive&&inside(P(point(locked)))){
     const target=P(point(locked)),edge=P({x:locked.x+23,y:locked.y}),rr=clamp(edge?len(edge.x-target.x,edge.y-target.y)+5:17,11,28);
     const available=!!hint?.ready&&hint.targetId===locked.id;
@@ -146,7 +192,7 @@
     const actors=[];
     if(heavy&&elapsed<430){
      for(const entry of dirs){
-      const actor=fighter(s,entry.id);if(!entry.id||entry.speed<.65||!actor?.alive||directionOwners.has(entry.id))continue;
+      const actor=fighter(s,entry.id);if(!entry.id||entry.speed<.65||!actor?.alive||directionOwners.has(entry.id)||rebound?.id===entry.id&&last.rebound)continue;
       const base=P(point(actor)),ahead=P(add(actor,entry.d,40));if(!inside(base)||!ahead)continue;
       const n=norm(ahead.x-base.x,ahead.y-base.y);if(!n)continue;
       const edge=P({x:actor.x+23,y:actor.y}),r=clamp(edge?len(edge.x-base.x,edge.y-base.y)+5:18,12,27),tip=add(base,n,r+8);
