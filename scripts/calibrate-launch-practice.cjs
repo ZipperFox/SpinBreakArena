@@ -33,7 +33,7 @@ function run(plan,shot=null,mode='side'){
     const cue=opportunity(snap,'you',q.id);
     // The target must visibly be on the gate side of the player, with
     // current positions—not an extrapolated flight line—near the opening.
-    if(!q.alive||!cue?.aligned||Math.abs(q.y)-Math.abs(own.y)<20||Math.abs(q.y)<105||Math.abs(q.x)>80)continue;
+    if(q.id!=='bot0'||!q.alive||!cue?.aligned||Math.abs(q.y)-Math.abs(own.y)<20||Math.abs(q.y)<105||Math.abs(q.x)>80)continue;
     valid.add(q.id);
     let w=active.get(q.id);
     if(!w){w={id:q.id,start:snap.time,end:snap.time,gate:Math.sign(q.y),first:{self:[own.x,own.y],target:[q.x,q.y]}};active.set(q.id,w);}
@@ -51,35 +51,36 @@ function run(plan,shot=null,mode='side'){
 }
 async function main(){
  await init();
- const defaultSide=P.SIDE_CANDIDATES[0], tried=[];let chosen=null,best=null;
- // Keep the existing legal side launch where possible. Other legal launch
- // angles remain available only in the fixed drill, never the ordinary room.
- const sides=[defaultSide,...P.SIDE_CANDIDATES.filter(s=>s!==defaultSide)];
- const count=300;
- for(let i=0;i<count;i++){
-  const side=i<180?defaultSide:sides[1+(i-180)%(sides.length-1)],plan={side,rivals:P.rivalCandidates(i)};
-  const pass=run(plan);
-  if(!pass.entry||!pass.exit||pass.readyMs<1000)continue;
-  const ranked=pass.windows.filter(w=>w.durationMs>=450).sort((a,b)=>b.durationMs-a.durationMs||a.start-b.start);
-  const w=ranked[0];
-  const longest=Math.max(0,...pass.windows.map(w=>w.durationMs));
-  if(!best||longest>best.longest)best={index:i,side,rivals:plan.rivals,longest,exit:pass.exit.at,firstKO:pass.firstKO,windows:pass.windows};
+ const fixedSide={power:100,angle:-40,lane:1},tried=[];let chosen=null,best=null,tested=0;
+ for(let i=0;i<P.TARGET_CANDIDATES.length;i++){
+  tested++;const plan={side:fixedSide,rivals:P.rivalCandidates(i)},pass=run(plan);
+  if(!pass.entry||!pass.exit||pass.readyMs<1000||pass.firstKO!==null||pass.complete||pass.summary.charges!==0)continue;
+  // Never select a subsequent window or rank by longest. The first
+  // visible gate-side alignment for the named target must work.
+  const w=pass.windows[0];
   if(!w)continue;
-  // Require successful contact from two separately timed inputs inside
-  // the observed window. Neither input is performed by the actual game.
-  const t1=round(w.start+.20),t2=round(w.start+Math.min(.40,(w.end-w.start)*.72));
-  const action=run(plan,{id:w.id,at:t1}),repeat=run(plan,{id:w.id,at:t2});
-  tried.push({index:i,window:w,contact:action.complete,repeat:repeat.complete,heavy:action.charge?.heavy||repeat.charge?.heavy||false});
-  if(!action.complete||!repeat.complete||action.firstKO!==null&&action.firstKO<t1||repeat.firstKO!==null&&repeat.firstKO<t2)continue;
-  assert.deepEqual(action.summary.initial,repeat.summary.initial);assert.deepEqual(action.summary.initial,pass.summary.initial);
-  chosen={...plan,goalTarget:w.id,window:w,pass,action,repeat};break;
+  if(!best||w.durationMs>best.window.durationMs)best={index:i,rivals:plan.rivals,window:w};
+  if(w.durationMs<450)continue;
+  // Include onset, typical reaction delay and the late part of this
+  // SAME first window. A miss at any sample rejects the layout.
+  const offsets=[0,.10,.20,.30,.40],samples=[];
+  for(const delay of offsets){
+   const at=round(w.start+delay),result=run(plan,{id:w.id,at});
+   samples.push({delay,at,contact:result.complete,heavy:!!result.charge?.heavy,contactAt:result.charge?.contactAt??null,result});
+   if(!result.complete||result.firstKO!==null&&result.firstKO<at)break;
+  }
+  const passed=samples.length===offsets.length&&samples.every(x=>x.contact);
+  tried.push({index:i,window:w,samples:samples.map(({result,...x})=>x),passed});
+  if(!passed)continue;
+  for(const x of samples)assert.deepEqual(x.result.summary.initial,pass.summary.initial);
+  chosen={...plan,goalTarget:w.id,window:w,pass,action:samples[2].result,repeat:samples[4].result,samples:samples.map(({result,...x})=>x)};break;
  }
- console.log('PRACTICE_DEMO_SEARCH',JSON.stringify({tried,best,chosen:chosen?{side:chosen.side,rivals:chosen.rivals,goalTarget:chosen.goalTarget,window:chosen.window}:null}));
- assert(chosen,'No legal initial layout found with >=450 ms gate-side window and two real paired contacts before premature KO. Do not publish uncalibrated drill.');
+ console.log('PRACTICE_FIRST_WINDOW_SEARCH',JSON.stringify({tested,tried,best,chosen:chosen?{side:chosen.side,rivals:chosen.rivals,window:chosen.window,samples:chosen.samples}:null}));
+ assert(chosen,'No A-only legal initial route with first-window contact at all five samples and no passive KO. Keep previous live candidate.');
  const {side,rivals,goalTarget,window,pass,action,repeat}=chosen;
  const brief=x=>({entry:x.entry,exit:x.exit,firstKO:x.firstKO,readyMs:x.readyMs,complete:x.complete,charge:x.charge,windows:x.windows,summary:{...x.summary,initial:undefined}});
- fs.writeFileSync(out,JSON.stringify({version:1,side,rivals,goalTarget,window,central:P.CENTRAL,pass:brief(pass),action:brief(action),repeat:brief(repeat)},null,2));
- console.log('PRACTICE_DEMO_PASS',JSON.stringify({side,rivals,goalTarget,window,pass:brief(pass),action:brief(action),repeat:brief(repeat)}));
+ fs.writeFileSync(out,JSON.stringify({version:2,side,rivals,goalTarget,window,samples:chosen.samples,central:P.CENTRAL,pass:brief(pass),action:brief(action),repeat:brief(repeat)},null,2));
+ console.log('PRACTICE_FIRST_WINDOW_PASS',JSON.stringify({side,rivals,goalTarget,window,samples:chosen.samples,pass:brief(pass),action:brief(action),repeat:brief(repeat)}));
  console.log('PRACTICE_ROUTE_PASS',JSON.stringify({side,entry:pass.entry,exit:pass.exit,readyMs:pass.readyMs,charge:action.charge,repeat:repeat.charge}));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
