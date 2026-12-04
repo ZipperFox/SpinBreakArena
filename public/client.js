@@ -113,7 +113,7 @@ function onMessage(m){switch(m.t){
  case 'room':{const oldStatus=room?.status,oldRound=room?.round;room=m.room;if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;}if(room.status==='playing'&&oldRound!==room.round){timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;}renderLobby();if(room.status==='playing')hideOverlay();return;}
  case 'tick':if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){refreshBattleHUD();}}}return;
  case 'event':if(m.kind==='start'){handleEvent(m);return;}if(Number.isFinite(m.at)&&Number.isFinite(m.round)){pendingEvents.push({...m,receivedAt:Date.now()});}else handleEvent(m);return;
- case 'result':clearTimeout(resultTimer);resultTimer=setTimeout(()=>showResults(m.results),Math.max(280,timeline.delayMs+140));return;
+ case 'result':clearTimeout(resultTimer);resultTimer=setTimeout(()=>{if(room?.round===m.round&&room.status==='results')showResults(m.results);},room?.arena==='colosseum'?Math.max(1100,timeline.delayMs+140):Math.max(280,timeline.delayMs+140));return;
  case 'error':showMsg(m.msg,'error');notify(m.msg);if(queryRoom&&!room)inviteOverlay();return;
  case 'pong':timeline.pong(m);return;
 }}
