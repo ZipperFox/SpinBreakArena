@@ -47,6 +47,7 @@
   function disable(){enabled=false;setVolume(userVolume);}
   function ready(){return loading||Promise.resolve();}
   function pick(kind,details){
+   if(kind==='hit'&&details.industrial)return details.impactTier==='heavy'?'hit_heavy':details.impactTier==='light'?'hit_light':'hit_heavy';
    if(kind==='hit'){const amount=Number(details.amount)||0;return amount>=190?'hit_critical':amount>=100?'hit_heavy':'hit_light';}
    if(kind==='counter_success')return 'counter';
    if(kind==='anomaly_warning')return 'warning';
@@ -65,9 +66,9 @@
    const gain=context.createGain(),t=context.currentTime;
    const intensity=kind==='hit'?Math.min(1.0,Math.max(.32,(Number(details.amount)||100)/230)):1;
    const baseline=kind==='wall'?.55:kind==='warning'?.50:kind==='hit'?.68:.66;
-   const level=baseline*intensity;
+   const level=kind==='hit'&&details.industrial?(details.impactTier==='heavy'?(details.ownPair?.92:.78):details.impactTier==='light'?.18:.4):baseline*intensity;
    gain.gain.setValueAtTime(Math.max(.001,level),t);
-   const pitch=1+(Math.random()-.5)*.09;
+   const pitch=(kind==='hit'&&details.industrial?(details.impactTier==='heavy'?.86:details.impactTier==='light'?1.12:1):1)+(Math.random()-.5)*.09;
    source.playbackRate.value=pitch;
    source.connect(gain);gain.connect(compressor);
    source.start(t);return true;

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>獨立前景節奏測試</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111923;color:#e5eef6;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:24px auto;padding:0 16px}h1{font-size:24px;margin:0 0 8px}p{margin:8px 0;color:#b8c9d9}button{font:inherit;padding:8px 14px;color:#e5eef6;background:#26394c;border:1px solid #7891a6;border-radius:6px;cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,#field:focus-visible{outline:2px solid #a1def2;outline-offset:3px}.controls{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}#field{position:relative;height:158px;border:1px solid #52697d;border-radius:8px;background:#182532;overflow:hidden;outline:none}#track{position:absolute;left:16px;right:16px;top:38px;height:2px;background:#647b8f}#moving{position:absolute;left:16px;top:30px;width:18px;height:18px;border-radius:50%;background:#90dcf4}#response{position:absolute;left:16px;right:16px;bottom:14px;height:54px;display:flex;align-items:center;justify-content:center;background:#26394c;border:2px solid #647b8f;border-radius:6px;font:700 16px system-ui,sans-serif}#response.on{background:#d2ae58;color:#171b21;border-color:#f6dfa1}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#182532;border:1px solid #52697d;border-radius:6px;padding:12px;font:13px/1.7 ui-monospace,Consolas,monospace}small{color:#b8c9d9}a{color:#9ad8ef}
+</style>
+</head>
+<body>
+<main>
+<h1>獨立前景節奏測試</h1>
+<p>最小頁面：只有原生 HTML、CSS、JavaScript。不載遊戲、Three.js、WebGL、WebSocket 或其他診斷模組。</p>
+<p>按「開始 6 秒」，觀察藍點是否連續移動；測試期間或結束後，按空白鍵或方向鍵，觀察下方色塊與次數是否立即改變。不要切換分頁。</p>
+<div class="controls"><button id="start" type="button">開始 6 秒</button><button id="stop" type="button" disabled>停止</button><button id="clear" type="button">清除按鍵紀錄</button><button id="copy" type="button">複製結果</button></div>
+<div id="field" tabindex="0" aria-label="動畫與按鍵回饋測試區"><div id="track"></div><div id="moving"></div><div id="response">按鍵回饋：0</div></div>
+<pre id="status"></pre>
+<pre id="result">尚未開始 6 秒量測。</pre>
+<pre id="keys">尚無按鍵紀錄。</pre>
+<small>按鍵延遲為瀏覽器事件時間到 rAF 中的 DOM 更新（另記下一次 rAF），是可見回饋的近似指標，不是實體按鍵至螢幕發光的量測；不保證已呈現於螢幕。每個樣本需保持頁面可見與焦點。</small>
+<p><a href="/">返回同來源 3D 遊戲</a></p>
+</main>
+<script>
+'use strict';
+(()=>{
+ const $=id=>document.getElementById(id),field=$('field'),dot=$('moving'),response=$('response');
+ const startButton=$('start'),stopButton=$('stop'),status=$('status'),result=$('result'),keyView=$('keys');
+ const LIMIT=6000,MAX_KEYS=20;
+ let run=null,lastResult=null,rows=[],pending=[],awaitNext=[],count=0,width=0,rafAt=null,rafGap=null,disruptions=0,invalidKeys=0;
+ const fmt=n=>Number.isFinite(n)?n.toFixed(1):'未知';
+ const foreground=()=>document.visibilityState==='visible'&&document.hasFocus();
+ const page=()=>({visibility:document.visibilityState,focus:document.hasFocus(),viewport:[innerWidth,innerHeight],userAgent:navigator.userAgent,origin:location.origin});
+ const recalc=()=>{width=Math.max(0,field.clientWidth-50);};
+ function showStatus(){status.textContent='頁面可見：'+document.visibilityState+'｜焦點：'+(document.hasFocus()?'有':'無')+'\n視窗：'+innerWidth+' × '+innerHeight+'｜最近 rAF 間隔：'+fmt(rafGap)+' ms\n'+(run?'量測中（6 秒）':'動畫持續；可按鍵或重新量測');}
+ function showKeys(){const lines=rows.slice(-8).map(r=>'#'+r.id+' '+r.key+'｜事件→處理 '+fmt(r.dispatchMs)+' ms｜處理→DOM '+fmt(r.handlerToDOMMs)+' ms｜事件→DOM '+fmt(r.eventToDOMMs)+' ms｜DOM→下一 rAF '+fmt(r.nextRAFMs)+' ms'+(r.sharedFrame?'｜多鍵共用一幀':'')+(r.valid?'':'｜無效／未獨立呈現'));keyView.textContent='有效完成 '+rows.filter(r=>r.valid&&r.nextRAFMs!==null).length+' 筆｜無效 '+(invalidKeys+rows.filter(r=>!r.valid).length)+' 筆（保留最近 '+MAX_KEYS+' 筆）｜待更新 '+pending.length+' 筆\n'+(lines.join('\n')||'尚無按鍵紀錄。');}
+ function finish(reason){
+  if(!run)return;const r=run;run=null;clearTimeout(r.timer);const elapsed=performance.now()-r.start,sorted=r.gaps.slice().sort((a,b)=>a-b);
+  const quantile=q=>sorted.length?sorted[Math.floor((sorted.length-1)*q)]:null;
+  const valid=!reason&&foreground()&&disruptions===r.disruptions&&elapsed>=LIMIT&&r.frames>0;
+  lastResult={valid,reason:reason||null,elapsedMs:elapsed,frames:r.frames,rafHz:r.frames/(elapsed/1000),gapP50:quantile(.5),gapP95:quantile(.95),maxGap:sorted.length?sorted.at(-1):null,start:r.page,end:page(),disruptions:disruptions-r.disruptions};
+  result.textContent=(valid?'有效完成':'無效／中止：'+(reason||'未保持前景或無 rAF'))+'\n量測 '+fmt(elapsed/1000)+' 秒｜rAF '+r.frames+' 次｜'+fmt(lastResult.rafHz)+' Hz\n間隔 P50 '+fmt(lastResult.gapP50)+' ms｜P95 '+fmt(lastResult.gapP95)+' ms｜最大 '+fmt(lastResult.maxGap)+' ms\n起點 '+r.page.visibility+' / 焦點 '+(r.page.focus?'有':'無')+'；終點 '+lastResult.end.visibility+' / 焦點 '+(lastResult.end.focus?'有':'無');
+  startButton.disabled=false;stopButton.disabled=true;showStatus();
+ }
+ function invalidate(reason){disruptions++;if(run)finish(reason);invalidKeys+=pending.length;pending=[];for(const row of awaitNext)row.valid=false;awaitNext=[];rafAt=null;rafGap=null;showStatus();showKeys();}
+ startButton.addEventListener('click',()=>{if(run)return;field.focus({preventScroll:true});if(!foreground()){result.textContent='請先確保頁面可見且有焦點，再開始。';return;}lastResult=null;run={start:performance.now(),frames:0,gaps:[],previous:null,disruptions,page:page(),timer:null};run.timer=setTimeout(()=>finish(null),LIMIT);startButton.disabled=true;stopButton.disabled=false;result.textContent='量測中；請保持前景，可按方向鍵或空白鍵。';showStatus();});
+ stopButton.addEventListener('click',()=>{finish('手動停止');field.focus({preventScroll:true});});
+ $('clear').addEventListener('click',()=>{rows=[];pending=[];awaitNext=[];count=0;invalidKeys=0;response.textContent='按鍵回饋：0';response.classList.remove('on');showKeys();field.focus({preventScroll:true});});
+ document.addEventListener('keydown',e=>{
+  if(![' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)||e.repeat||e.target.closest?.('button'))return;
+  if(!foreground()||!e.isTrusted)return;e.preventDefault();
+  const now=performance.now(),ts=e.timeStamp,stamp=Number.isFinite(ts)&&ts>=0&&ts<=now+1&&now-ts<60000?ts:null;
+  if(pending.length>=MAX_KEYS){pending.shift();invalidKeys++;}
+  pending.push({id:++count,key:e.key===' '?'Space':e.key,handlerAt:now,eventAt:stamp,dispatchMs:stamp===null?null:Math.max(0,now-stamp),valid:true});
+ });
+ function frame(t){
+  requestAnimationFrame(frame);
+  if(!foreground()){if(run||pending.length||awaitNext.length)invalidate('失去可見或焦點');return;}
+  if(rafAt!==null)rafGap=t-rafAt;rafAt=t;
+  dot.style.transform='translateX('+((Math.sin(t/320)+1)*.5*width).toFixed(2)+'px)';
+  let keyChanged=false;
+  if(awaitNext.length){const now=performance.now();for(const row of awaitNext)row.nextRAFMs=now-row.domAt;awaitNext=[];keyChanged=true;}
+  if(pending.length){const batch=pending;pending=[];for(const row of batch){
+    // Distinct visible update per input; multiple queued inputs can share one displayed frame.
+    response.textContent='按鍵回饋：'+row.id+' · '+row.key;response.classList.toggle('on',row.id%2===1);
+    const now=performance.now();row.domAt=now;row.handlerToDOMMs=now-row.handlerAt;row.eventToDOMMs=row.eventAt===null?null:Math.max(0,now-row.eventAt);row.nextRAFMs=null;row.sharedFrame=batch.length>1;if(row!==batch.at(-1))row.valid=false;rows.push(row);awaitNext.push(row);
+   }while(rows.length>MAX_KEYS)rows.shift();keyChanged=true;}
+  if(keyChanged)showKeys();
+  if(run){if(disruptions!==run.disruptions){finish('環境變更');return;}run.frames++;if(run.previous!==null)run.gaps.push(t-run.previous);run.previous=t;}
+ }
+ window.addEventListener('blur',()=>invalidate('失去焦點'));window.addEventListener('focus',showStatus);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidate('切至背景');else showStatus();});
+ window.addEventListener('resize',()=>{recalc();invalidate('視窗尺寸改變');});
+ const exportData=()=>({test:'cadence-mini-1',page:page(),measurement:lastResult,keys:rows.map(r=>({...r})),invalidKeys,pending:pending.length,disruptions,note:'DOM update is not physical display onset; sharedFrame indicates grouped input.'});
+ window.CADENCE_MINI={snapshot:exportData};
+ $('copy').addEventListener('click',async()=>{const text=JSON.stringify(exportData(),null,2);try{await navigator.clipboard.writeText(text);$('copy').textContent='已複製';}catch{const area=document.createElement('textarea');area.value=text;area.readOnly=true;area.style.width='100%';area.rows=8;document.querySelector('main').append(area);area.select();$('copy').textContent='請手動複製下方結果';}});
+ recalc();showStatus();showKeys();requestAnimationFrame(frame);
+ setInterval(showStatus,1000);
+})();
+</script>
+</body>
+</html>

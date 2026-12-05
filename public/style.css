@@ -126,3 +126,162 @@
 .volume-control input{width:80px;accent-color:#ffad68;cursor:pointer}
 @media(max-width:720px){.volume-control{font-size:0}.volume-control input{width:52px}.header-right{gap:7px}}
 @media(max-width:365px){.volume-control input{width:42px}}
+
+.garage-3d{background:#121b23;touch-action:none;border-radius:6px}.garage-tools{display:flex;align-items:center;gap:9px;margin:5px 0 12px}.garage-tools button{min-height:36px;padding:6px 12px}.garage-tools small{font-size:10px;color:#afc0cb}@media(max-width:720px){.garage-tools button{min-height:44px}}
+
+/* Unified Forge visual language: arena first, warm precision-machine accents. */
+:root{--bg:#0a0c0e;--bg2:#0e1216;--panel:#12161b;--border:#2b333a;--text:#e9edf0;--dim:#98a1a9;--orange:#e5a456;--gold:#e5a456;--cyan:#8ad9da}
+.background-fx{background:radial-gradient(ellipse at 50% 0%,#30353b33,transparent 60%)}
+.marquee[hidden]{display:none}.site-header{height:auto;min-height:72px;border-bottom:1px solid var(--border);max-width:1600px;padding:14px 22px}.brand-mark{border-radius:2px;width:11px;height:40px;border:0;background:var(--gold);box-shadow:none;transform:skew(-12deg)}.mark-disc,.mark-core{display:none}.brand-title{font-style:normal;font-size:32px;letter-spacing:-1.6px}.brand-sub,.version{color:var(--dim)}.header-right{flex-wrap:wrap;justify-content:flex-end;gap:9px}
+.layout{max-width:1600px;margin:12px auto;padding:0 18px;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}.stage-col{grid-column:1;grid-row:1}.left-col{grid-column:1;grid-row:2;display:block}.right-col{grid-column:2;grid-row:1/span 2}.left-col .roster{grid-template-columns:repeat(6,minmax(0,1fr));max-height:none}.selected-profile{display:block;margin-top:12px}.left-col .selected-art{max-height:100px}.section-heading{min-height:32px}.stage-frame{border-radius:3px;border:1px solid #363d43;box-shadow:none;background:#0c1015;aspect-ratio:1.55}.stage-frame:before{border-radius:3px;background:linear-gradient(180deg,#080a0c30,transparent 25%,transparent 78%,#080a0c40)}.corner-mark{display:none}.stage-header{height:auto;min-height:40px;margin-bottom:4px}.stage-title{font-weight:800;letter-spacing:.1px}.forge-camera{display:flex;align-items:center;justify-content:space-between;margin:4px 0 8px;color:var(--dim);font-size:10px;letter-spacing:.7px}.forge-camera select{width:auto;padding:5px 10px;color:var(--text);background:#1b232a;border:1px solid #3a444c;border-radius:3px}.panel,.top-card,.selected-profile,.customize-panel,.icon-btn{border-radius:3px;box-shadow:none;background:var(--panel)}.primary-btn,.start-btn{background:var(--gold);color:#121519;box-shadow:none;border-radius:3px}.hud-card{border-radius:3px;background:#10161cdd;min-width:0;max-width:none;backdrop-filter:none}.hud-meter.spin i{background:var(--pcolor)}.center-overlay{background:linear-gradient(90deg,#0a0c0ec9,#0a0c0e35);align-items:flex-start;text-align:left;padding:clamp(18px,5vw,60px)}.overlay-heading{font-size:clamp(25px,4vw,48px);text-shadow:none}.overlay-heading em{color:var(--gold)}.overlay-sub{text-align:left}.stage-col .bottom-strap{display:none}.touch-controller .touch-actions button{box-shadow:none!important}.event-toast{border-color:#b08a56;background:#11161bea}.stage-col>.touch-controller.active{background:#12161b;border-color:#2b333a;border-radius:3px}.left-col .top-card{min-height:105px}.volume-control{color:var(--dim)}
+@media(max-width:1080px){.layout{grid-template-columns:minmax(0,1fr) 270px}.left-col .roster{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:720px){.site-header{padding:10px 12px;gap:6px;flex-wrap:wrap}.brand-title{font-size:25px}.header-right{justify-content:flex-start;width:100%;gap:7px}.version{display:inline;font-size:9px}.volume-control{display:flex!important;gap:3px}.volume-control input{width:58px}.layout{display:flex;flex-direction:column;padding:0 8px;gap:12px}.stage-col{order:1}.right-col{order:2}.left-col{order:3}.stage-frame{aspect-ratio:1/1.05}.left-col .roster{grid-template-columns:repeat(3,minmax(0,1fr))}.stage-top-fighters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.hud-nums{display:block}.hud-nums span{display:block}.hud-card{padding:4px}.stage-frame .event-toast{bottom:8%}.center-overlay{padding:18px}.forge-camera{margin-bottom:5px}}
+
+/* RC1: separate the live telemetry and controls from the arena image. */
+.round-playing .stage-frame{overflow:visible;margin-top:0}
+.round-playing .stage-frame .stage-top-fighters{position:relative;inset:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:5px;background:#101519;z-index:5}
+.round-playing .stage-frame{overflow:hidden}
+.round-playing .stage-frame #stage3d,.round-playing .stage-frame #stage{top:0}
+.round-playing .stage-frame .hud-card{min-width:0;overflow:hidden;border-top:2px solid var(--pcolor)}
+.round-playing .stage-frame .hud-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.round-playing .stage-frame .hud-nums{font-variant-numeric:tabular-nums}
+.round-playing .stage-frame .impact-banner{pointer-events:none}
+.stage-col > .touch-controller .touch-actions button.cooling{opacity:.62;filter:saturate(.5)}
+.stage-col > .touch-controller .touch-actions button:disabled{opacity:.35}
+@media(max-width:720px),(hover:none) and (pointer:coarse){
+ .round-playing .stage-frame{aspect-ratio:1/1.05}
+ .round-playing .stage-frame .stage-top-fighters{position:absolute;left:0;right:0;top:0;padding:3px;gap:3px}
+ .round-playing .stage-frame .hud-card{padding:4px}
+ .round-playing .stage-frame .hud-nums{font-size:9px;line-height:1.3}
+ .round-playing .stage-frame .hud-name{font-size:10px}
+ .stage-col > .touch-controller.active{padding:7px 8px calc(8px + env(safe-area-inset-bottom,0px));gap:6px}
+ .stage-col > .touch-controller .touch-actions button{border-radius:5px;width:100%!important;min-width:0!important;height:52px!important;min-height:52px!important;box-shadow:none!important}
+ .stage-col > .touch-controller .touch-actions .touch-guard{background:#d4a15d!important;color:#17140e!important;border-color:#e2ba83!important}
+ .stage-col > .touch-controller .touch-actions .touch-guard small{color:#3b2d1d}
+ .stage-col > .touch-controller .touch-actions .touch-counter{background:#293943;color:#e4edf1;border-color:#607680}
+ .stage-col > .touch-controller .touch-actions .touch-burst{background:#432e2a;color:#ffe3ce;border-color:#ae7159}
+ .round-playing .stage-frame .anomaly-status{top:19%;padding:4px 9px;font-size:11px}
+ .round-playing .stage-frame .impact-banner{top:40%;font-size:clamp(18px,5vw,27px)}
+}
+
+/* RC1.1: layout is driven by device capability, not a 720px portrait breakpoint.
+   The battle canvas, telemetry, status and controls occupy distinct layout tracks. */
+[hidden]{display:none!important}
+.startup-status{display:grid;gap:4px;padding:10px;margin:10px 0 14px;border:1px solid #414b53;border-left:3px solid #c49b63;background:#10171c;font-size:12px;color:#d6dde1}
+.startup-heading{font-weight:750;color:#e4ba80;font-size:12px}
+.startup-status p{margin:3px 0;color:#c4cdd4;line-height:1.5}
+.startup-status.startup-ready{border-left-color:#809e8a;grid-template-columns:1fr}
+.startup-status.startup-ready p{color:#a6bbae}
+.startup-status button{min-height:44px}
+.stage-col > .stage-top-fighters{position:static;inset:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 0 4px;padding:0;pointer-events:none;min-width:0}
+.stage-col > .stage-top-fighters:empty{display:none}
+.stage-col > .stage-top-fighters .hud-card{min-width:0;width:auto;max-width:none;padding:5px;border-top:2px solid var(--pcolor);overflow:hidden}
+.stage-col > .stage-top-fighters .hud-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stage-col > .stage-top-fighters .hud-nums{font-variant-numeric:tabular-nums;display:flex;gap:3px;flex-wrap:wrap}
+.combat-status-strip{display:none;align-items:center;gap:6px;min-width:0;min-height:25px}
+.round-playing .combat-status-strip{display:flex}
+.combat-status-strip .impact-banner,.combat-status-strip .anomaly-status{position:static;inset:auto;transform:none;max-width:none;width:auto;min-width:0;pointer-events:none;text-align:left;letter-spacing:0;font-style:normal;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2;font-size:14px;padding:3px 6px;text-shadow:none;box-shadow:none;flex:1}
+.combat-status-strip .impact-banner{color:#f2c681;text-align:right;font-weight:800;opacity:0}
+.combat-status-strip .impact-banner.show{animation:none;opacity:1}
+.combat-status-strip .anomaly-status{font-size:11px;opacity:0}
+.combat-status-strip .anomaly-status.warning,.combat-status-strip .anomaly-status.active{opacity:1}
+.rotate-hint{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#24211b;border:1px solid #92734d;color:#f1d5aa;font-size:12px;padding:4px 7px;border-radius:3px;min-width:0}
+.rotate-hint button{border:1px solid #aa8658;color:#f3dec0;background:#3b3023;border-radius:3px;padding:4px 10px;min-height:44px;white-space:nowrap;cursor:pointer}
+.touch-device.round-playing{overflow:hidden;overscroll-behavior:none}
+.touch-device.round-playing .stage-col{position:fixed;z-index:40;inset:0;box-sizing:border-box;height:100vh;height:100dvh;max-height:100dvh;width:100%;min-width:0;padding:max(5px,env(safe-area-inset-top)) max(7px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left));background:#0a0e11;display:flex;flex-direction:column;gap:4px;overflow:hidden}
+.touch-device.round-playing .stage-col > .stage-header{flex:0 0 auto;min-height:30px;height:auto;margin:0;align-items:center}
+.touch-device.round-playing .stage-title{font-size:15px;margin:0}
+.touch-device.round-playing .stage-header .eyebrow{font-size:8px}
+.touch-device.round-playing .stage-timer strong{font-size:18px}
+.touch-device.round-playing .stage-timer #roundState{font-size:8px}
+.touch-device.round-playing .arena-roster-status{font-size:10px;max-width:180px}
+.touch-device.round-playing .forge-camera,.touch-device.round-playing .stage-foot,.touch-device.round-playing .bottom-strap{display:none}
+.touch-device.round-playing .stage-col > .stage-top-fighters{flex:0 0 auto;margin:0}
+.touch-device.round-playing .stage-col > .stage-top-fighters .hud-card{padding:3px 4px}
+.touch-device.round-playing .stage-col > .stage-top-fighters .hud-name{font-size:11px;line-height:1.2}
+.touch-device.round-playing .stage-col > .stage-top-fighters .hud-nums{font-size:9px;line-height:1.2}
+.touch-device.round-playing .stage-col > .combat-status-strip{flex:0 0 23px;min-height:23px}
+.touch-device.round-playing .stage-col > .stage-frame{flex:1 1 0;min-height:0;min-width:0;width:100%;height:auto;aspect-ratio:auto!important;overflow:hidden;margin:0}
+.touch-device.round-playing .stage-col > .touch-controller.active{display:flex!important;position:static;flex:0 0 auto;flex-direction:row;align-items:stretch;gap:5px;width:100%;min-width:0;padding:5px;margin:0;border:1px solid #41474b;border-radius:3px;box-shadow:none;background:#151a1e;pointer-events:auto}
+.touch-device.round-playing .touch-controller .target-zone{flex:1 1 0;display:flex;min-width:0;max-width:none;width:auto;align-items:stretch;margin:0;padding:0}
+.touch-device.round-playing .touch-controller .target-zone span{display:none}
+.touch-device.round-playing .touch-controller .target-zone .target-switch{display:flex;align-items:center;justify-content:center;width:100%;max-width:none;min-width:44px;min-height:48px;padding:4px;border-radius:4px;background:#293239;color:#f0f3f5;font-size:11px;line-height:1.15;overflow-wrap:anywhere;touch-action:manipulation}
+.touch-device.round-playing .touch-controller .touch-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:3 1 0;width:auto;min-width:0;gap:5px;align-items:stretch}
+.touch-device.round-playing .touch-controller .touch-actions button{box-sizing:border-box;width:100%!important;height:48px!important;min-width:44px!important;min-height:48px!important;max-width:none;border-radius:4px!important;box-shadow:none!important;padding:4px;font-size:13px;line-height:1.1;touch-action:manipulation}
+.touch-device.round-playing .touch-controller .touch-actions button small{display:block;font-size:10px}
+.touch-device.round-playing .touch-controller .touch-guard{background:#d4a15d!important;color:#17140e!important;border-color:#e2ba83!important}
+.touch-device.round-playing .touch-controller .touch-counter{background:#293943;color:#e4edf1;border-color:#607680}
+.touch-device.round-playing .touch-controller .touch-burst{background:#432e2a;color:#ffe3ce;border-color:#ae7159}
+.touch-device.round-playing .stage-frame .event-toast{bottom:3%;font-size:10px;max-width:90%;padding:3px 6px}
+@media(orientation:landscape) and (max-height:520px){
+ .touch-device.round-playing .stage-col{gap:3px}
+ .touch-device.round-playing .stage-col > .stage-header{min-height:27px}
+ .touch-device.round-playing .stage-col > .stage-top-fighters .hud-card{padding:2px 5px}
+ .touch-device.round-playing .stage-col > .stage-top-fighters .hud-nums{flex-wrap:nowrap}
+ .touch-device.round-playing .stage-col > .touch-controller.active{padding:3px 5px}
+ .touch-device.round-playing .stage-col > .combat-status-strip{flex-basis:22px;min-height:22px}
+}
+
+/* RC1.4: dedicated status track; no legacy transform/animation or child overflow. */
+.round-playing .stage-col > .combat-status-strip{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:stretch;gap:4px;box-sizing:border-box;height:30px;min-height:30px;max-height:30px;flex:0 0 30px;overflow:hidden;contain:layout paint}
+.round-playing .combat-status-strip > #impactBanner,.round-playing .combat-status-strip > #anomalyStatus{position:relative;inset:auto;transform:none;animation:none;box-sizing:border-box;display:block;align-self:stretch;height:100%;max-height:100%;min-height:0;min-width:0;max-width:100%;margin:0;padding:4px 6px;line-height:20px;font-size:12px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;border-radius:3px}
+.round-playing .combat-status-strip > #impactBanner.show{animation:none;transform:none}
+#stageFrame:focus{outline:none}
+@media(min-width:721px){body:not(.touch-device).round-playing .stage-col{overflow-anchor:none}body:not(.touch-device).round-playing .stage-frame{height:min( calc((100vw - 330px)/1.55),calc(100dvh - 160px));min-height:160px;max-height:calc(100dvh - 120px);aspect-ratio:auto}}
+.touch-device.round-playing .stage-col > .combat-status-strip{height:26px;min-height:26px;max-height:26px;flex-basis:26px}
+.touch-device.round-playing .combat-status-strip > #impactBanner,.touch-device.round-playing .combat-status-strip > #anomalyStatus{padding:2px 4px;line-height:20px;font-size:11px}
+
+/* RC1.5: keep the dismiss target stationary while the live HUD updates. */
+.touch-device.round-playing .stage-col > .rotate-hint{flex:0 0 56px;height:56px;min-height:56px;max-height:56px;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;overflow:hidden;animation:none;transition:none}
+.touch-device.round-playing #continuePortrait{height:44px;min-width:88px;min-height:44px;box-sizing:border-box;touch-action:manipulation;animation:none;transition:none;transform:none}
+.touch-device.round-playing .stage-col > .stage-top-fighters{flex-shrink:0}
+
+/* Optional read-only diagnostics: no layout shift, no per-frame DOM updates. */
+.render-diag-toggle{font-size:11px;white-space:nowrap}.render-diag-panel[hidden]{display:none!important}.render-diag-panel{position:fixed;top:8px;right:8px;width:min(530px,calc(100vw - 16px));max-height:70vh;overflow:auto;z-index:3000;background:#0c1522f2;color:#dce9f3;border:1px solid #54748a;border-radius:8px;padding:10px;box-shadow:0 8px 30px #0007;pointer-events:none}.render-diag-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.render-diag-heading button{pointer-events:auto}.render-diag-panel pre{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.6 ui-monospace,Consolas,monospace;color:#c1d4e5;user-select:text}.render-diag-panel:focus-within{pointer-events:auto}
+
+/* RC1.12: tiny foreground animation and bounded read-only cadence experiment. */
+.cadence-probe{margin-top:10px;padding-top:10px;border-top:1px solid #54748a60;pointer-events:auto}.cadence-probe>strong{font-size:12px}.cadence-probe>p{margin:4px 0 8px;color:#a9bed0;font-size:11px;line-height:1.5}.cadence-actions{display:flex;gap:8px;flex-wrap:wrap}.cadence-actions button{font-size:11px}.cadence-actions button:disabled{opacity:.45;cursor:default}.cadence-track{position:relative;width:124px;height:14px;margin:10px 0;background:#263747;border-radius:7px}.cadence-track[hidden]{display:none!important}.cadence-track>span{position:absolute;left:6px;top:3px;width:8px;height:8px;border-radius:50%;background:#8fe4f3;will-change:transform}.render-diag-panel{max-height:85vh}.cadence-probe pre{color:#dce9f3}
+
+/* Shared projected combat overlay: above both renderer canvases; never intercept input. */
+#combatCues{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:3;pointer-events:none}
+
+/* Optional launch practice: one compact panel outside the battle image. */
+.practice-panel{display:flex;align-items:center;flex-wrap:wrap;gap:7px 16px;padding:9px 11px;margin:7px 0;border:1px solid #414c53;background:#151c21;border-left:3px solid #c49b63;color:#dde5e7;min-width:0}
+.practice-copy{flex:1 1 220px;min-width:0}.practice-copy strong{font-size:13px;color:#e6c28d}.practice-copy p{margin:3px 0;font-size:12px;line-height:1.45}.practice-copy small{font-size:10px;color:#a7b1b5}.practice-copy p:empty{display:none}
+.practice-controls{display:flex;gap:6px;flex-wrap:wrap}.practice-controls button{min-height:40px;padding:7px 10px;white-space:normal}
+.touch-device.round-playing .stage-col > .practice-panel{flex:0 0 auto;flex-wrap:nowrap;margin:0;padding:3px 5px;gap:4px;max-height:76px;overflow:auto}
+.touch-device.round-playing .practice-copy{flex:1 1 auto}.touch-device.round-playing .practice-copy strong{font-size:10px}.touch-device.round-playing .practice-copy p{font-size:10px;line-height:1.3;margin:2px 0}.touch-device.round-playing .practice-controls{flex:0 0 auto}.touch-device.round-playing .practice-controls button{font-size:10px;min-height:40px;padding:3px 6px}
+
+/* RC1.17 — arena-first. UI belongs beside the stage, not over the metal bowl. */
+.background-fx{display:none}.site-header{min-height:54px;padding:8px 18px}.brand-title{font-size:25px}.brand-mark{height:28px;width:8px}.brand-sub{font-size:9px}.header-right{gap:12px}.header-right .version{font-size:9px}
+.settings-fold{position:relative}.settings-fold>summary,.workshop-fold>summary,.connection-fold>summary,.roster-fold>summary{cursor:pointer;list-style:none;color:#d9e0e1;font-weight:700;font-size:12px;padding:10px 9px;border-bottom:1px solid #434b4e;background:#1b2226;min-height:38px}.settings-fold>summary::-webkit-details-marker,.workshop-fold>summary::-webkit-details-marker,.connection-fold>summary::-webkit-details-marker,.roster-fold>summary::-webkit-details-marker{display:none}.settings-fold>summary::after,.workshop-fold>summary::after,.connection-fold>summary::after,.roster-fold>summary::after{content:' +';float:right;color:#c7a474;margin-left:12px}details[open]>summary::after{content:' −'}
+.settings-body{position:absolute;z-index:35;top:100%;right:0;width:min(320px,90vw);background:#171e23;border:1px solid #505a5d;padding:12px;display:flex;flex-direction:column;align-items:stretch;gap:12px;box-shadow:0 8px 16px #0005}.settings-body .volume-control{display:flex!important;justify-content:space-between}.settings-body select{min-width:130px}.settings-body button{min-height:40px}
+.workshop-fold,.connection-fold,.roster-fold{margin:8px 0;border:1px solid #3c4549}.workshop-fold .customize-panel{margin:0;border:0;background:transparent}.connection-fold .startup-status{margin:0;border:0}.roster-fold[open]{padding-bottom:10px}.roster-fold[open]>*:not(summary){margin:8px}.room-panel{padding:11px}.bottom-strap,.mobile-help,.live-panel{display:none!important}.event-panel{opacity:.85}.stage-col .stage-header{margin:0;min-height:36px}.stage-header .eyebrow{font-size:9px;letter-spacing:1.2px}.stage-col .forge-camera{margin:2px 0 5px}
+.stage-frame{border:1px solid #555d5c;background:#111719;box-shadow:none;border-radius:2px}.stage-frame:before{display:none}.stage-col .match-command{position:static;inset:auto;transform:none;background:#1a2225;border:1px solid #404b4d;box-shadow:none;border-radius:2px;padding:9px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;text-align:left;gap:2px 14px;align-items:center;justify-content:stretch;margin:6px 0}.match-command.hidden{display:none!important}.match-command .overlay-heading{font-size:18px;line-height:1.25;margin:0;font-style:normal;text-shadow:none;letter-spacing:0}.match-command .overlay-sub{font-size:12px;color:#aebdc0;margin:0;max-width:none;line-height:1.4}.match-command .big-btn{grid-column:2;grid-row:1/span 2;margin:0;min-height:44px;padding:9px 14px;font-size:13px;border-radius:2px;box-shadow:none;white-space:normal}.match-command.match-results{grid-template-columns:minmax(0,1fr) auto;gap:7px 14px}.match-command.match-results .overlay-heading{grid-column:1/-1}.match-command.match-results .overlay-sub{grid-row:2}.match-command.match-results .big-btn{grid-row:2}.result-list{width:100%;display:grid;gap:2px}.result-row{display:grid;grid-template-columns:24px minmax(0,1fr) minmax(90px,auto);gap:8px;align-items:center;padding:4px 6px;border-bottom:1px solid #41484a;color:#d1dadc;font-size:12px}.result-row b{font-variant-numeric:tabular-nums;font-size:14px;color:#c9a577}.result-row small{font-size:10px;text-align:right;color:#aab5b8}.result-row.own-result{background:#303632;border-left:2px solid #d3ad72}
+.stage-col > .stage-top-fighters .hud-card{border:0;border-left:2px solid var(--pcolor);border-radius:0;box-shadow:none;background:#1c2427;padding:4px 7px;backdrop-filter:none}.hud-card.me{outline:none;box-shadow:none}.hud-card.dead{opacity:.6}.hud-card .hud-name{font-size:11px}.hud-card .hud-nums{font-size:10px}.hud-meter,.hud-meter i{border-radius:0;box-shadow:none}.stage-foot{margin:4px 0;padding:4px 0}.stage-foot .battle-tip{font-size:11px;color:#a9b4b6}.control-caption{display:none}.top-card,.panel,.customize-panel,.selected-profile,.garage-3d,.practice-panel,.primary-btn,.secondary-btn,.start-btn{box-shadow:none!important;border-radius:2px}.top-card .top-disc{box-shadow:none!important}.practice-panel{margin:6px 0;padding:7px 9px}.return-ready{outline:2px solid #a6c4a7!important;outline-offset:-3px}.stage-frame .event-toast{display:none}
+@media(min-width:721px){body:not(.touch-device) .layout{grid-template-columns:minmax(0,1fr) 248px;gap:12px;margin-top:8px}body:not(.touch-device) .stage-frame{aspect-ratio:1.55}body:not(.touch-device).round-playing .stage-frame{height:min(calc((100vw - 290px)/1.55),calc(100dvh - 158px));max-height:calc(100dvh - 115px);aspect-ratio:auto}}
+@media(max-width:720px){.site-header{padding:7px 9px;min-height:48px;flex-wrap:nowrap}.header-right{width:auto;gap:5px}.header-right .live-tag{font-size:10px}.header-right .version,.brand-sub{display:none}.brand-title{font-size:20px}.brand-mark{height:24px}.layout{margin-top:4px;gap:8px}.stage-col .match-command{padding:7px 8px;gap:4px 8px}.match-command .overlay-heading{font-size:15px}.match-command .big-btn{font-size:12px;padding:7px 9px}.match-command.match-results{grid-template-columns:1fr}.match-command.match-results .big-btn{grid-column:1;grid-row:3}.match-command .result-row{font-size:12px}.settings-body{right:0}.stage-col .forge-camera{margin:0}.roster-fold[open]>*:not(summary){margin:6px}}
+.touch-device.round-playing .stage-col > .match-command{display:none!important}.touch-device.round-playing .stage-col > .touch-controller.active{background:#1b2226;border:1px solid #4b5354;position:static;flex-shrink:0}.touch-device.round-playing .stage-col > .stage-frame{min-height:0;flex:1 1 0}
+
+/* RC1.18: battle text is optional, never a prerequisite for reading contact. */
+.combat-text-control{display:flex;align-items:center;gap:7px;font-size:12px;color:#d4dddc;min-height:32px}.combat-text-control input{width:17px;height:17px;accent-color:#d4a86e}.combat-text-off .event-panel,.combat-text-off #impactBanner,.combat-text-off #eventToast{display:none!important}.combat-text-off.pure-competition .combat-status-strip{display:none!important}.lock-ready{color:#f3d397!important}.touch-controller .target-switch.lock-ready{border-color:#c9a469!important;color:#f3d397!important}
+
+/* RC1.19: desktop combat is pinned before first paint, with an explicit
+   flexible stage track. Header/HUD insertion cannot push it out of view.
+   Leave the existing touch-device layout and controls untouched. */
+@media(min-width:721px){
+ body:not(.touch-device).round-playing{overflow:hidden;overflow-anchor:none}
+ body:not(.touch-device).round-playing .site-header{position:fixed;inset:0 0 auto;height:60px;min-height:60px;max-height:60px;background:#0a0e11;z-index:40}
+ body:not(.touch-device).round-playing .layout{position:fixed;inset:60px max(12px,calc((100vw - 1564px)/2)) 0;max-width:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr) 248px;grid-template-rows:minmax(0,1fr);gap:12px;overflow:hidden}
+ body:not(.touch-device).round-playing .left-col{display:none}
+ body:not(.touch-device).round-playing .right-col{grid-column:2;grid-row:1;max-height:100%;min-height:0;overflow:auto;overscroll-behavior:contain}
+ body:not(.touch-device).round-playing .stage-col{grid-column:1;grid-row:1;position:relative;height:100%;min-height:0;max-height:100%;box-sizing:border-box;background:#0a0e11;display:flex;flex-direction:column;gap:4px;padding:4px 0;overflow:hidden}
+ @media(max-height:480px){body:not(.touch-device).round-playing .stage-col>.stage-foot{display:none}body:not(.touch-device).round-playing .stage-col>.forge-camera{margin:0}}
+ body:not(.touch-device).round-playing .stage-col>.stage-frame{flex:1 1 0;width:100%;height:auto;min-height:0;max-height:none;aspect-ratio:auto;overflow:hidden;margin:0}
+ body:not(.touch-device).round-playing .stage-col>.stage-header,body:not(.touch-device).round-playing .stage-col>.forge-camera,body:not(.touch-device).round-playing .stage-col>.stage-top-fighters,body:not(.touch-device).round-playing .stage-col>.stage-foot,body:not(.touch-device).round-playing .stage-col>.practice-panel{flex:0 0 auto;min-width:0}
+ body:not(.touch-device).round-playing .stage-col>.stage-top-fighters{height:45px;min-height:45px;max-height:45px;margin:0;overflow:hidden}
+ body:not(.touch-device).round-playing .stage-col>.stage-top-fighters:empty{display:grid}
+ body:not(.touch-device).round-playing .stage-col>.match-command{display:none!important}
+ body:not(.touch-device).round-playing .stage-col>.stage-foot{margin:0;padding:2px 4px}
+ body:not(.touch-device).round-playing .stage-col>.practice-panel:not([hidden]){max-height:76px;overflow:auto}
+}

@@ -1,0 +1,249 @@
+name: Forge Zero Visual Lab (isolated)
+on:
+  pull_request:
+    paths:
+      - 'labs/forge-zero/**'
+      - 'public/**'
+      - 'physics3d.js'
+      - 'server.js'
+      - 'scripts/test-nextgen.mjs'
+      - '.github/workflows/forge-zero-visual.yml'
+concurrency:
+  group: forge-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  visual:
+    if: startsWith(github.head_ref, 'lab/forge-zero') && contains(github.event.pull_request.labels.*.name, 'visual-lab-audit')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: labs/forge-zero
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run check && node scripts/test-battle.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run capture
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-zero-visual-captures
+          path: labs/forge-zero/captures/
+          retention-days: 7
+
+  multiplayer:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'multiplayer-audit')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - name: Single foreground desktop public comparison (retained opt-in baseline)
+        if: contains(github.event.pull_request.labels.*.name, 'entry-baselines')
+        run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_MODE: solo
+          QA_OUT: captures-nextgen/solo
+          QA_URL: https://spin-break-forge-rc1.onrender.com
+          QA_EXPECT_VERSION: '11.0-rc1.15'
+      - name: Short public four-browser entry gate (retained opt-in baseline)
+        if: contains(github.event.pull_request.labels.*.name, 'entry-baselines') && !cancelled()
+        run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_MODE: start
+          QA_OUT: captures-nextgen/entry-gate
+          QA_URL: https://spin-break-forge-rc1.onrender.com
+          QA_EXPECT_VERSION: '11.0-rc1.15'
+      - name: One public four-browser input and event audit
+        if: success()
+        run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_OUT: captures-nextgen/full-match
+          QA_URL: https://spin-break-forge-rc1.onrender.com
+          QA_EXPECT_VERSION: '11.0-rc1.15'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc19-qa-input-event-audit
+          path: captures-nextgen/
+          retention-days: 7
+
+  impact-recording:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'impact-recording')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_MODE: record
+          QA_EXPECT_VERSION: '11.0-rc1.15'
+      - if: always()
+        name: Install FFmpeg for independent media conversion
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - if: always()
+        name: Audit raw recording and convert sampled impacts
+        run: node labs/forge-zero/scripts/convert-impact-evidence.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc17-real-impact-audio-video
+          path: captures-nextgen/
+          retention-days: 7
+
+  performance:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'performance-isolation')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node scripts/test-rigid-batch.mjs
+      - run: node labs/forge-zero/scripts/profile-arena.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc17-foreground-performance
+          path: captures-nextgen/performance.json
+          retention-days: 7
+
+  rotor-batch:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'rotor-batch-baseline')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node scripts/test-rigid-batch.mjs
+      - run: node labs/forge-zero/scripts/profile-rotor-batch.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc110-rotor-batch-live
+          path: captures-nextgen/rotor-batch/
+          retention-days: 7
+
+  guard-pass:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'guard-pass-baseline')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/profile-guard-pass.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc112-guard-pass-cadence
+          path: captures-nextgen/guard-pass/
+          retention-days: 7
+
+  contact-readability:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    strategy:
+      fail-fast: false
+      matrix:
+        # RC1.20 software 3D audit completed in run 47331369793.
+        # Re-enable when needed via the optional software-3d-audit PR label.
+        mode: [desktop2d, phone2d, desktop3d]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-contact-readability.mjs
+        env:
+          QA_MODE: ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc132-contact-${{ matrix.mode }}
+          path: captures-nextgen/contact-readability/
+          retention-days: 7
+
+  opening-routes:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [desktop2d, phone2d]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js && node scripts/test-opening-routes.cjs && node scripts/test-combat-readability.cjs
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-opening-routes.mjs
+        env:
+          QA_MODE: ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc134-opening-${{ matrix.mode }}
+          path: captures-nextgen/opening-routes/
+          retention-days: 7
+
+  opening-decision:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-charge-choice.mjs
+        env:
+          QA_MODE: desktop2d
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc139-choice
+          path: captures-nextgen/opening-routes/
+          retention-days: 7
