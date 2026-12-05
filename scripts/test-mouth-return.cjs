@@ -12,7 +12,7 @@ function compile(ref,shift=0,offset=0){
  const req=m.require.bind(m);m.require=id=>id==='./public/colosseum-layout.js'?layout.exports:req(id);
  let src=source(ref,'physics3d.js');
  src=src.replace('spinStop(r,p);if(p.railPrep','spinStop(r,p);if(p.id==="you")callbacks.probe(r,p);if(p.railPrep');
- if(ref===refs.broken)src=src.replace('const mouth=phy.mouthColliders.get(c.collider1())||phy.mouthColliders.get(c.collider2());','const mouth=phy.mouthColliders.get(c.collider1())||phy.mouthColliders.get(c.collider2());if(mouth&&who.id==="you")callbacks.mouth(r,mouth,impulse);');
+ if(src.includes('const mouth=phy.mouthColliders'))src=src.replace('const mouth=phy.mouthColliders.get(c.collider1())||phy.mouthColliders.get(c.collider2());','const mouth=phy.mouthColliders.get(c.collider1())||phy.mouthColliders.get(c.collider2());if(mouth&&who.id==="you")callbacks.mouth(r,mouth,impulse);');
  m._compile(src,filename);return m.exports;
 }
 async function trial(label,ref,shift,roster,offset=0){
@@ -26,4 +26,4 @@ async function trial(label,ref,shift,roster,offset=0){
  return {label,shift,offset,release,armed,invalid:p.railPrep?.invalid||false,maxHeight:Math.max(...probe.map(v=>v.height)),releasePose:probe.filter(v=>v.t<=3.13334).at(-1),minAxis:Math.min(...probe.map(v=>v.axisY)),bad,contacts,around:probe.filter(v=>v.t>=2.93&&v.t<=3.1667).filter((_,i)=>i%3===0)};
  }finally{engine.free(r)}
 }
-(async()=>{for(const [rosterName,roster] of [['fixed',P.RIVALS],['alternate-fixed',P.SIDE_RIVALS]]){for(const [label,ref,shift,offset] of [['RC1.43',refs.old,0,0],['RC1.44-broken',refs.broken,0,0],['endpoint+.20',refs.broken,.20,0],['offset+.25',refs.broken,0,.25],['offset+.35',refs.broken,0,.35],['offset+.45',refs.broken,0,.45],['offset+.55',refs.broken,0,.55],['offset+.25-end+.20',refs.broken,.20,.25]]){const r=await trial(label,ref,shift,roster,offset);console.log('RC144_DIAG '+JSON.stringify({rosterName,...r}));}}})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{for(const [rosterName,roster] of [['fixed',P.RIVALS],['alternate-fixed',P.SIDE_RIVALS]]){const rows=[];for(const [label,ref] of [['RC1.43',refs.old],['RC1.44-broken',refs.broken],['RC1.44-fixed','HEAD']]){const r=await trial(label,ref,0,roster);rows.push(r);console.log('RC144_DIAG '+JSON.stringify({rosterName,...r}));}const [old,broken,fixed]=rows;assert(old.armed&&old.release&&!old.invalid);assert(broken.armed&&broken.release&&broken.invalid&&broken.contacts.length>0);assert(fixed.armed&&fixed.release&&!fixed.invalid&&fixed.bad.length===0);assert(fixed.maxHeight<=old.maxHeight+.05);assert(Math.hypot(fixed.release.x-old.release.x,fixed.release.y-old.release.y)<.05);assert(Math.hypot(fixed.release.vx-old.release.vx,fixed.release.vy-old.release.vy)<.05);}console.log('RC144_CLEARANCE_PASS original-invalid-reproduced=true legal-return-restored=true no-rule-relaxation=true');})().catch(e=>{console.error(e);process.exitCode=1});
