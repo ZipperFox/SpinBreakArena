@@ -4,7 +4,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.SPINBREAK_COLOSSEUM_LAYOUT=api;})(typeof window==='undefined'?null:window,function(){
  'use strict';
  const P=Math.PI,TAU=P*2;
- const shapes=[];
+ const shapes=[],mouthPosts=[];
  const poly=(material,points)=>shapes.push({material,points});
  const box=(material,x,z,w,d)=>poly(material,[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]]);
  const mirror=(sign,points,axis)=>points.map(([x,z])=>axis==='z'?[x,z*sign]:[x*sign,z]);
@@ -44,9 +44,22 @@
   for(const s of [-1,1])strip('flowEtch',[sign*4.86,s*.62],[sign*4.37,s*.35],.045);
   for(const side of [-1,1]){strip('flowEtch',[sign*4.98,side*.66],[sign*5.54,side*1.13],.075);strip('flowEtch',[sign*5.54,side*1.13],[sign*6.25,side*1.48],.075);strip('guardSeam',[sign*5.12,side*.82],[sign*5.27,side*1.16],.10);}for(let i=0;i<3;i++){const x=5.42+i*.54;poly('laneChevron',mx([[x-.25,0],[x+.13,-.49],[x+.36,-.49],[x-.03,0],[x+.36,.49],[x+.13,.49]]));}
  }
- const colors={returnBed:'#172b30',returnShoulder:'#46585d',returnEdge:'#8eaaac',returnBevel:'#70898b',guardSeam:'#202a2e',flowEtch:'#657e80',guardBase:'#3e4a50',guardEdge:'#9da9ad',guardRim:'#586970',guardBolt:'#cbd0cc',exitDark:'#13191d',exitShoulder:'#725b43',hazardDark:'#121619',hazardLight:'#bd985b',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
+ // RC1.44: four mirror-symmetric steel guard ends. Shared footprint is
+ // the real Rapier cylinder layout, not a decorative barrier in the throat.
+ for(const sign of [-1,1])for(const zsign of [-1,1]){
+  const pts=[[5.47,1.38],[5.15,1.45],[4.83,1.53],[4.51,1.64],[4.21,1.79]];
+  for(const [x,z] of pts){const cx=sign*x,cz=zsign*z,r=.225;mouthPosts.push({x:cx,z:cz,r,halfHeight:1.68,y:1.50});const outline=Array.from({length:16},(_,i)=>[cx+r*Math.cos(i*TAU/16),cz+r*Math.sin(i*TAU/16)]);poly('mouthSteel',outline);poly('mouthCap',outline.map(([a,b])=>[cx+(a-cx)*.64,cz+(b-cz)*.64]));}
+  // Continuous brushed edge lane: follows the inner shoulder around the bend.
+  const edge=[[4.36,.15],[3.89,.70],[3.44,1.38],[2.98,2.04],[2.63,2.56]].map(([x,z])=>[sign*x,zsign*z]);
+  for(let i=1;i<edge.length;i++){strip('edgeBed',edge[i-1],edge[i],.18);strip('edgeTrack',edge[i-1],edge[i],.055);}
+  // A separate interrupted inward cut seam terminates at a flush crossing.
+  const cut=[[4.10,.22],[3.38,.32],[2.64,.51],[1.92,.75]].map(([x,z])=>[sign*x,zsign*z]);
+  for(let i=1;i<cut.length;i++){const a=cut[i-1],b=cut[i],dx=b[0]-a[0],dz=b[1]-a[1];strip('cutTrack',[a[0]+dx*.12,a[1]+dz*.12],[a[0]+dx*.79,a[1]+dz*.79],.075);}
+  const x=sign*1.92,z=zsign*.75;for(const k of [-1,1]){strip('cutTrack',[x+k*.19,z-.17],[x+k*.19,z+.17],.05);}
+ }
+ const colors={mouthSteel:'#49585b',mouthCap:'#96a7a6',edgeBed:'#223a3d',edgeTrack:'#82a7a6',cutTrack:'#b39a70',returnBed:'#172b30',returnShoulder:'#46585d',returnEdge:'#8eaaac',returnBevel:'#70898b',guardSeam:'#202a2e',flowEtch:'#657e80',guardBase:'#3e4a50',guardEdge:'#9da9ad',guardRim:'#586970',guardBolt:'#cbd0cc',exitDark:'#13191d',exitShoulder:'#725b43',hazardDark:'#121619',hazardLight:'#bd985b',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
  // Draw in original world coordinates (40 pixels per metre), directly on
  // the existing canvas. Polygon silhouettes carry meaning without text/color.
  function draw2D(ctx){ctx.save();ctx.scale(40,40);for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}ctx.restore();}
- return {shapes,colors,draw2D};
+ return {shapes,colors,mouthPosts,draw2D};
 });
