@@ -302,7 +302,7 @@
      // The selected impulse vector, not a predicted trajectory or hit cue.
      const raw=state.authoritative||s,own=fighter(raw,state.ownId),q=fighter(raw,state.targetId),aim=state.chargeAim;
      const manual=Number.isInteger(aim)&&aim>=0&&aim<8;
-     const target=q?.alive?q:!state.targetId?raw?.fighters?.filter(f=>f.alive&&f.id!==state.ownId).sort((a,b)=>len(a.x-own.x,a.y-own.y)-len(b.x-own.x,b.y-own.y))[0]:null;
+     const target=q?.alive?q:!state.targetId&&own?raw?.fighters?.filter(f=>f.alive&&f.id!==state.ownId).sort((a,b)=>len(a.x-own.x,a.y-own.y)-len(b.x-own.x,b.y-own.y))[0]:null;
      if(own?.chargeAvailable===true&&!own.rail&&!own.actionBlocked&&now-lastSimProgress<=250&&(!state.targetId||target)&&attempt?.status!=='pending'){
       const d=manual?{x:Math.cos(aim*Math.PI/4),y:Math.sin(aim*Math.PI/4)}:target&&norm(target.x+target.vx*.12-own.x,target.y+target.vy*.12-own.y);
       if(d){const start=P(add(me,d,33)),end=P(add(me,d,51));if(start&&end){ctx.globalAlpha=manual?.96:.62;arrow(start,end,'#101518',5);arrow(start,end,manual?'#e2cfaa':'#aab9b8',2.4);last.chargeAim={mode:manual?'cut':'direct',aim:manual?aim:null,heading:d,target:target?.id||null,sampleTime:raw.time};}}
