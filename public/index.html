@@ -102,6 +102,7 @@
         <div class="arena-picker"><label class="field-label" for="arenaSelect">決戰場地 / ARENA</label><select id="arenaSelect" disabled><option>王者競技場</option></select><div class="arena-description" id="arenaDescription">每座競技場都有不同的戰鬥規則。</div></div>
         <div class="chaos-picker"><label class="field-label" for="chaosSelect">隨機場地異變 / ARENA EVENTS</label><select id="chaosSelect" disabled><option value="on">開啟 · 黑洞、碎片雨與風暴</option><option value="off">關閉 · 純競技</option></select><p>開啟後會有預警再發生異變；不會直接判定淘汰。</p></div>
         <div class="bots-picker"><div><label class="field-label" for="botCount">電腦對手 / AI RIVALS</label><small>可單人練習，最多 4 人同場</small></div><select id="botCount" disabled><option value="1">1 位</option></select></div>
+        <div class="arena-picker hidden" id="launchRoutePanel"><label class="field-label" for="launchRoute">王者競技場 · 起手路線</label><select id="launchRoute"><option value="custom">自訂發射</option><option value="central">中央切入 · +35°</option><option value="side">側導槽迴旋 · −30°</option></select><div class="arena-description" id="launchRouteHint">發射前選擇路線；碰撞與回場仍由實際物理決定。</div></div>
         <button class="start-btn" id="btnStart" disabled>LET IT RIP! <small>開始戰鬥</small><span>➤</span></button>
         <button class="secondary-btn full hidden" id="btnAgain">重新選角 / 再戰一場</button>
         <button class="leave-btn hidden" id="btnLeave">離開房間</button>
