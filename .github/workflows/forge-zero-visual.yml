@@ -236,6 +236,8 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs
+      - run: git fetch --no-tags --depth=1 origin 354a3a28335e055026dd823cae0af9a737b865c7 066e159b728fa0475bd03ac60ca73f02b3685057
+      - run: node scripts/test-mouth-return.cjs
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
       - run: node labs/forge-zero/scripts/verify-charge-choice.mjs
