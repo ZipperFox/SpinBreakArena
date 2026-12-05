@@ -11,7 +11,7 @@
  const strip=(m,a,b,w)=>{const dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz),nx=-dz/l*w/2,nz=dx/l*w/2;poly(m,[[a[0]+nx,a[1]+nz],[b[0]+nx,b[1]+nz],[b[0]-nx,b[1]-nz],[a[0]-nx,a[1]-nz]]);};
  const arc=(material,r0,r1,a,b)=>{const pts=[],n=Math.max(4,Math.ceil((b-a)*r1*5));for(let i=0;i<=n;i++){const t=a+(b-a)*i/n;pts.push([r1*Math.cos(t),r1*Math.sin(t)]);}for(let i=n;i>=0;i--){const t=a+(b-a)*i/n;pts.push([r0*Math.cos(t),r0*Math.sin(t)]);}poly(material,pts);};
  // Solid segmented perimeter plating only in actual guard sectors.
- for(let i=0;i<4;i++){const a=i*P/2+.22,b=(i+1)*P/2-.22;arc('guardBase',5.47,6.16,a,b);arc('guardEdge',5.65,5.82,a,b);arc('guardRim',6.04,6.15,a,b);for(let j=0;j<7;j++){const t=a+(b-a)*(j+.5)/7;arc('guardBolt',5.91,6.01,t-.028,t+.028);}}
+ for(let i=0;i<4;i++){const a=i*P/2+.22,b=(i+1)*P/2-.22;arc('guardBase',5.47,6.16,a,b);arc('guardEdge',5.65,5.82,a,b);arc('guardRim',6.04,6.15,a,b);for(let j=0;j<7;j++){const t=a+(b-a)*(j+.5)/7;arc('guardBolt',5.91,6.01,t-.028,t+.028);if(j>0)strip('guardSeam',[5.48*Math.cos(t),5.48*Math.sin(t)],[6.03*Math.cos(t),6.03*Math.sin(t)],.045);}for(let j=0;j<6;j++){const t=a+(b-a)*(j+.5)/6;arc('flowEtch',5.50,5.55,t-.035,t+.035);}}
  for(const sign of [-1,1]){
   const mz=p=>mirror(sign,p,'z'),mx=p=>mirror(sign,p,'x');
   // Open, tapered exit throat: no cross-wall. Flat dark plate and broken
@@ -36,9 +36,9 @@
    strip('laneEdge',mx([[6.22,side*1.76],[6.85,side*.97]])[0],mx([[6.22,side*1.76],[6.85,side*.97]])[1],.12);
    for(let i=0;i<4;i++)strip('laneGroove',[sign*(5.62+i*.29),side*.90],[sign*(5.62+i*.29),side*1.24],.065);
   }
-  for(let i=0;i<3;i++){const x=5.42+i*.54;poly('laneChevron',mx([[x-.25,0],[x+.13,-.49],[x+.36,-.49],[x-.03,0],[x+.36,.49],[x+.13,.49]]));}
+  for(const side of [-1,1]){strip('flowEtch',[sign*4.98,side*.66],[sign*5.54,side*1.13],.075);strip('flowEtch',[sign*5.54,side*1.13],[sign*6.25,side*1.48],.075);strip('guardSeam',[sign*5.12,side*.82],[sign*5.27,side*1.16],.10);}for(let i=0;i<3;i++){const x=5.42+i*.54;poly('laneChevron',mx([[x-.25,0],[x+.13,-.49],[x+.36,-.49],[x-.03,0],[x+.36,.49],[x+.13,.49]]));}
  }
- const colors={guardBase:'#3e4a50',guardEdge:'#9da9ad',guardRim:'#586970',guardBolt:'#cbd0cc',exitDark:'#13191d',exitShoulder:'#725b43',hazardDark:'#121619',hazardLight:'#bd985b',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
+ const colors={guardSeam:'#202a2e',flowEtch:'#657e80',guardBase:'#3e4a50',guardEdge:'#9da9ad',guardRim:'#586970',guardBolt:'#cbd0cc',exitDark:'#13191d',exitShoulder:'#725b43',hazardDark:'#121619',hazardLight:'#bd985b',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
  // Draw in original world coordinates (40 pixels per metre), directly on
  // the existing canvas. Polygon silhouettes carry meaning without text/color.
  function draw2D(ctx){ctx.save();ctx.scale(40,40);for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}ctx.restore();}
