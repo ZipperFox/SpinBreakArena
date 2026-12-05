@@ -193,13 +193,14 @@ function broadcastFrame(r){
 function railPrepValid(r,p){return r.status==='playing'&&r.arena==='colosseum'&&!r.practice&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.spin>=13&&p.chargeCd<=0&&p.stunUntil<=r.age;}
 function railPrepReply(r,p,q,status,reason,extra={}){const member=r.players.find(x=>x.id===p.id&&x.connected&&x.ws);if(member)send(member.ws,{t:'charge_ack',code:r.code,round:r.round,requestId:q.requestId,requested:q.requested,aim:q.aim,accepted:status==='accepted',prepared:status==='prepared',cancelled:status==='cancelled',at:+r.age.toFixed(4),reason,...extra});}
 function prepareRail(r,p,q){const lane=p.railExitObservation;
- if(!railPrepValid(r,p)||p.railTimer<=0||!lane||p.railPrep||q.aim===null||!q.requested||!r.fighters.some(x=>x.id===q.requested&&x.id!==p.id&&x.alive))return false;
- p.railPrep={...q,side:lane.side,enteredAt:lane.enteredAt,at:r.age,expiresAt:r.age+1.1,releaseAt:null};railPrepReply(r,p,p.railPrep,'prepared','queued',{expiresAt:+p.railPrep.expiresAt.toFixed(4),spinEnergy:p.spinEnergy,chargeCd:p.chargeCd});return true;
+ if(!railPrepValid(r,p)||p.railTimer<=0||!lane||p.railPrep||q.aim===null)return false;
+ const rivals=r.fighters.filter(x=>x.id!==p.id&&x.alive),target=q.requested?rivals.find(x=>x.id===q.requested):rivals.sort((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)-Math.hypot(b.x-p.x,b.y-p.y))[0];if(!target)return false;
+ p.railPrep={...q,target:target.id,side:lane.side,enteredAt:lane.enteredAt,at:r.age,expiresAt:r.age+1.1,releaseAt:null};railPrepReply(r,p,p.railPrep,'prepared','queued',{expiresAt:+p.railPrep.expiresAt.toFixed(4),spinEnergy:p.spinEnergy,chargeCd:p.chargeCd});return true;
 }
 function processRailPrep(r){for(const p of r.fighters){const q=p.railPrep;if(!q)continue;
- const member=r.players.find(x=>x.id===p.id&&x.connected&&x.ws),valid=member&&railPrepValid(r,p)&&!q.invalid&&r.age<=q.expiresAt&&r.fighters.some(x=>x.id===q.requested&&x.id!==p.id&&x.alive);
+ const member=r.players.find(x=>x.id===p.id&&x.connected&&x.ws),valid=member&&railPrepValid(r,p)&&!q.invalid&&r.age<=q.expiresAt&&r.fighters.some(x=>x.id===q.target&&x.id!==p.id&&x.alive);
  if(!valid||q.releaseAt===null&&!p.railExitObservation){p.railPrep=null;railPrepReply(r,p,q,'cancelled','expired-or-invalid');continue;}
- if(q.releaseAt!==null){p.railPrep=null;if(p.railTimer>0){railPrepReply(r,p,q,'cancelled','still-guided');continue;}const before=p.spinEnergy,accepted=charge(r,p,q.requested,q.aim);railPrepReply(r,p,q,accepted?'accepted':'cancelled',accepted?'rail-executed':'blocked',{releaseAt:q.releaseAt,spinBefore:before,spinAfter:p.spinEnergy,chargeCd:p.chargeCd});}
+ if(q.releaseAt!==null){p.railPrep=null;if(p.railTimer>0){railPrepReply(r,p,q,'cancelled','still-guided');continue;}const before=p.spinEnergy,accepted=charge(r,p,q.target,q.aim,q.requested);railPrepReply(r,p,q,accepted?'accepted':'cancelled',accepted?'rail-executed':'blocked',{releaseAt:q.releaseAt,spinBefore:before,spinAfter:p.spinEnergy,chargeCd:p.chargeCd});}
  }}
 function tickRoom(r,dt){
  if(r.status!=='playing')return;
@@ -208,7 +209,7 @@ function tickRoom(r,dt){
  if(r.status==='playing'&&r.practice){const p=r.fighters.find(x=>x.id===r.host);PRACTICE.observeRail(r.practice.progress,p,r.age);if(!p?.alive||r.age>=PRACTICE.SECONDS){finish(r,!p?.alive?'玩家已淘汰':'練習時間結束');return;}}
  if(r.status==='playing')broadcastFrame(r);
 }
-function charge(r,p,id,aim=null){if(!r.practice)return engine.charge(r,p,id,aim);const snap=r.practice.lastSnapshot;r.practice.chargeObservation=snap?practiceGeometry(snap,p.id,id):null;try{return engine.charge(r,p,id);}finally{r.practice.chargeObservation=null;}}
+function charge(r,p,id,aim=null,requestedOverride=undefined){if(!r.practice)return engine.charge(r,p,id,aim,requestedOverride);const snap=r.practice.lastSnapshot;r.practice.chargeObservation=snap?practiceGeometry(snap,p.id,id):null;try{return engine.charge(r,p,id);}finally{r.practice.chargeObservation=null;}}
 function skill(r,p){return engine.skill(r,p);}
 function snapshot(r){return engine.snapshot(r);}
 const massOf=p=>p.body?.mass()||engine.stats(p).mass;
