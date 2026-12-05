@@ -25,6 +25,11 @@ export function makeMechanicalTop(T,type,build={},options={}){
  annulus(attack,[[half-.025,.997],[half-.012,1.002],[half-.002,.97],[half+.001,.91],[half+.001,.89],[half-.023,.96],[half-.025,.997]],cut);
  annulus(attack,[[half+.003,.88],[half+.009,.86],[half+.017,.79],[half+.017,0,.222],[half+.003,0,.214],[half+.003,.88]],anod);
  circular(attack,.244,-half+.006,half+.019,dark,.204);
+ // Surface-only identity bands on the existing attack ring; physical spec is untouched.
+ const identity=options.colosseumIdentity===true?({phoenix:'split',solar:'broad',glacier:'double',leviathan:'scallop'})[type.id]:null;
+ if(identity==='broad')circular(attack,.355,half+.019,half+.030,accentMat,.261);
+ if(identity==='double'){circular(attack,.398,half+.019,half+.030,cut,.341);circular(attack,.306,half+.019,half+.027,cast,.272);}
+ if(identity==='split'||identity==='scallop'){const n=identity==='split'?3:6;for(let i=0;i<n;i++){const a=(i+.5)*TAU/n,rr=Math.min(s.radiusAt(a)*.86,identity==='split'?.44:.43);inset(attack,a,TAU/n*.62,.266,Math.max(.30,rr),half+.027,.013,identity==='split'?accentMat:cut);}}
  const sector=TAU/s.lobes;for(let i=0;i<s.lobes;i++){let q=(i+.5)*sector,span=sector*.64,r=s.radiusAt(q)*.82;
  inset(attack,q,span,.253,Math.max(.27,r),half+.019,.014,poly);
  if(s.form==='shield'){inset(attack,q,span*.90,.279,Math.min(s.reach*.89,r+.035),half+.041,.017,dark)}
@@ -55,7 +60,7 @@ export function makeMechanicalTop(T,type,build={},options={}){
  materials.push(blurMat);let blur=mesh(attack,new T.PlaneGeometry(s.reach*2.04,s.reach*2.04),blurMat,0,half+.076,0);blur.rotation.x=-Math.PI/2;blur.castShadow=false;blur.receiveShadow=false;blur.visible=false;
  root.userData={...root.userData,rotor,ratchet:weight,bit:tip,spec:s,assemblies:{bladePart:attack,ratchetPart:weight,bitPart:tip,corePart:core},blur,materials};
  root.userData.setExplode=t=>{let o=assemblyOffsets(t);attack.position.y=o.attack;weight.position.y=o.weight;core.position.y=o.core;tip.position.y=o.tip;};
- root.userData.setExposure=(rpm,dt,time)=>{let v=exposure(rpm,dt);blur.visible=v>.12;blurMat.uniforms.strength.value=v;blurMat.uniforms.time.value=time;};
+ root.userData.setExposure=(rpm,dt,time)=>{let v=exposure(rpm,dt);blur.visible=v>.12;blurMat.uniforms.strength.value=identity?v*.24:v;blurMat.uniforms.time.value=time;};
  return root;
 }
 export function disposeMechanicalTop(root){const g=new Set(),m=new Set();root.traverse(o=>{if(o.geometry)g.add(o.geometry);for(let x of Array.isArray(o.material)?o.material:[o.material])if(x)m.add(x)});for(let x of g)x.dispose();for(let x of m)x.dispose();}
