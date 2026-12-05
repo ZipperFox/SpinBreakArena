@@ -233,6 +233,7 @@ function makeEngine(tops,parts,callbacks){
   if(dist<5.85||Math.abs(t.z)>1.6||Math.abs(t.x)<5.3)return;
   // Real colliders still govern the top. Original arcade rail applies acceleration and steering impulses.
   p.railTimer=.85;p.railCooldown=5.6;p.railSign=t.z<0?1:-1;
+  if(r.arena==='colosseum'&&!r.practice)p.railExitObservation={side:Math.sign(t.x),enteredAt:r.age};
   callbacks.event(r,'rail',`${p.name} · 極限軌道加速！`,p.id,Math.round(length(v.x,v.z)*U),{x:p.x,y:p.y});
  }
  function spawnDebris(r){
@@ -478,6 +479,17 @@ function makeEngine(tops,parts,callbacks){
          }
        }
      }
+   }
+   // Observation only: the guided phase has ended AND the survivor is
+   // actually back inside the rim. A knocked-down, out-of-bounds or
+   // cancelled rail never emits a successful release. No force changes.
+   const release=p.railExitObservation;
+   if(release){
+    if(!p.alive||p.fallen||r.age-release.enteredAt>1.65)p.railExitObservation=null;
+    else if(p.railTimer<=0&&Math.hypot(nowPos.x,nowPos.z)<5.35&&Math.abs(nowPos.x)<5.3&&Math.hypot(v.x,v.z)>.35){
+     p.railExitObservation=null;
+     callbacks.event(r,'rail_exit',p.name+' · 導槽回場',p.id,Math.round(Math.hypot(v.x,v.z)*U),{x:nowPos.x*U,y:nowPos.z*U,vx:v.x*U,vy:v.z*U,side:release.side,enteredAt:release.enteredAt,railExit:true});
+    }
    }
   }
  }
