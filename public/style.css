@@ -285,3 +285,6 @@
  body:not(.touch-device).round-playing .stage-col>.stage-foot{margin:0;padding:2px 4px}
  body:not(.touch-device).round-playing .stage-col>.practice-panel:not([hidden]){max-height:76px;overflow:auto}
 }
+
+/* RC1.41: only the existing charge button owns the directional drag. */
+.touch-device.round-playing #touchGuard{touch-action:none;user-select:none;-webkit-user-select:none}
