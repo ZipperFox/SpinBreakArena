@@ -238,12 +238,12 @@ jobs:
       - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-opening-decision.mjs
+      - run: node labs/forge-zero/scripts/verify-charge-choice.mjs
         env:
-          QA_BASELINE: '0'
+          QA_MODE: desktop2d
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc138-decision
+          name: rc139-choice
           path: captures-nextgen/opening-routes/
           retention-days: 7
