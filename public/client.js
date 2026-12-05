@@ -278,7 +278,7 @@ function selectNextTarget(){
 function sendAction(type){
  if(room?.status!=='playing')return;
  const me=latest?.fighters?.find(p=>p.id===ownId);
- if(!me?.alive)return;
+ if(!me?.alive||me.actionBlocked)return;
  if(type==='charge'&&room.practice?.mode==='side'&&room.bots===1){const d=window.SPINBREAK_CUES?.diagnostic?.()?.lesson;const cue=d&&d.id===targetId&&performance.now()-d.wall<=250?d:null;lessonAttempt={key:room.code+':'+room.round,phase:cue?.phase||null,sawStrike:!!cue?.sawStrike,acceptedBefore:latest.practice?.progress?.charges?.length||0,blocked:me.rail?'仍在導槽，未送出':me.chargeCd>.08?'衝鋒冷卻中，未送出':null};}
  if(type==='charge'&&me.rail)return;
  if(type==='charge'&&me.chargeCd>.08){notify(`衝鋒冷卻 ${me.chargeCd.toFixed(1)} 秒`);return;}
@@ -288,16 +288,16 @@ function sendAction(type){
 function updateChargeUI(){
  const me=latest?.fighters?.find(p=>p.id===ownId);
  if(!me)return;
- for(const [el,cd] of [[els.touchGuard,me.chargeCd],[els.touchCounter,me.counterCd],[els.touchBurst,me.cool]]){el.classList.toggle('cooling',cd>.08);el.disabled=!me.alive;}
+ for(const [el,cd] of [[els.touchGuard,me.chargeCd],[els.touchCounter,me.counterCd],[els.touchBurst,me.cool]]){el.classList.toggle('cooling',cd>.08);el.disabled=!me.alive||me.actionBlocked;}
  els.touchCounter.innerHTML=me.counterCd>0?`反擊 <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':'反擊 <small>PARRY</small>';
  if(lastRail&&!me.rail)railReadyAt=latest.time;lastRail=me.rail;
  const duelLesson=room?.practice?.mode==='side'&&room.bots===1;
- const returnReady=!duelLesson&&me.alive&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
- els.touchGuard.disabled=!me.alive||me.rail;els.touchGuard.classList.toggle('return-ready',returnReady);
+ const returnReady=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
+ els.touchGuard.disabled=!me.alive||me.actionBlocked||me.rail;els.touchGuard.classList.toggle('return-ready',returnReady);
  els.touchGuard.innerHTML=me.rail?'衝鋒 <small>軌道中</small>':me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:returnReady?'衝鋒 <small>回場可出手</small>':'衝鋒 <small>SPACE</small>';
  const key=$('chargeKeyText');if(key)key.textContent=me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';
  els.touchBurst.innerHTML=me.cool>0?`必殺 <small>${me.cool.toFixed(1)}s</small>`:'必殺 <small>SKILL</small>';
- const lock=latest?.fighters?.find(p=>p.id===targetId&&p.alive);const ready=!duelLesson&&me.alive&&!me.rail&&me.spin>=13&&me.chargeCd<=.08&&latest.fighters.some(p=>p.alive&&p.id!==ownId);
+ const lock=latest?.fighters?.find(p=>p.id===targetId&&p.alive);const ready=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.spin>=13&&me.chargeCd<=.08&&latest.fighters.some(p=>p.alive&&p.id!==ownId);
  els.touchTarget.textContent='◎ '+(lock?.name||'最近對手');els.touchTarget.classList.toggle('lock-ready',!!lock&&ready);const keyTarget=$('targetKeyText');if(keyTarget){keyTarget.textContent=lock?.name||'最近對手';keyTarget.classList.toggle('lock-ready',!!lock&&ready);}
 }
 window.addEventListener('keydown',e=>{
@@ -393,9 +393,9 @@ function drawTop(p,t,tm,dt){if(!p.alive){
   if(room?.arena==='colosseum'&&p.reason==='擊出場外')return;
   const x=CX+p.x,y=CY+p.y;
   ctx.save();ctx.globalAlpha=p.reason==='擊出場外'?.25:.42;ctx.translate(x,y);
-  if(p.reason!=='擊出場外')ctx.scale(1,.36);
-  drawTopBody(0,0,22,t.color,t.accent,0);ctx.restore();return;
- }let x=CX+p.x,y=CY+p.y;const col=t.color,acc=t.accent,ang=tm*12*(.30+p.spin/85)+(p.id.length*1.9),r=22;const wobble=(p.wobble||0)/100; if(room?.arena!=='colosseum'){x+=Math.sin(tm*23)*wobble*3;y+=Math.cos(tm*27)*wobble*3;}let tr=trails[p.id]||(trails[p.id]=[]);const poseTime=presentationState()?.time;if(room?.arena==='colosseum'){const prev=tr.at(-1);if(prev&&(poseTime<prev.t||Math.hypot(p.x-prev.px,p.y-prev.py)>112))tr.length=0;if(Number.isFinite(poseTime)&&(!tr.length||poseTime-tr.at(-1).t>.035)&&(!tr.length||Math.hypot(p.x-tr.at(-1).px,p.y-tr.at(-1).py)>1.8))tr.push({x:CX+p.x,y:CY+p.y,px:p.x,py:p.y,t:poseTime});while(tr.length&&poseTime-tr[0].t>.28)tr.shift();}else tr.push({x,y,alpha:1});if(tr.length>15)tr.shift();if(tr.length>1){ctx.save();ctx.lineCap='round';for(let i=1;i<tr.length;i++){ctx.strokeStyle=color(col,i/tr.length*(room?.arena==='colosseum'?.5:.35));ctx.lineWidth=room?.arena==='colosseum'?1+i/tr.length*3:2+i/tr.length*7;ctx.beginPath();ctx.moveTo(tr[i-1].x,tr[i-1].y);ctx.lineTo(tr[i].x,tr[i].y);ctx.stroke();}ctx.restore();}
+  if(p.reason!=='擊出場外')ctx.scale(1,p.posture==='stopped'?.65:.36);
+  drawTopBody(0,0,22,p.posture==='stopped'?'#485159':t.color,p.posture==='stopped'?'#b9b7a3':t.accent,p.spinPhase||0,p.build);ctx.restore();return;
+ }let x=CX+p.x,y=CY+p.y;const col=t.color,acc=t.accent,ang=Number.isFinite(p.spinPhase)?p.spinPhase:0,r=22;const wobble=(p.wobble||0)/100; if(room?.arena!=='colosseum'){x+=Math.sin(tm*23)*wobble*3;y+=Math.cos(tm*27)*wobble*3;}let tr=trails[p.id]||(trails[p.id]=[]);const poseTime=presentationState()?.time;if(room?.arena==='colosseum'){const prev=tr.at(-1);if(prev&&(poseTime<prev.t||Math.hypot(p.x-prev.px,p.y-prev.py)>112))tr.length=0;if(Number.isFinite(poseTime)&&(!tr.length||poseTime-tr.at(-1).t>.035)&&(!tr.length||Math.hypot(p.x-tr.at(-1).px,p.y-tr.at(-1).py)>1.8))tr.push({x:CX+p.x,y:CY+p.y,px:p.x,py:p.y,t:poseTime});while(tr.length&&poseTime-tr[0].t>.28)tr.shift();}else tr.push({x,y,alpha:1});if(tr.length>15)tr.shift();if(tr.length>1){ctx.save();ctx.lineCap='round';for(let i=1;i<tr.length;i++){ctx.strokeStyle=color(col,i/tr.length*(room?.arena==='colosseum'?.5:.35));ctx.lineWidth=room?.arena==='colosseum'?1+i/tr.length*3:2+i/tr.length*7;ctx.beginPath();ctx.moveTo(tr[i-1].x,tr[i-1].y);ctx.lineTo(tr[i].x,tr[i].y);ctx.stroke();}ctx.restore();}
  if(room?.arena!=='colosseum'&&p.boost&&Math.random()<.28)spawnBurst(p.x,p.y,col,2,40);
  if(p.phase&&room?.arena!=='colosseum'){ctx.save();ctx.globalAlpha=.33;drawTopBody(x-17,y+10,r,col,acc,ang-.4);drawTopBody(x+18,y-8,r,col,acc,ang+.4);ctx.restore();}
  ctx.save();ctx.translate(x,y);ctx.fillStyle='#0009';ctx.beginPath();ctx.ellipse(3,15,27,10,0,0,TAU);ctx.fill();ctx.restore();
@@ -404,7 +404,13 @@ function drawTop(p,t,tm,dt){if(!p.alive){
  if(p.shield){ctx.save();ctx.strokeStyle='#b6eafd';ctx.lineWidth=2;ctx.shadowColor='#71d6ff';ctx.shadowBlur=room?.arena==='colosseum'?0:15;ctx.setLineDash([8,5]);ctx.lineDashOffset=-tm*28;pathCircle(x,y,30);ctx.stroke();ctx.restore();}
  if(p.blade){rotRing(x,y,room?.arena==='colosseum'?29:34,4,-tm*3,color(acc,.65),room?.arena==='colosseum'?1.5:4);}
  if(p.impact&&room?.arena!=='colosseum')glowCircle(x,y,27,'rgba(255,243,220,.62)',20);if(p.rail&&room?.arena!=='colosseum'){rotRing(x,y,31,3,tm*8,'#9bc8cd',2);}
- drawTopBody(x,y,r,col,acc,ang,p.build);
+ // Use the authoritative spin phase and tilt; show the underside when inverted.
+ const a=p.axis||(Array.isArray(p.q)?[2*(p.q[0]*p.q[1]-p.q[2]*p.q[3]),1-2*(p.q[0]**2+p.q[2]**2),2*(p.q[1]*p.q[2]+p.q[0]*p.q[3])]:[0,1,0]);
+ const lean=Math.atan2(a[2],a[0]),flat=Math.max(.22,Math.min(1,Math.abs(a[1])));
+ ctx.save();ctx.translate(x,y);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);
+ drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build);
+ if(a[1]<0){ctx.fillStyle='#252c30';pathCircle(0,0,8);ctx.fill();ctx.fillStyle='#b9b7a3';pathCircle(0,0,3);ctx.fill();}
+ ctx.restore();
  // fighter callout
  ctx.fillStyle=p.id===ownId?'#fff1c9':'#dfebff';ctx.shadowColor='#000';ctx.shadowBlur=7;ctx.textAlign='center';ctx.font=`${p.id===ownId?'bold ':''}12px system-ui`;if(combatText&&(p.id===ownId||p.id===targetId))ctx.fillText((p.id===ownId?'★ ':'')+p.name,x,y-38);else if(p.id===ownId&&(room?.practice||room?.arena!=='colosseum')){ctx.fillStyle='#e4f1f0';ctx.beginPath();ctx.moveTo(x,y-29);ctx.lineTo(x-4,y-36);ctx.lineTo(x+4,y-36);ctx.closePath();ctx.fill();}ctx.shadowBlur=0;
  if(room?.arena==='colosseum')return;
