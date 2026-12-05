@@ -91,6 +91,38 @@
  }
  // A broader, *current-position* route choice, independent of the strict
  // exit-alignment cue. This is not a flight prediction or an input command.
+ // Local, deliberately short constant-velocity observation. No steering or input gate.
+ // Same .12 s target lead and instantaneous velocity addition as the server.
+ // A second .10 s observation tests whether the current opportunity is fragile
+ // to normal input transit. It is not a physics simulation or a hit guarantee.
+ function approachRoute(me,q,actors){
+  const valid=p=>p&&[p.x,p.y,p.vx,p.vy,p.contactRadius].every(finite)&&p.contactRadius>0;
+  if(!valid(me)||!valid(q)||!finite(me.chargeImpulse)||me.chargeImpulse<=0)return {clear:false,reason:'unknown'};
+  const horizon=.30;
+  function inspect(delay){
+   const pos=p=>({x:p.x+p.vx*delay,y:p.y+p.vy*delay});
+   const a=pos(me),b=pos(q),n=norm(b.x+q.vx*.12-a.x,b.y+q.vy*.12-a.y);
+   if(!n)return {clear:false,reason:'unknown'};
+   const velocity={x:me.vx+n.x*me.chargeImpulse,y:me.vy+n.y*me.chargeImpulse};
+   function approach(p,margin){
+    const b=pos(p),x=b.x-a.x,y=b.y-a.y,vx=p.vx-velocity.x,vy=p.vy-velocity.y;
+    const radius=me.contactRadius+p.contactRadius+margin,A=vx*vx+vy*vy,B=x*vx+y*vy,C=x*x+y*y-radius*radius;
+    const t=A>1e-6?clamp(-B/A,0,horizon):0,dist=len(x+vx*t,y+vy*t);
+    const discriminant=B*B-A*C;
+    let entry=null;if(C<=0)entry=0;else if(A>1e-6&&B<0&&discriminant>=0){const e=(-B-Math.sqrt(discriminant))/A;if(e>=0&&e<=horizon)entry=e;}
+    return {id:p.id,t,dist,entry};
+   }
+   // Require meaningful convergence on the target; generous envelope for an
+   // intervening rotor, smaller envelope for the intended target.
+   const target=approach(q,-3);
+   if(target.entry===null||target.t<=0&&target.entry!==0)return {clear:false,reason:'separating',target};
+   const blocker=actors.filter(p=>p.alive&&p.id!==me.id&&p.id!==q.id&&!p.rail&&valid(p)).map(p=>approach(p,4)).filter(p=>p.entry!==null&&p.entry<=target.entry+.025).sort((a,b)=>a.entry-b.entry)[0];
+   if(blocker)return {clear:false,reason:'crossing',target,blocker};
+   return {clear:true,reason:'approach',target};
+  }
+  const now=inspect(0),later=inspect(.10);
+  return {clear:now.clear&&later.clear,reason:!now.clear?now.reason:!later.clear?later.reason:'approach',now,later};
+ }
  function insideRoute(state,raw=state.latest){
   const room=state.room;if(room?.arena!=='colosseum'||room.status!=='playing'||room.practice)return null;
   const me=fighter(raw,state.ownId),q=fighter(raw,state.targetId);
@@ -101,7 +133,8 @@
   if(dist<30||dist>175||inner<19||alignment<.38||len(me.x,me.y)>radius*.89)return null;
   const blocked=(raw.geometry?.pillars||[]).some(p=>{const a=clamp((p.x-me.x)*d.x+(p.y-me.y)*d.y,0,dist);return len(p.x-me.x-d.x*a,p.y-me.y-d.y*a)<(p.r||0)+19;});
   if(blocked)return null;
-  return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:me.spin>=13&&me.chargeCd<=.08&&!me.charging};
+  const motion=approachRoute(me,q,raw.fighters||[]),cooldownReady=me.spin>=13&&me.chargeCd<=.08&&!me.charging;
+  return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:cooldownReady&&motion.clear,cooldownReady,motion};
  }
  function create(){
   let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null;
@@ -224,8 +257,8 @@
     const phase=lesson?(validLesson?(lesson.phase==='prepare'&&!(finite(lessonPrepSince)&&raw.time-lessonPrepSince>=.16)?'wait':lesson.phase):'wait'):null;
     if(raw?.time!==arenaRawTime){arenaRawTime=raw?.time;arenaRawWall=now;}
     const liveAngle=!lesson&&fresh&&(!finite(raw?.time)||now-arenaRawWall<=250);
-    const angle=liveAngle?arenaAngle(state,raw):null,route=liveAngle?insideRoute(state,raw):null;
-    const available=lesson?phase==='strike':!!hint?.ready&&hint.targetId===locked.id;
+    const route=liveAngle?insideRoute(state,raw):null,angle=route?.ready?arenaAngle(state,raw):null;
+    const available=lesson?phase==='strike':ordinary?!!route?.ready:!!hint?.ready&&hint.targetId===locked.id;
     const color=lesson?(phase==='strike'?'#ffde36':phase==='prepare'?'#43d9ed':'#a4afb3'):state.room?.practice?(available?c.gold:c.muted):c.muted;ctx.globalAlpha=lesson?.99:priorityMark?.57:.9;
     if(lesson){
      // Screen-space geometry between the *current displayed* centres and
@@ -262,17 +295,18 @@
      for(const sign of [-1,1]){const x=target.x+sign*(rr+(ordinary?4:0)),y=target.y,half=ordinary?10:6,arm=ordinary?8:5;
       const lines=[[{x,y:y-half},{x,y:y+half}],[{x,y:y-half},{x:x-sign*arm,y:y-half}],[{x,y:y+half},{x:x-sign*arm,y:y+half}]];
       for(const [a,b] of lines){if(ordinary)line(a,b,'#101518',6);line(a,b,color,ordinary?2.8:1.8);}}
-     // The neutral double notch indicates an inside-to-outside route even
-     // before exact alignment. It is not the old gold-only waiting game.
+     // A split, muted notch is geometry only. Close its small central gap
+     // in brass only when the current short relative-motion route is clear.
      if(route&&inside(P(route.mouth))){
       const mouth=P(route.mouth),n=norm(mouth.x-target.x,mouth.y-target.y);
       if(n){const t={x:-n.y,y:n.x},mid=add(target,n,rr+11);
        ctx.globalAlpha=.94;for(const sign of [-1,1]){
         const a=add(mid,t,sign*4),b=add(mid,t,sign*13),c=add(b,n,-5);
         line(a,b,'#101518',6);line(b,c,'#101518',6);
-        line(a,b,'#e5e2ce',2.5);line(b,c,'#e5e2ce',2.5);
+        const ink=route.ready?'#e9c27a':'#a4afb3';line(a,b,ink,2.5);line(b,c,ink,2.5);
        }
-       last.insideRoute={...route};}
+       if(route.ready){const a=add(mid,t,-4),b=add(mid,t,4);line(a,b,'#101518',6);line(a,b,'#f6d99d',2.8);}
+       last.insideRoute={...route,shape:route.ready?'closed-brass':'split-neutral',sampleTime:raw.time};}
      }
      if(angle&&inside(P(angle.mouth))){
       // An open notch on the gate-facing side of the existing locator.
@@ -384,5 +418,5 @@
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest},performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport};
  }
- return {opportunity,tutorialCue,arenaAngle,insideRoute,create,attach,contactDirections};
+ return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,create,attach,contactDirections};
 });
