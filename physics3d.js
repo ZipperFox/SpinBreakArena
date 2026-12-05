@@ -155,12 +155,14 @@ function makeEngine(tops,parts,callbacks){
  }
  // RC1.29 observation only: exact body state in snapshot units, sampled before the charge impulse.
  function routeSample(r){return r.fighters.filter(f=>f.alive).map(f=>{const pos=f.body.translation(),v=f.body.linvel();return {id:f.id,x:pos.x*U,y:pos.z*U,vx:v.x*U,vy:v.z*U,rail:f.railTimer>0};});}
- function charge(r,p,id){if(!p.alive||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
+ function charge(r,p,id,aim=null){if(!p.alive||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const a=p.body.translation(),b=q.body.translation(),vel=q.body.linvel();
-  const [nx,nz]=norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
+  // Explicit human-only, one-shot compass impulse. No subsequent steering.
+  const manual=!p.bot&&!r.practice&&r.arena==='colosseum'&&Number.isInteger(aim)&&aim>=0&&aim<8;
+  const [nx,nz]=manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
   const strength=chargeStrength(p);
-  const routeObservation=!p.bot&&!r.practice&&r.arena==='colosseum'?{requested:id||p.input.targetId||null,leadSeconds:.12,impulse:strength*U,actors:routeSample(r)}:null;
+  const routeObservation=!p.bot&&!r.practice&&r.arena==='colosseum'?{requested:id||p.input.targetId||null,leadSeconds:manual?0:.12,aim:manual?aim:null,mode:manual?'cut':'direct',impulse:strength*U,actors:routeSample(r)}:null;
   p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
   p.chargeCd=4.0;p.chargeUntil=r.age+.75;p.chargeCount++;
