@@ -5,25 +5,25 @@ const {execFileSync}=require('node:child_process'),Module=require('node:module')
 const {TOPS,PARTS}=require('../server'),P=require('../practice-launch.cjs');
 const refs={old:'354a3a28335e055026dd823cae0af9a737b865c7',broken:'066e159b728fa0475bd03ac60ca73f02b3685057'};
 const source=(ref,file)=>execFileSync('git',['show',ref+':'+file],{encoding:'utf8'});
-function compile(ref,shift=0){
+function compile(ref,shift=0,offset=0){
  const filename=path.resolve('physics3d.js'),m=new Module(filename,module);m.filename=filename;m.paths=Module._nodeModulePaths(path.dirname(filename));
  const layoutFile=path.resolve('public/colosseum-layout.js'),layout=new Module(layoutFile,module);layout.filename=layoutFile;layout.paths=Module._nodeModulePaths(path.dirname(layoutFile));layout._compile(source(ref,'public/colosseum-layout.js'),layoutFile);
- if(shift&&layout.exports.mouthPosts)layout.exports.mouthPosts=layout.exports.mouthPosts.map(p=>({...p,z:p.z+Math.sign(p.z)*shift*Math.max(0,(5.47-Math.abs(p.x))/1.26)}));
+ if((shift||offset)&&layout.exports.mouthPosts)layout.exports.mouthPosts=layout.exports.mouthPosts.map(p=>({...p,z:p.z+Math.sign(p.z)*(offset+shift*Math.max(0,(5.47-Math.abs(p.x))/1.26))}));
  const req=m.require.bind(m);m.require=id=>id==='./public/colosseum-layout.js'?layout.exports:req(id);
  let src=source(ref,'physics3d.js');
  src=src.replace('spinStop(r,p);if(p.railPrep','spinStop(r,p);if(p.id==="you")callbacks.probe(r,p);if(p.railPrep');
  if(ref===refs.broken)src=src.replace('const mouth=phy.mouthColliders.get(c.collider1())||phy.mouthColliders.get(c.collider2());','const mouth=phy.mouthColliders.get(c.collider1())||phy.mouthColliders.get(c.collider2());if(mouth&&who.id==="you")callbacks.mouth(r,mouth,impulse);');
  m._compile(src,filename);return m.exports;
 }
-async function trial(label,ref,shift,roster){
- const mod=compile(ref,shift);await mod.init();const events=[],probe=[],contacts=[];
+async function trial(label,ref,shift,roster,offset=0){
+ const mod=compile(ref,shift,offset);await mod.init();const events=[],probe=[],contacts=[];
  const r={arena:'colosseum',status:'playing',chaos:false,age:0};
  const engine=mod.makeEngine(TOPS,PARTS,{event:(r,kind,msg,id,amount,extra)=>events.push({kind,id,at:r.age,...extra}),ko:(r,p,reason)=>{p.alive=false;p.koReason=reason;p.body.setEnabled(false)},finish:r=>{r.status='results'},mouth:(r,m,f)=>contacts.push({t:r.age,post:m,force:f}),probe:(r,p)=>{if(r.age<2.7||r.age>3.3)return;const q=p.body.rotation();probe.push({t:r.age,x:p.x,y:p.y,axisY:1-2*(q.x*q.x+q.z*q.z),height:p.body.translation().y,posture:p.posture,grounded:p.bodyGrounded,fall:p.groundedFall,rail:p.railTimer,spin:p.spin,cd:p.chargeCd,stun:p.stunUntil,invalid:!!p.railPrep?.invalid});}});
  const members=[{id:'you',name:'Phoenix',top:'phoenix',build:{...P.BUILD},launch:{power:100,angle:-30,lane:1},bot:false},...roster.map(o=>({...o,build:{...P.BUILD},bot:false}))];
  try{r.fighters=engine.create(r,members);const p=r.fighters[0];let armed=false;
  for(let i=0;i<105&&r.status==='playing'&&p.alive;i++){engine.tick(r,1/30);if(!armed&&r.age>=2.93&&p.railTimer>0){p.railPrep={aim:5,invalid:false};armed=true;}}
  const release=events.find(e=>e.kind==='rail_exit'&&e.id==='you');const bad=probe.filter(v=>v.posture==='tumbling'||v.posture==='fallen');
- return {label,shift,release,armed,invalid:p.railPrep?.invalid||false,minAxis:Math.min(...probe.map(v=>v.axisY)),bad,contacts,around:probe.filter(v=>v.t>=2.93&&v.t<=3.1667).filter((_,i)=>i%3===0)};
+ return {label,shift,offset,release,armed,invalid:p.railPrep?.invalid||false,maxHeight:Math.max(...probe.map(v=>v.height)),releasePose:probe.filter(v=>v.t<=3.13334).at(-1),minAxis:Math.min(...probe.map(v=>v.axisY)),bad,contacts,around:probe.filter(v=>v.t>=2.93&&v.t<=3.1667).filter((_,i)=>i%3===0)};
  }finally{engine.free(r)}
 }
-(async()=>{for(const [rosterName,roster] of [['fixed',P.RIVALS],['alternate-fixed',P.SIDE_RIVALS]]){for(const [label,ref,shift] of [['RC1.43',refs.old,0],['RC1.44-broken',refs.broken,0],['endpoint+.20',refs.broken,.20],['endpoint+.35',refs.broken,.35],['endpoint+.50',refs.broken,.50]]){const r=await trial(label,ref,shift,roster);console.log('RC144_DIAG '+JSON.stringify({rosterName,...r}));}}})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{for(const [rosterName,roster] of [['fixed',P.RIVALS],['alternate-fixed',P.SIDE_RIVALS]]){for(const [label,ref,shift,offset] of [['RC1.43',refs.old,0,0],['RC1.44-broken',refs.broken,0,0],['endpoint+.20',refs.broken,.20,0],['offset+.25',refs.broken,0,.25],['offset+.35',refs.broken,0,.35],['offset+.45',refs.broken,0,.45],['offset+.55',refs.broken,0,.55],['offset+.25-end+.20',refs.broken,.20,.25]]){const r=await trial(label,ref,shift,roster,offset);console.log('RC144_DIAG '+JSON.stringify({rosterName,...r}));}}})().catch(e=>{console.error(e);process.exitCode=1});
