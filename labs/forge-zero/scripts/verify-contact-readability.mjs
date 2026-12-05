@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/contact-readability',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.30',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.31',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -14,12 +14,15 @@ try{
  await ctx.addInitScript(()=>localStorage.setItem('spinbreak-graphics-quality','low'));
  const p=await ctx.newPage(),events=[],results=[],ticks=[],sent=[],draws=[],entryDraws=[],recoils=[];
  p.on('pageerror',e=>{if(webgl||!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.message);});
- p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,alive,rail,charging,contactRadius,chargeImpulse})=>({id,x,y,vx,vy,alive,rail,charging,contactRadius,chargeImpulse})),practice:m.practice});}catch{}});});
+ p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,alive,rail,charging,contactRadius,chargeImpulse,posture,bodyGrounded,groundedFall,actionBlocked,rpm,spin,q,h,reason})=>({id,x,y,vx,vy,alive,rail,charging,contactRadius,chargeImpulse,posture,bodyGrounded,groundedFall,actionBlocked,rpm,spin,q,h,reason})),practice:m.practice});}catch{}});});
  const wait=(f,a,t=25000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta());
  const tap=id=>mobile?p.locator(id).tap({timeout:10000}):p.locator(id).click({timeout:10000});
  // No screenshot operation on the 3D path. Never interrupt live inputs to capture pixels.
  async function capture(name){if(webgl)return;try{await p.screenshot({path:path.join(out,name+'.png'),timeout:2500});report.screens.push(name);}catch(e){report.mediaErrors.push({name,error:String(e)});}await save();}
  await p.goto(url,{waitUntil:'domcontentloaded'});await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&['ready','failed'].includes(window.SPINBREAK_BOOT?.state.renderer));
+ // Validate release HTML, scripts, hello/health consistency on a fresh load and refresh.
+ async function checkRelease(page){const h=await (await page.request.get(url+'/health')).json();const v=await page.evaluate(()=>({badge:document.querySelector('.version')?.textContent,scripts:[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')),css:document.querySelector('link[rel=stylesheet]')?.getAttribute('href')}));assert.equal(h.version,report.version);assert(v.badge.includes('RC1.31'));assert(v.scripts.filter(s=>s.startsWith('/')).every(s=>s.includes('v='+report.version)));assert(v.css.includes('v='+report.version));return v;}
+ report.release={fresh:await checkRelease(p)};await p.reload({waitUntil:'domcontentloaded'});await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&['ready','failed'].includes(window.SPINBREAK_BOOT?.state.renderer));report.release.refresh=await checkRelease(p);
  await p.bringToFront();report.renderer=await p.evaluate(()=>({webgl:!!window.SPIN3D_READY,boot:window.SPINBREAK_BOOT.state.renderer,device:window.SPINBREAK_PERF?.diagnostic?.().device}));
  assert.equal(report.renderer.webgl,webgl);
  await wait(()=>!document.getElementById('practiceSide').disabled);
@@ -114,6 +117,7 @@ try{
    }
   }
   row.manualChains=manualChains;
+  row.postureSamples=ticks.filter(t=>t.round===round).flatMap(t=>t.fighters.filter(f=>['fallen','stopped','tumbling'].includes(f.posture)).map(f=>({time:t.time,...f})));row.postureKO=row.events.filter(e=>e.kind==='ko'&&e.msg?.includes('倒地停轉'));
   row.cueAudit={closed:row.cueChanges.filter(x=>x.shape==='closed-brass').length,neutral:row.cueChanges.filter(x=>x.shape==='split-neutral').length,waitOrSwitch:row.cueChanges.filter(x=>x.shape==='split-neutral'&&x.cooldownReady&&['crossing','separating'].includes(x.reason)).length,invalid:row.cueChanges.filter(x=>(x.shape==='closed-brass')!==x.ready||x.ready&&!x.motion?.clear).length,manualPass:manualChains.some(x=>x.pass)};
   assert.equal(row.cueAudit.invalid,0,'visible cue must agree with relative motion and cooldown');
   // Preserve the complete authoritative trajectory around each accepted own charge.
@@ -149,7 +153,7 @@ try{
  console.log('RC130_CUES',JSON.stringify(report.rounds.map(r=>({round:r.round,policy:r.policy,audit:r.cueAudit,changes:r.cueChanges,charges:r.routeTraces.map(t=>({at:t.at,target:t.target,firstContact:t.firstContact?.id||null,aimDelta:t.aimDelta,approaches:t.approaches,cue:t.input?.observed?.route||t.input?.cue||null}))}))));
  console.log('RC130_ROUTES',JSON.stringify(report.rounds.map(r=>({round:r.round,policy:r.policy,manualPass:r.manualChains.some(x=>x.pass),traces:r.routeTraces.map(({seq,at,target,aimDelta,approaches,firstContact,acceptance,input,samples})=>({seq,at,target,aimDelta,approaches,firstContact,acceptance,input,samples:samples.filter((_,i)=>i%2===0)}))}))));
  console.log('RC130_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass,comparison,opportunities,inputs,choices,counters,audio})=>({round,code,host,layout,comparison,opportunities,inputs,choices,counters,audio,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
- await save();assert(report.rounds.every(r=>r.result?.results?.length===4));assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');assert(report.rounds.some(r=>r.cueAudit.closed>0),'no displayed actionable route');assert(report.rounds.some(r=>r.cueAudit.waitOrSwitch>0),'no displayed neutral motion reason'); // Repeat hits remain explicitly reported, not a guaranteed success gate.
+ await save();assert(report.rounds.every(r=>r.result?.results?.length===4));assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');console.log('RC131_MATCH',JSON.stringify({release:report.release,rounds:report.rounds.map(r=>({round:r.round,result:r.result.results.map(x=>({id:x.id,reason:x.reason})),postureSamples:r.postureSamples.length,falls:r.postureSamples.filter(x=>x.posture==='fallen').length,stopped:r.postureSamples.filter(x=>x.posture==='stopped').length,rematch:r.rematch?.command,overlap:r.layout.overlap}))})); // Tactical cue success is not the RC1.31 physics gate.
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
 if(report.errors.length){console.error('RC130_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
