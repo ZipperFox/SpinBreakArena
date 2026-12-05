@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,create,contactDirections}=require('../public/combat-readability.js');
+const {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,contactDirections}=require('../public/combat-readability.js');
 const room={code:'TEST',round:1,arena:'colosseum',status:'playing'};
 const me={id:'me',name:'鳳凰',x:0,y:80,vx:0,vy:80,alive:true,spin:90,chargeCd:0,chargeImpulse:390.864,contactRadius:21};
 const q={id:'q',name:'對手',x:0,y:155,vx:0,vy:0,alive:true,spin:90,chargeCd:0,contactRadius:21};
@@ -135,6 +135,25 @@ for(const [seq,extra] of [['dual',{chargedIds:['me','q']}],['counter',{counterBy
 // RC1.33: one closed bracket follows the original launch target, never the
 // incidental victim. Both collisions keep the previous true-heavy effect.
 const parry=create();parry.event({...ownHit,seq:'actual-counter',counterBy:'me'},state,0);assert(parry.paint(ctx,600,400,project,state,40).renderedEvents.some(e=>e.seq==='actual-counter'&&e.ownCounter&&!e.ownHeavy&&!e.targetHit));
+// RC1.39: exact snapshot availability, explicit lock and independent receipts.
+const decisionState=(patch={},time=1)=>({...state,latest:{...frame,time,fighters:[{...me,chargeAvailable:true,...patch},q]}});
+const directionLayer=create(),decision=decisionState();
+assert(chargeDirection(decision)?.ready);
+assert.equal(directionLayer.paint(ctx,600,400,project,decision,0).chargeDirection.id,'q');
+for(const patch of [{chargeAvailable:false},{rail:true},{actionBlocked:true},{posture:'tumbling'},{charging:true}]){
+ const s=decisionState(patch,1.1);assert.equal(chargeDirection(s).ready,false);assert.equal(directionLayer.paint(ctx,600,400,project,s,10).chargeDirection,null);
+}
+assert.equal(chargeDirection({...decision,targetId:'absent'}),null);
+assert.equal(chargeDirection({...decision,latest:{...decision.latest,fighters:[decision.latest.fighters[0],q,cross]}}).ready,false);
+const baseAction={code:room.code,round:1,requestId:'1:1',requested:'q',at:1};
+const ar=create();ar.action({...baseAction,status:'pending'},decision,0);assert.equal(ar.paint(ctx,600,400,project,decision,5).chargeDirection,null);
+ar.action({...baseAction,status:'accepted'},decision,10);assert.equal(ar.paint(ctx,600,400,project,decisionState({chargeAvailable:false},1.1),40).chargeAction.status,'accepted');
+ar.event({kind:'charge',id:'me',targetId:'q',round:1,x:0,y:80,at:1,seq:'ack-charge'},decision,20);
+ar.event({...ownHit,at:1.2,seq:'ack-off-target',otherId:'third'},decision,30);
+assert.equal(ar.paint(ctx,600,400,project,decisionState({chargeAvailable:false},1.8),850).chargeAction.status,'off-target');
+const reject=create();reject.action({...baseAction,status:'rejected',local:true},decision,0);assert.equal(reject.paint(ctx,600,400,project,decision,40).chargeAction.status,'rejected');
+const unknown=create();unknown.action({...baseAction,status:'pending'},decision,0);assert.equal(unknown.paint(ctx,600,400,project,decisionState({},2),1000).chargeAction,null);
+const missLayer=create();missLayer.action({...baseAction,status:'pending'},decision,0);missLayer.action({...baseAction,status:'accepted'},decision,10);assert.equal(missLayer.paint(ctx,600,400,project,decisionState({chargeAvailable:false},1.8),850).chargeAction.status,'miss');
 const third={...q,id:'third',x:80,y:145};
 const rs=(t,x=0,lock='q',round=1)=>({...state,targetId:lock,room:{...room,round},latest:{...frame,time:t,fighters:[me,{...q,x},third]}});
 const receipts=create(),launch=(layer,at,seq,extra={})=>layer.event({kind:'charge',id:'me',targetId:'q',round:1,x:0,y:80,at,seq,...extra},rs(at),0);
