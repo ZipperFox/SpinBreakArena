@@ -171,8 +171,8 @@
    const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):ev.kind==='wall'?'wall-scrape':ev.kind==='rail_exit'?'rail-release':'lane-return';
    feedback.set(key,{outcome,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake)chargeWake=null;
-   const duration=ev.kind==='rail_exit'?280:ev.kind==='wall'?230:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side});
+   const duration=ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
+   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -373,17 +373,17 @@
     const elapsed=now-m.at,heavy=ordinary?m.ownHeavy:m.tier==='heavy',medium=m.tier==='medium',sparkLife=ordinary?(heavy?230:medium?115:90):heavy?165:medium?120:85;
     const playerHeavy=ordinary&&currentHeavy.some(x=>x.ownHeavy);
     const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=playerHeavy&&!m.ownPair?.52:currentHeavy.length&&!heavy?.42:1;
-    const dirs=ordinary?(m.ownHeavy?[{d:m.heading,id:m.id===state.ownId?m.otherId:m.id,speed:1}]:[]):m.dirs;let sparks=0;
+    const dirs=ordinary?(m.ownHeavy||m.ownCounter&&m.counterHeading?[{d:m.ownHeavy?m.heading:m.counterHeading,id:m.id===state.ownId?m.otherId:m.id,speed:1}]:[]):m.dirs;let sparks=0;
     if(elapsed<sparkLife){
      const count=ordinary?(heavy?10:m.ownPair?4:2):heavy?12:medium?5:3;
      for(let j=0;j<count;j++){
       // No direction inferred from identity. With missing telemetry use a
       // symmetrical tiny spark, not a made-up ejection arrow.
       const entry=dirs[j%Math.max(1,dirs.length)],angle=entry?Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%(ordinary&&heavy?.64:1.10)-(ordinary&&heavy?.32:.55)):j*Math.PI*2/count;
-      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(ordinary?(heavy?34:m.ownPair?10:6):heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
+      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(ordinary?(heavy?34:m.ownCounter?23:m.ownPair?10:6):heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
       const from=P(add(m.p,d,Math.max(0,dist-(heavy?11:4)))),to=P(add(m.p,d,dist+3));
       if(!from||!to)continue;
-      ctx.globalAlpha=emphasis*fade*(ordinary?.78:1);if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?'#ffe3a6':ordinary&&!m.ownPair?'#8c999d':'#cfd5d2',heavy?ordinary?2.7:2.7:1.0);
+      ctx.globalAlpha=emphasis*fade*(ordinary?.78:1);if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?'#ffe3a6':m.ownCounter?'#c4e2df':ordinary&&!m.ownPair?'#8c999d':'#cfd5d2',heavy?ordinary?2.7:2.7:m.ownCounter?2.2:1.0);
       if(heavy&&j%3===0){ctx.globalAlpha=fade*.92;line(from,to,'#fff0ce',.85);}sparks++;
      }
      // Bright contact core, no expanding disk.
@@ -411,7 +411,7 @@
      }
     }
     if(showText&&heavy&&m===currentHeavy[0]&&!data.marks.some(x=>x.kind==='ko')){ctx.globalAlpha=Math.min(1,(1-elapsed/m.duration)*2);tag(p,m.who+' × '+m.other+' · 重擊',c.orange,-18);}
-    if(sparks||actors.length||ownStamp)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked,ownStrike:m.ownStrike,ownHeavy:m.ownHeavy,chargeSeq:m.chargeSeq,targetHit:m.targetHit,launchTarget:m.launchTarget,outcome:m.outcome,heading:m.heading,ownStamp});
+    if(sparks||actors.length||ownStamp)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked,ownStrike:m.ownStrike,ownHeavy:m.ownHeavy,chargeSeq:m.chargeSeq,targetHit:m.targetHit,launchTarget:m.launchTarget,outcome:m.outcome,heading:m.heading,ownStamp,ownCounter:!!m.ownCounter,counterHeading:m.counterHeading});
     last.drawn++;
    }
    // Neutral steel wake follows only observed owner poses; a real contact
@@ -441,11 +441,11 @@
    for(const m of data.marks.filter(m=>m.kind==='wall').slice(-2)){
     if(!m.d||!Array.isArray(m.wallBefore)||!m.wallBefore.every(finite))continue;
     const tangent={x:-m.d.y,y:m.d.x},dir=Math.sign(m.wallBefore[0]*tangent.x+m.wallBefore[1]*tangent.y)||1;
-    const at=add(m.p,m.d,-15),length=clamp(m.wallTangent*2.2,6,16);
+    const at=add(m.p,m.d,-15),length=clamp(m.wallTangent*3.1,8,23);
     const a=P(add(at,tangent,-dir*length)),b=P(at);if(!inside(b)||!a)continue;
-    ctx.globalAlpha=clamp(1-(now-m.at)/230,0,1)*.88;line(a,b,'#263133',4);line(a,b,'#d2cbc1',1.8);
+    ctx.globalAlpha=clamp(1-(now-m.at)/320,0,1)*.9;line(a,b,'#263133',4);line(a,b,'#d2cbc1',2.2);
     const c=P(add(add(at,m.d,2),tangent,-dir*length*.65)),d=P(add(at,m.d,2));line(c,d,'#9aa3a1',1);
-    last.renderedEvents.push({seq:m.seq,kind:'wall',outcome:'wall-scrape',id:m.id,contact:b,tangent:m.wallTangent,sparks:0});
+    last.renderedEvents.push({seq:m.seq,kind:'wall',outcome:'wall-scrape',id:m.id,contact:b,tangent:m.wallTangent,heading:{x:tangent.x*dir,y:tangent.y*dir},sparks:0});
    }
    const exits=data.marks.filter(m=>m.kind==='ko'),gates=[...new Map(exits.filter(m=>m.gate).map(m=>[Math.sign(m.p.y),m])).values()];
    for(const m of [...exits.filter(m=>!m.gate).slice(-1),...gates]){
