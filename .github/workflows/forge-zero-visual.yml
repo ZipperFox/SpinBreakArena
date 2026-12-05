@@ -225,31 +225,23 @@ jobs:
           path: captures-nextgen/opening-routes/
           retention-days: 7
 
-  rotor-identity:
+  spin-witness:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [desktop2d, desktop3d]
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node scripts/copy-three.js && node scripts/test-combat-readability.cjs
+      - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rotor-identity.mjs
-        env:
-          QA_MODE: ${{ matrix.mode }}
+      - run: node labs/forge-zero/scripts/verify-spin-witness.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc136-identity-${{ matrix.mode }}
-          path: captures-nextgen/rotor-identity/
-          retention-days: 14
+          name: rc137-spin-witness
+          path: captures-nextgen/spin-witness/
+          retention-days: 7
