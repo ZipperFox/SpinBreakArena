@@ -38,8 +38,7 @@ try{
   }
   return choices.sort((a,b)=>a.distance-b.distance)[0]||null;
  }
- for(const policy of ['natural','inward-cut','cut-retry']){
-  if(policy==='cut-retry'&&shots.some(r=>r.worthCut))break;
+ for(const policy of ['natural','inward-cut','wrong-angle']){
   await p.selectOption('#launchRoute','side');await wait(({plan,host})=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta(),l=m.room?.players.find(p=>p.id===host)?.launch;return m.room?.status==='lobby'&&m.room.bots===3&&Object.keys(plan).every(k=>l?.[k]===plan[k]);},{plan:plans.side,host});
   await tap('#btnStart');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.fighters?.length===4);
   const round=(await read()).room.round,deadline=Date.now()+95000;let pressed=null,decision=null;
@@ -48,9 +47,9 @@ try{
    const entered=events.find(e=>e.round===round&&e.kind==='rail'&&e.id===host&&Math.abs(e.x)>180&&Math.abs(e.y)<85);
    if(!decision&&m.room?.status==='playing'&&me?.rail&&me.railPrepAvailable&&entered&&s.time-entered.at>=.48){
     const best=pick(s,me,entered,shots[0]?.release);
-    if(policy==='natural'||best?.distance<=65||s.time-entered.at>=.64){
-     decision={at:s.time,side:Math.sign(me.x),best,actors:s.fighters.map(({id,x,y,vx,vy,alive})=>({id,x,y,vx,vy,alive})),reason:policy==='natural'?'retain-charge':best?.distance<=65?'possible-crossing':'late-sample'};
-     if(policy!=='natural'&&best){const aim=best.aim;for(const k of keys[aim])await p.keyboard.down(k);pressed={at:s.time,aim,target:m.targetId,side:Math.sign(me.x),spin:me.spin,chargeCd:me.chargeCd,x:me.x,y:me.y};await p.keyboard.press('Space');for(const k of keys[aim])await p.keyboard.up(k);}
+    if(policy==='natural'||policy==='wrong-angle'||best?.distance<=65||s.time-entered.at>=.64){
+     decision={at:s.time,side:Math.sign(me.x),best,actors:s.fighters.map(({id,x,y,vx,vy,alive})=>({id,x,y,vx,vy,alive})),reason:policy==='natural'?'retain-charge':policy==='wrong-angle'?'outward-angle-contrast':best?.distance<=65?'possible-crossing':'late-sample'};
+     if(policy!=='natural'&&(best||policy==='wrong-angle')){const aim=policy==='wrong-angle'?(Math.sign(me.x)>0?0:4):best.aim;for(const k of keys[aim])await p.keyboard.down(k);pressed={at:s.time,aim,target:m.targetId,side:Math.sign(me.x),spin:me.spin,chargeCd:me.chargeCd,x:me.x,y:me.y};await p.keyboard.press('Space');for(const k of keys[aim])await p.keyboard.up(k);}
     }
    }
    await sleep(32);
@@ -65,16 +64,20 @@ try{
   const mouthHits=ev.filter(e=>e.kind==='wall'&&e.mouthGuard===true),all=ticks.filter(t=>t.round===round);
   assert.equal(all[0].geometry.mouthGuards.length,20);
   const near=release?all.filter(t=>t.time>=release.at&&t.time<=release.at+.6).flatMap(t=>{const a=t.fighters.find(x=>x.id===host);return t.fighters.filter(q=>q.alive&&q.id!==host&&Math.sign(release.x)*q.x>=0&&Math.abs(q.x)<145&&Math.abs(q.y)<112).map(q=>({t:t.time,id:q.id,distance:Math.hypot(a.x-q.x,a.y-q.y),me:{x:a.x,y:a.y},rival:{x:q.x,y:q.y},closing:((a.vx-q.vx)*(q.x-a.x)+(a.vy-q.vy)*(q.y-a.y))/Math.max(1,Math.hypot(a.x-q.x,a.y-q.y))}));}).sort((a,b)=>a.distance-b.distance)[0]||null:null;
-  const worthCut=!!(executed&&release&&decision?.best?.distance<=65&&(contacts.some(e=>e.chargedIds?.includes(host))||near&&near.distance<=55&&near.closing>0)&&window.some(t=>Math.abs(t.x)<Math.abs(release.x)-40));
+  const worthCut=!!(policy==='inward-cut'&&executed&&release&&decision?.best?.distance<=65&&(contacts.some(e=>e.chargedIds?.includes(host))||near&&near.distance<=55&&near.closing>0)&&window.some(t=>Math.abs(t.x)<Math.abs(release.x)-40));
   const row={round,policy,decision,pressed,prep,executed,acks:q,release:release||null,route,frames,window,ownCharges:ownCharges.length,contacts,mouthHits,near,worthCut,ko:ev.find(e=>e.kind==='ko'&&e.id===host)||null,queuedTrace:trace.filter(t=>t.prep)};
   if(policy==='natural'){assert.equal(ownCharges.length,0);assert(!prep&&!frames.some(f=>f.kind==='prep'));}
   if(executed){assert(prep&&pressed&&release&&route);assert.equal(ownCharges.length,1);assert.equal(executed.aim,pressed.aim);assert.equal(route.aim,pressed.aim);if(pressed.target)assert.equal(route.target,pressed.target);else assert.equal(charge.routeObservation.requested,null);assert(route.at>=release.at&&route.at-release.at<=.034);assert(Math.abs(executed.spinBefore-executed.spinAfter-3.8)<1e-6);assert.equal(executed.chargeCd,4);assert.equal(prep.chargeCd,0);assert(Math.abs(Math.hypot(route.dx,route.dy)-route.expected)<1);assert(row.queuedTrace.every(t=>t.cd===0));assert(frames.some(f=>f.kind==='prep')&&frames.some(f=>f.kind==='stamp'));}
   console.log('RC144_MOUTH '+JSON.stringify(row));shots.push(row);await fs.writeFile(path.join(out,'mouth-routes.json'),JSON.stringify(shots,null,2));
   await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results'&&!document.getElementById('btnAgain').disabled);await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby'&&!document.getElementById('btnStart').disabled);
  }
- assert.equal(report.errors.length,0);const natural=shots[0],cut=shots.find(r=>r.worthCut);
+ assert.equal(report.errors.length,0);const natural=shots[0],cut=shots.find(r=>r.worthCut),wrong=shots.find(r=>r.policy==='wrong-angle');
  assert(natural.release&&natural.decision&&natural.window.some(t=>!t.rail&&t.ready&&t.cd===0),'no actual ready natural return');
  assert(cut,'no observed worthwhile crossing sample');
+ assert(wrong?.executed&&wrong.route&&wrong.window.length>=2,'no actual wrong-angle execution');
+ assert(wrong.route.dx*wrong.pressed.side>300,'wrong-angle actual outward impulse missing');
+ assert(wrong.window.some(t=>wrong.pressed.side*(t.x-wrong.route.origin.x)>10)||wrong.mouthHits.some(e=>e.id===host&&e.at>=wrong.route.at&&e.at-wrong.route.at<=.75),'no observed wrong-route displacement or guard contact');
+ assert(!wrong.contacts.some(e=>e.chargedIds?.length===1&&e.chargedIds[0]===host),'wrong route unexpectedly delivered exclusive strike');
  const v=natural.window.find(t=>!t.rail),w=cut.window.find(t=>!t.rail);
  assert(v&&w&&Math.hypot(v.vx-w.vx,v.vy-w.vy)>180,'return paths not clearly distinct');
  console.log('RC144_PASS '+JSON.stringify(shots.map(r=>({policy:r.policy,decision:r.decision,release:r.release?.at,route:r.route,worthCut:r.worthCut,near:r.near,contacts:r.contacts.length,mouthHits:r.mouthHits.length}))));
