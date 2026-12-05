@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/contact-readability',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.28',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.29',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -14,7 +14,7 @@ try{
  await ctx.addInitScript(()=>localStorage.setItem('spinbreak-graphics-quality','low'));
  const p=await ctx.newPage(),events=[],results=[],ticks=[],sent=[],draws=[],entryDraws=[],recoils=[];
  p.on('pageerror',e=>{if(webgl||!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.message);});
- p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,own:m.fighters.find(x=>!x.id.startsWith('bot')),practice:m.practice});}catch{}});});
+ p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,alive,rail,charging})=>({id,x,y,vx,vy,alive,rail,charging})),practice:m.practice});}catch{}});});
  const wait=(f,a,t=25000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta());
  const tap=id=>mobile?p.locator(id).tap({timeout:10000}):p.locator(id).click({timeout:10000});
  // No screenshot operation on the 3D path. Never interrupt live inputs to capture pixels.
@@ -43,12 +43,12 @@ try{
  await capture('02-normal-opening');
  const lobby=await read(),code=lobby.room.code,host=lobby.ownId,build=lobby.build,launch=lobby.launch;
  assert.equal(lobby.room.host,host);assert.equal(lobby.room.chaos,false);assert.deepEqual(launch,{power:100,angle:-10,lane:-1});
- for(let i=0;i<2;i++){
+ for(let i=0;i<3;i++){
   await tap(i===0?'#btnStart':'#dynamicOverlayBtn');
   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.fighters?.length===4;},undefined,35000);
   await portrait();const start=await read(),round=start.room.round;
   assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,build);assert.deepEqual(start.launch,launch);
-  const row={round,code,host,build,launch,policy:i===0?'active-route':'ready',layout:await checkLayout(),result:null,opportunities:[],inputs:[],choices:[],counters:[]};report.rounds.push(row);if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
+  const row={round,code,host,build,launch,policy:i===1?'ready':'active-route',layout:await checkLayout(),result:null,opportunities:[],inputs:[],choices:[],counters:[]};report.rounds.push(row);if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
   await save(); // first-frame and input evidence must not depend on screenshot success
   let actions=0,step=0,deadline=Date.now()+110000,previousAngle=null,lastSwitch=0,lastAttempt=-Infinity,lastCounter=-Infinity,wasRail=false;
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
@@ -60,12 +60,12 @@ try{
      // Choose a gate-side opponent based on the current visible board,
      // not the future contact or the strict gold opportunity. No mutation.
      const candidates=f.fighters.filter(q=>q.alive&&q.id!==meta.ownId&&!q.rail).map(q=>api.insideRoute({...meta,targetId:q.id},f)).filter(Boolean).sort((a,b)=>(b.alignment*100-b.distance*.38)-(a.alignment*100-a.distance*.38));
-     return {route:d?.insideRoute||null,angle:d?.arenaAngle||null,owner:d?.ownerMark||null,mark:d?.targetMark||null,room:d?.room,focus:document.hasFocus(),visible:document.visibilityState==='visible',target:meta.targetId,candidates};});
+     return {route:d?.insideRoute||null,angle:d?.arenaAngle||null,owner:d?.ownerMark||null,mark:d?.targetMark||null,room:d?.room,focus:document.hasFocus(),visible:document.visibilityState==='visible',target:meta.targetId,candidates,sim:f.time,actors:f.fighters.map(({id,x,y,vx,vy,alive,rail})=>({id,x,y,vx,vy,alive,rail}))};});
     if(me.rail&&!wasRail)row.choices.push({kind:'rail-entry',sim:s.latest.time,x:me.x,y:me.y});if(wasRail&&!me.rail)row.choices.push({kind:'rail-return',sim:s.latest.time,x:me.x,y:me.y});wasRail=me.rail;
     const valid=observed.room===code+':'+round&&observed.visible&&observed.focus;
     const route=valid&&observed.route?.id===observed.target?observed.route:null,key=route?route.id+':'+route.sign:null;
     if(key!==previousAngle){row.opportunities.push({key,wall:Date.now(),sim:s.latest.time,strict:!!observed.angle});previousAngle=key;}
-    if(i===0){
+    if(i!==1){
      // Existing launch, manual Tab / touch target, and Space; K only for
      // an actually incoming charge. No movement assistance in gameplay.
      const candidate=observed.candidates.find(x=>x.ready&&x.distance<=150&&x.alignment>=.48);
@@ -77,12 +77,12 @@ try{
       let switches=0,previous=observed.target;
       for(let j=0;j<count;j++){if(mobile)await tap('#touchTarget');else await p.keyboard.press('Tab');const chosen=(await read()).targetId;if(chosen!==previous)switches++;previous=chosen;if(chosen===candidate.id)break;}
       const selected=await read();lastSwitch=Date.now();
-      if(switches>0&&selected.targetId===candidate.id)row.choices.push({kind:'lock',sim:selected.latest.time,id:candidate.id,distance:candidate.distance,alignment:candidate.alignment,sign:candidate.sign,switches,openingAt:opening.at});
+      if(switches>0&&selected.targetId===candidate.id)row.choices.push({kind:'lock',sim:selected.latest.time,id:candidate.id,distance:candidate.distance,alignment:candidate.alignment,sign:candidate.sign,switches,openingAt:opening.at,observed:{sim:observed.sim,actors:observed.actors}});
      }else if(route?.ready&&candidate?.id===route.id&&lastLock?.id===route.id&&me.chargeCd<=.08&&!me.rail&&Date.now()-lastAttempt>=550){
       const before=sent.length;if(mobile)await tap('#touchGuard');else await p.keyboard.press('Space');actions++;lastAttempt=Date.now();
       for(let j=0;j<5&&!sent.slice(before).some(x=>x.t==='input'&&x.charge);j++)await sleep(15);
       const wire=sent.slice(before).some(x=>x.t==='input'&&x.charge===true&&x.targetId===route.id);
-      row.inputs.push({at:s.latest.time,wall:lastAttempt,target:observed.target,route:true,angle:!!observed.angle,distance:route.distance,alignment:route.alignment,lockAt:lastLock.sim,wire,openingAt:opening.at});
+      row.inputs.push({at:s.latest.time,wall:lastAttempt,target:observed.target,route:true,angle:!!observed.angle,distance:route.distance,alignment:route.alignment,lockAt:lastLock.sim,wire,openingAt:opening.at,observed:{sim:observed.sim,actors:observed.actors,route}});
      }
     }else{
      if(Date.now()-lastSwitch>=750){if(mobile)await tap('#touchTarget').catch(()=>{});else await p.keyboard.press('Tab');lastSwitch=Date.now();}
@@ -112,11 +112,24 @@ try{
    }
   }
   row.manualChains=manualChains;
+  // Preserve the complete authoritative trajectory around each accepted own charge.
+  // Constant-velocity closest approach is a descriptive hypothesis, NOT simulated contact.
+  row.routeTraces=ownCharges.map(c=>{
+   const obs=c.routeObservation,first=ownHits.find(h=>h.at>c.at&&h.at-c.at<=.7501)||null;
+   const p=obs?.actors?.find(f=>f.id===host),after=obs?.after,q=obs?.actors?.find(f=>f.id===c.targetId);
+   const approaches=p&&after?obs.actors.filter(f=>f.id!==host&&!f.rail).map(f=>{const dx=f.x-p.x,dy=f.y-p.y,vx=f.vx-after.vx,vy=f.vy-after.vy,den=vx*vx+vy*vy,t=den>0?Math.max(0,Math.min(.3,-(dx*vx+dy*vy)/den)):0;return {id:f.id,t,distance:Math.hypot(dx+vx*t,dy+vy*t)};}):[];
+   const input=row.inputs.filter(x=>x.target===c.targetId&&x.at<=c.at+.01&&c.at-x.at<=.45).at(-1)||null;
+   const shown=input?.observed?.actors,sp=shown?.find(f=>f.id===host),sq=shown?.find(f=>f.id===c.targetId);
+   const aim=sp&&sq?Math.atan2(sq.y+sq.vy*.12-sp.y,sq.x+sq.vx*.12-sp.x):null;
+   const aimDelta=aim===null?null:Math.acos(Math.max(-1,Math.min(1,Math.cos(aim)*c.dx+Math.sin(aim)*c.dz)))*180/Math.PI;
+   return {seq:c.seq,at:c.at,target:c.targetId,input,acceptance:obs,aimDelta,approaches,firstContact:first?{at:first.at,id:first.id===host?first.otherId:first.id,seq:first.seq,x:first.x,y:first.y,contact:first.contact,chargedIds:first.chargedIds,counterBy:first.counterBy}:null,samples:ticks.filter(t=>t.round===round&&t.time>=c.at-.35&&t.time<=c.at+.8)};
+  });
+  assert(row.routeTraces.every(x=>x.acceptance?.actors?.some(f=>f.id===x.target)&&x.acceptance?.after&&x.samples.length),'missing charge route observations');
   const direction=x=>{const other=x.id===host?x.otherId:x.id,b=x.id===host?x.contact?.otherBefore:x.contact?.before,a=x.id===host?x.contact?.otherAfter:x.contact?.after;return {seq:x.seq,at:x.at,id:other,delta:a&&b?Math.hypot(a[0]-b[0],a[1]-b[1]):null,after:a||null,drawn:row.draws.some(d=>d.event.seq===x.seq)};};
   const playerKO=row.events.filter(e=>e.kind==='ko'&&e.gateConfirmed&&e.id!==host&&e.lastContact?.otherId===host);
   const associatedKO=playerKO.filter(e=>linkedHeavy.some(h=>[h.id,h.otherId].includes(e.id)&&Math.abs(h.at-e.lastContact.at)<.0002));
   row.comparison={policy:row.policy,firstChoice:row.choices.find(c=>c.kind==='lock')||null,firstAccepted:ownCharges[0]||null,railReturns:row.choices.filter(c=>c.kind==='rail-return'),counterAccepted:row.events.filter(e=>e.kind==='counter_ready'&&e.id===host).length,counterSuccess:row.events.filter(e=>e.kind==='counter_success'&&e.id===host).length,accepted:ownCharges.length,ownHeavy:ownHits.filter(e=>e.impactTier==='heavy').map(direction),ownLight:ownHits.filter(e=>e.impactTier==='light').map(direction),chargeLinkedHits:linked.map(direction),chargeLinkedHeavy:linkedHeavy.map(direction),ownRecoilEvents:[...new Set(recoils.filter(e=>e.round===round&&e.ownPair).map(e=>e.seq))],drawnLight:row.draws.filter(d=>d.event.tier==='light').length,drawnMedium:row.draws.filter(d=>d.event.tier==='medium').length,drawnHeavy:row.draws.filter(d=>d.event.tier==='heavy').length,playerLastContactKO:playerKO.map(e=>({id:e.id,at:e.at,lastContact:e.lastContact})),chargeAssociatedKO:associatedKO.map(e=>({id:e.id,at:e.at,lastContact:e.lastContact})),rank:result.results.find(x=>x.id===host)?.rank??null};row.confirmedExits=row.events.filter(e=>e.kind==='ko'&&e.gateConfirmed).length;row.againEnabled=true;row.entry=entryDraws.filter(e=>e.round===round);row.entryLayout=(await p.evaluate(()=>window.SPINBREAK_ENTRY_DIAGNOSTICS())).history.filter(e=>e.round===round&&e.reason.startsWith('entry-'));row.recoils=recoils.filter(e=>e.round===round);row.entryPass=row.entry.length>0&&row.entryLayout.some(e=>e.reason==='entry-layout-sync'&&e.full)&&row.entryLayout.filter(e=>e.reason.startsWith('entry-')).every(e=>e.full)&&row.entry.every(x=>x.top>=-1&&x.bottom<=x.viewport[1]+1&&x.left>=-1&&x.right<=x.viewport[0]+1&&(!webgl||x.arena?.allInside));for(const x of row.recoils){const hit=row.events.find(e=>e.seq===x.seq);assert(hit?.kind==='hit'&&(hit.impactTier==='heavy'||hit.impactTier==='medium'&&x.ownStrike)&&[hit.id,hit.otherId].includes(x.id),'recoil must come from actual heavy or verified own medium contact');assert(x.points.length>=2&&x.travelled>=4);assert(x.points.every(q=>q.t>=hit.at-.005&&q.t<=x.sim+.005));for(let j=1;j<x.points.length;j++){const a=x.points[j-1],b=x.points[j];assert(b.t>a.t&&b.t-a.t<=.20+1e-6&&Math.hypot(b.x-a.x,b.y-a.y)<=100);}}assert.equal(row.layout.camera,'arena');assert(row.draws.every(d=>d.text===false));for(const d of row.draws){const e=row.events.find(x=>x.seq===d.event.seq);assert(e,'drawn cue lacks server event');assert.equal(e.kind,d.event.kind);if(e.kind==='ko')assert.equal(e.gateConfirmed,true);else {assert.equal(e.impactTier,d.event.tier);for(const actor of d.event.actors||[]){assert([e.id,e.otherId].includes(actor.id));const before=actor.id===e.id?e.contact?.before:e.contact?.otherBefore,after=actor.id===e.id?e.contact?.after:e.contact?.otherAfter;assert(before&&after);const dx=after[0]-before[0],dy=after[1]-before[1],n=Math.hypot(dx,dy);assert(n>=.65&&Math.abs(actor.direction.x-dx/n)<1e-6&&Math.abs(actor.direction.y-dy/n)<1e-6);}}}row.audio=await p.evaluate(()=>window.SPINBREAK_FORGE_AUDIO?.diagnostics||null);await save();await capture('04-results-'+i);
-  if(i===0){
+  if(i<2){
    // Test both public affordances in separate browser-size runs. No sleep-based
    // enabling: wait only for the actual authoritative lobby response.
    const before=sent.length;await tap(mobile?'#btnAgain':'#dynamicOverlayBtn');
@@ -127,9 +140,10 @@ try{
   await save();
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.drawnCategories=[...new Set(draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier))];report.draws=draws;
- assert.equal(report.rounds[1].round,report.rounds[0].round+1);assert.equal(report.sent.filter(e=>e.t==='create').length,1);assert.equal(report.sent.filter(e=>e.t==='again').length,1);assert(!report.sent.some(e=>e.t==='leave'));
- console.log('RC128_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass,comparison,opportunities,inputs,choices,counters,audio})=>({round,code,host,layout,comparison,opportunities,inputs,choices,counters,audio,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
- await save();assert(report.rounds.every(r=>r.result?.results?.length===4));assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');assert(report.rounds[0].manualChains.some(x=>x.pass),'No verified post-opening manual lock → input → exclusive accepted charge → contact stamp → measured opponent recoil');
+ assert.equal(report.rounds[1].round,report.rounds[0].round+1);assert.equal(report.rounds[2].round,report.rounds[1].round+1);assert.equal(report.sent.filter(e=>e.t==='create').length,1);assert.equal(report.sent.filter(e=>e.t==='again').length,2);assert(!report.sent.some(e=>e.t==='leave'));
+ console.log('RC129_ROUTES',JSON.stringify(report.rounds.map(r=>({round:r.round,policy:r.policy,manualPass:r.manualChains.some(x=>x.pass),traces:r.routeTraces.map(({seq,at,target,aimDelta,approaches,firstContact,acceptance,input,samples})=>({seq,at,target,aimDelta,approaches,firstContact,acceptance,input,samples:samples.filter((_,i)=>i%2===0)}))}))));
+ console.log('RC129_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass,comparison,opportunities,inputs,choices,counters,audio})=>({round,code,host,layout,comparison,opportunities,inputs,choices,counters,audio,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
+ await save();assert(report.rounds.every(r=>r.result?.results?.length===4));assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');assert([report.rounds[0],report.rounds[2]].every(r=>r.manualChains.some(x=>x.pass)),'Both active rounds require verified manual lock → input → exclusive accepted charge → contact stamp → measured opponent recoil');
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC128_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC129_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
