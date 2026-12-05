@@ -142,8 +142,9 @@
   function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;feedback.clear();roomKey=key;}return key!==null;}
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
-   if(!['charge','hit','ko','rail','return'].includes(ev.kind)||!point(ev))return;
+   if(!['charge','hit','ko','rail','return','wall'].includes(ev.kind)||!point(ev))return;
    if(['rail','return'].includes(ev.kind)&&(state.room.practice||ev.id!==state.ownId||Math.abs(ev.x)<180||Math.abs(ev.y)>85))return;
+   if(ev.kind==='wall'&&(state.room.practice||ev.id!==state.ownId||!finite(ev.contact?.tangent)||ev.contact.tangent<1.15||!finite(ev.dx)||!finite(ev.dz)))return;
    if(ev.kind==='charge'&&ev.id!==state.ownId)return;
    if(ev.kind==='hit'&&!ev.otherId)return;
    if(ev.kind==='ko'&&(receipt?.id===ev.id||ev.id===state.ownId))receipt=null;
@@ -169,8 +170,8 @@
    const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):'lane-return';
    feedback.set(key,{outcome,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake)chargeWake=null;
-   const duration=ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
+   const duration=ev.kind==='wall'?230:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
+   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -424,6 +425,17 @@
     }
    }
    for(const m of data.marks.filter(m=>['rail','return'].includes(m.kind))){const sign=Math.sign(m.p.x),age=now-m.at,alpha=clamp(1-age/420,0,1);if(!sign)continue;ctx.globalAlpha=alpha*.8;for(const x of [5.42,5.96,6.50]){const tip=P({x:sign*(x-.25)*40,y:0}),a=P({x:sign*(x+.13)*40,y:-19.6}),b=P({x:sign*(x+.13)*40,y:19.6});if(tip&&a&&b){line(a,tip,'#9bd6d4',2.5);line(b,tip,'#9bd6d4',2.5);}}last.renderedEvents.push({seq:m.seq,kind:m.kind,outcome:'lane-return',sign});}
+   // Surface-local scrape on a real guard/lane-wall event only. Position is
+   // derived from the reported rotor centre and inward contact normal.
+   for(const m of data.marks.filter(m=>m.kind==='wall').slice(-2)){
+    if(!m.d||!Array.isArray(m.wallBefore)||!m.wallBefore.every(finite))continue;
+    const tangent={x:-m.d.y,y:m.d.x},dir=Math.sign(m.wallBefore[0]*tangent.x+m.wallBefore[1]*tangent.y)||1;
+    const at=add(m.p,m.d,-15),length=clamp(m.wallTangent*2.2,6,16);
+    const a=P(add(at,tangent,-dir*length)),b=P(at);if(!inside(b)||!a)continue;
+    ctx.globalAlpha=clamp(1-(now-m.at)/230,0,1)*.88;line(a,b,'#263133',4);line(a,b,'#d2cbc1',1.8);
+    const c=P(add(add(at,m.d,2),tangent,-dir*length*.65)),d=P(add(at,m.d,2));line(c,d,'#9aa3a1',1);
+    last.renderedEvents.push({seq:m.seq,kind:'wall',outcome:'wall-scrape',id:m.id,contact:b,tangent:m.wallTangent,sparks:0});
+   }
    const exits=data.marks.filter(m=>m.kind==='ko'),gates=[...new Map(exits.filter(m=>m.gate).map(m=>[Math.sign(m.p.y),m])).values()];
    for(const m of [...exits.filter(m=>!m.gate).slice(-1),...gates]){
     const elapsed=now-m.at,alpha=Math.max(0,1-elapsed/m.duration),p=P(m.p);
