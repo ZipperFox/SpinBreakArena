@@ -206,12 +206,18 @@ let stageName='';
 function addColosseumReadability(){
  const layout=window.SPINBREAK_COLOSSEUM_LAYOUT;if(!layout)return;
  const group=new THREE.Group();group.name='Colosseum visual floor architecture';battleground.add(group);
- const materials=new Map(),heights={guardSeam:.207,flowEtch:.116,guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
+ const materials=new Map(),heights={returnBed:.096,returnShoulder:.125,returnEdge:.135,returnBevel:.119,guardSeam:.207,flowEtch:.116,guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
  for(const shape of layout.shapes){
   let m=materials.get(shape.material);
   if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:layout.colors[name],metalness:metal?.73:.18,roughness:metal?.48:.78,side:THREE.DoubleSide});materials.set(name,m);}
   const geometry=new THREE.ShapeGeometry(new THREE.Shape(shape.points.map(([x,z])=>new THREE.Vector2(x,-z))));
   const o=mesh(geometry,m,group);o.rotation.x=-Math.PI/2;o.position.y=heights[shape.material]||.28;o.receiveShadow=true;
+ }
+ // Shallow raised metal side housings sit outside the usable return mouth.
+ for(const sign of [-1,1])for(const side of [-1,1]){
+  const m=materials.get('returnShoulder'),edge=materials.get('returnEdge');if(!m||!edge)continue;
+  const o=mesh(new THREE.BoxGeometry(.64,.17,.17),m,group);o.position.set(sign*5.8,.17,side*1.28);o.rotation.y=-sign*side*.48;
+  const cap=mesh(new THREE.BoxGeometry(.64,.035,.19),edge,group);cap.position.copy(o.position);cap.position.y=.27;cap.rotation.y=o.rotation.y;
  }
  // Vertical metal shoulders are only on the outside of the real gate gap.
  const shoulder=materials.get('exitShoulder'),edge=materials.get('guardEdge');
