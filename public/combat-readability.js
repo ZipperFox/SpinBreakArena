@@ -137,12 +137,13 @@
   return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:cooldownReady&&motion.clear,cooldownReady,motion};
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null;
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,feedback=new Map();
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;feedback.clear();};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;feedback.clear();roomKey=key;}return key!==null;}
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
-   if(!['charge','hit','ko'].includes(ev.kind)||!point(ev))return;
+   if(!['charge','hit','ko','rail','return'].includes(ev.kind)||!point(ev))return;
+   if(['rail','return'].includes(ev.kind)&&(state.room.practice||ev.id!==state.ownId||Math.abs(ev.x)<180||Math.abs(ev.y)>85))return;
    if(ev.kind==='charge'&&ev.id!==state.ownId)return;
    if(ev.kind==='hit'&&!ev.otherId)return;
    if(ev.kind==='ko'&&ev.reason!=='擊出場外')return;
@@ -151,13 +152,19 @@
    const tier=ev.impactTier==='heavy'?'heavy':ev.impactTier==='medium'?'medium':'light';
    const contact=ev.lastContact,confirmed=ev.kind==='ko'&&ev.gateConfirmed===true&&contact&&finite(contact.age)&&contact.age>=0&&contact.age<=1.6&&contact.amount>=140&&contact.otherId!==ev.id&&point(contact);
    const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;
-   if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId)ownCharge={id:ev.targetId,at:ev.at,seq:key};
+   if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId){ownCharge={id:ev.targetId,at:ev.at,seq:key};chargeWake={seq:key,id:ev.id,at:ev.at,wall:now,points:[{...point(ev),t:ev.at}],last:ev.at};}
    const ownPair=ev.kind==='hit'&&(ev.id===state.ownId||ev.otherId===state.ownId),opponent=ev.id===state.ownId?ev.otherId:ev.id;
    const linked=!state.room.practice&&ownPair&&ownCharge?.id===opponent&&finite(ev.at)&&finite(ownCharge.at)&&ev.at>ownCharge.at&&ev.at-ownCharge.at<=.7501;
    // Exclusive, accepted own charge against its chosen target, with no counter. A paired collision alone is not proof of an attacking action.
    const ownStrike=linked&&Array.isArray(ev.chargedIds)&&ev.chargedIds.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy;
-   const duration=ev.kind==='ko'?1250:ev.kind==='charge'?220:tier==='heavy'?520:tier==='medium'?(ownStrike?440:220):135;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
+   const victimDelta=contactDirections(ev).find(x=>x.id===opponent&&x.speed>=.65),telemetry=ev.contact||{},after=ev.id===opponent?telemetry.after:telemetry.otherAfter;
+   const heading=Array.isArray(after)&&after.length===2&&after.every(finite)?norm(after[0],after[1]):null;
+   const ownHeavy=!state.room.practice&&tier==='heavy'&&ownPair&&ownCharge&&finite(ev.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&Array.isArray(ev.chargedIds)&&ev.chargedIds.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy&&!!victimDelta&&!!heading;
+   const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):'lane-return';
+   feedback.set(key,{outcome,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:ownHeavy?ownCharge.seq:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
+   if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake)chargeWake=null;
+   const duration=ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
+   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,chargeSeq:ownHeavy?ownCharge.seq:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -169,8 +176,8 @@
     const direction=contactDirections(ev).find(x=>x.id===recoilId&&x.speed>=.65);
     const telemetry=ev.contact||{},v=ev.id===recoilId?telemetry.after:telemetry.otherAfter;
     const heading=Array.isArray(v)&&v.length===2&&v.every(finite)?norm(v[0],v[1]):null;
-    if((tier==='heavy'||tier==='medium'&&ownStrike)&&direction&&heading&&finite(ev.at)){
-     rebound={id:recoilId,ownPair,linked,ownStrike,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
+    if((state.room.practice?(tier==='heavy'||tier==='medium'&&ownStrike):ownHeavy)&&direction&&heading&&finite(ev.at)){
+     rebound={id:recoilId,ownPair,linked,ownStrike:ownStrike||ownHeavy,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
     }
    }
    if(ev.kind==='ko'&&rebound?.id===ev.id)rebound=null;
@@ -339,20 +346,20 @@
    for(const m of hits){
     if(!selectedHits.has(m))continue;
     const p=P(m.p);if(!inside(p))continue;
-    const elapsed=now-m.at,heavy=m.tier==='heavy',medium=m.tier==='medium',sparkLife=ordinary?(heavy?205:medium?115:90):heavy?165:medium?120:85;
-    const playerHeavy=ordinary&&currentHeavy.some(x=>x.ownPair);
+    const elapsed=now-m.at,heavy=ordinary?m.ownHeavy:m.tier==='heavy',medium=m.tier==='medium',sparkLife=ordinary?(heavy?230:medium?115:90):heavy?165:medium?120:85;
+    const playerHeavy=ordinary&&currentHeavy.some(x=>x.ownHeavy);
     const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=playerHeavy&&!m.ownPair?.52:currentHeavy.length&&!heavy?.42:1;
-    const dirs=m.dirs.length?m.dirs:[];let sparks=0;
+    const dirs=ordinary?(m.ownHeavy?[{d:m.heading,id:m.id===state.ownId?m.otherId:m.id,speed:1}]:[]):m.dirs;let sparks=0;
     if(elapsed<sparkLife){
-     const count=ordinary?(heavy?16:medium?5:3):heavy?12:medium?5:3;
+     const count=ordinary?(heavy?10:m.ownPair?4:2):heavy?12:medium?5:3;
      for(let j=0;j<count;j++){
       // No direction inferred from identity. With missing telemetry use a
       // symmetrical tiny spark, not a made-up ejection arrow.
-      const entry=dirs[j%Math.max(1,dirs.length)],angle=entry?Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%1.10-.55):j*Math.PI*2/count;
-      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(ordinary?(heavy?39:medium?15:7):heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
+      const entry=dirs[j%Math.max(1,dirs.length)],angle=entry?Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%(ordinary&&heavy?.64:1.10)-(ordinary&&heavy?.32:.55)):j*Math.PI*2/count;
+      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(ordinary?(heavy?43:m.ownPair?10:6):heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
       const from=P(add(m.p,d,Math.max(0,dist-(heavy?11:4)))),to=P(add(m.p,d,dist+3));
       if(!from||!to)continue;
-      ctx.globalAlpha=emphasis*fade;if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?'#ffd09a':'#cfd5d2',heavy?ordinary?3.1:2.7:1.0);
+      ctx.globalAlpha=emphasis*fade;if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?'#ffe3a6':ordinary&&!m.ownPair?'#8c999d':'#cfd5d2',heavy?ordinary?2.7:2.7:1.0);
       if(heavy&&j%3===0){ctx.globalAlpha=fade*.92;line(from,to,'#fff0ce',.85);}sparks++;
      }
      // Bright contact core, no expanding disk.
@@ -360,12 +367,12 @@
     }
     // Compact split brass impact stamp at the measured contact, facing the actual opponent impulse. No stamp on misses, dual charges or counters.
     let ownStamp=false;
-    if(ordinary&&m.ownStrike&&elapsed<Math.min(m.duration,360)){
+    if(ordinary&&m.ownHeavy&&elapsed<Math.min(m.duration,260)){
      const impulse=dirs.find(x=>x.id!==state.ownId&&x.speed>=.65),ahead=impulse&&P(add(m.p,impulse.d,30)),n=ahead&&norm(ahead.x-p.x,ahead.y-p.y);
      if(n){const t={x:-n.y,y:n.x},size=heavy?10:medium?7:4;ctx.globalAlpha=clamp(1-elapsed/360,.2,1);for(const side of [-1,1]){const tip=add(add(p,n,3),t,side*size),tail=add(add(p,n,-size),t,side*(size+4));line(tail,tip,'#171918',heavy?6:4);line(tail,tip,'#fff0bd',heavy?3.2:2);}ownStamp=true;}
     }
     const actors=[];
-    if((heavy||ordinary&&medium&&m.ownStrike)&&elapsed<(ordinary?Math.min(m.duration,500):430)){
+    if(!ordinary&&heavy&&elapsed<430){
      for(const entry of dirs){
       const actor=fighter(s,entry.id);if(!entry.id||entry.speed<.65||!actor?.alive||directionOwners.has(entry.id)||rebound?.id===entry.id&&last.rebound)continue;
       const base=P(point(actor)),ahead=P(add(actor,entry.d,40));if(!inside(base)||!ahead)continue;
@@ -380,32 +387,41 @@
      }
     }
     if(showText&&heavy&&m===currentHeavy[0]&&!data.marks.some(x=>x.kind==='ko')){ctx.globalAlpha=Math.min(1,(1-elapsed/m.duration)*2);tag(p,m.who+' × '+m.other+' · 重擊',c.orange,-18);}
-    if(sparks||actors.length||ownStamp)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked,ownStrike:m.ownStrike,ownStamp});
+    if(sparks||actors.length||ownStamp)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked,ownStrike:m.ownStrike,ownHeavy:m.ownHeavy,chargeSeq:m.chargeSeq,outcome:m.outcome,heading:m.heading,ownStamp});
     last.drawn++;
    }
-   // A small accepted-charge accent, no fake contact or long aiming ray.
-   const charge=data.marks.filter(m=>m.kind==='charge').at(-1);
-   if(charge&&charge.d){const a=P(point(fighter(s,charge.id))),b=P(add(charge.p,charge.d,24)),origin=P(charge.p);if(inside(a)&&origin&&b&&!currentHeavy.length){const n=norm(b.x-origin.x,b.y-origin.y);if(n){ctx.globalAlpha=Math.max(0,1-(now-charge.at)/charge.duration)*.7;const t={x:-n.y,y:n.x},tip=add(a,n,17);line(add(add(tip,n,-5),t,4),tip,c.cyan,1.5);line(add(add(tip,n,-5),t,-4),tip,c.cyan,1.5);}}}
+   // Neutral steel wake follows only observed owner poses; a real contact
+   // immediately terminates it. No particles, impact or future trajectory.
+   if(chargeWake&&ordinary){
+    const t=s?.time,age=now-chargeWake.wall,owner=fighter(s,chargeWake.id);
+    if(!owner?.alive||owner.actionBlocked||!finite(t)||t-chargeWake.at>.38||age>470||now-lastSimProgress>250)chargeWake=null;
+    else if(t>=chargeWake.at&&t>chargeWake.last){const pos=point(owner),prev=chargeWake.points.at(-1);if(pos&&prev){const dist=len(pos.x-prev.x,pos.y-prev.y);if(dist>85||t-prev.t>.18)chargeWake=null;else if(dist>1){chargeWake.points.push({...pos,t});chargeWake.last=t;}}}
+    if(chargeWake){const pts=chargeWake.points.filter(p=>t-p.t<=.16),screen=pts.map(P);
+     if(screen.length>=2&&screen.every(Boolean)){ctx.globalAlpha=clamp(1-age/470,0,1)*.8;for(let i=1;i<screen.length;i++){ctx.globalAlpha=clamp(1-age/470,0,1)*i/screen.length;line(screen[i-1],screen[i],'#182127',4);line(screen[i-1],screen[i],'#b8c9c9',1.8);}
+      last.renderedEvents.push({seq:chargeWake.seq,kind:'charge',outcome:'own-charge',sparks:0,points:pts.map(p=>({...p}))});
+     }
+    }
+   }
+   for(const m of data.marks.filter(m=>['rail','return'].includes(m.kind))){const sign=Math.sign(m.p.x),age=now-m.at,alpha=clamp(1-age/420,0,1);if(!sign)continue;ctx.globalAlpha=alpha*.8;for(const x of [5.42,5.96,6.50]){const tip=P({x:sign*(x-.25)*40,y:0}),a=P({x:sign*(x+.13)*40,y:-19.6}),b=P({x:sign*(x+.13)*40,y:19.6});if(tip&&a&&b){line(a,tip,'#9bd6d4',2.5);line(b,tip,'#9bd6d4',2.5);}}last.renderedEvents.push({seq:m.seq,kind:m.kind,outcome:'lane-return',sign});}
    const exits=data.marks.filter(m=>m.kind==='ko'),gates=[...new Map(exits.filter(m=>m.gate).map(m=>[Math.sign(m.p.y),m])).values()];
    for(const m of [...exits.filter(m=>!m.gate).slice(-1),...gates]){
     const elapsed=now-m.at,alpha=Math.max(0,1-elapsed/m.duration),p=P(m.p);
     if(m.gate){
-     const y=Math.sign(m.p.y)*((s?.radius||230)+25),mouth=P({x:0,y}),left=P({x:-42,y}),right=P({x:42,y}),outside=P({x:0,y:y+Math.sign(y)*28});
+     const sign=Math.sign(m.p.y),y=sign*212,mouth=P({x:0,y}),left=P({x:-39.6,y}),right=P({x:39.6,y}),outside=P({x:0,y:y+sign*28});
      if(!inside(mouth)||!left||!right||!outside)continue;
      const n=norm(outside.x-mouth.x,outside.y-mouth.y);if(!n)continue;
      // Gate only, and only the actual confirmed gate. Solid stop bar and
      // outward teeth distinguish this from metallic contact sparks.
-     ctx.globalAlpha=Math.min(1,alpha*2.7);line(left,right,'#ff6c52',3.5);
-     line(left,add(left,n,10),'#ffb58c',2.5);line(right,add(right,n,10),'#ffb58c',2.5);
-     if(elapsed<360){const t={x:-n.y,y:n.x},u=elapsed/360;for(let j=-2;j<=2;j++){const start=add(mouth,t,j*6);ctx.globalAlpha=1-u;line(start,add(start,n,6+12*u),j%2?'#ffcf9b':'#ff654e',2.4);}}
+     ctx.globalAlpha=clamp(1-elapsed/620,0,1);for(let i=0;i<6;i++){const x=(-.96+i*.32)*40,poly=[[x,sign*204.6],[x+6.4,sign*204.6],[x+12.8,sign*219.4],[x+6.4,sign*219.4]].map(([x,y])=>P({x,y}));if(poly.every(Boolean)){ctx.fillStyle='#ff8057';ctx.beginPath();poly.forEach((q,j)=>j?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fill();}}
+     if(elapsed>=620&&!showText)continue;
      if(showText){ctx.globalAlpha=Math.min(1,alpha*2.7);tag(mouth,'門口出界 · '+m.who,c.red,mouth.y<h/2?-23:23);}
-     last.renderedEvents.push({seq:m.seq,kind:'ko',gate:true,confirmed:m.confirmed,contact:mouth});
+     last.renderedEvents.push({seq:m.seq,kind:'ko',gate:true,confirmed:m.confirmed,contact:mouth,outcome:'gate-exit',sign});
     }else if(inside(p)){ctx.globalAlpha=alpha;line({x:p.x-5,y:p.y-5},{x:p.x+5,y:p.y+5},c.red,2);line({x:p.x+5,y:p.y-5},{x:p.x-5,y:p.y+5},c.red,2);if(showText)tag(p,m.who+' · 出界',c.red,-16);}
     last.drawn++;
    }
    ctx.restore();return last;
   }
-  return {reset,event,visible,paint,diagnostic:()=>last,windowReport};
+  return {reset,event,visible,paint,diagnostic:()=>last,windowReport,feedback:seq=>feedback.get(seq)||null};
  }
  function attach(root){
   if(!root||!root.document)return null;
@@ -416,7 +432,7 @@
   return {draw(state,project,w,h){if(!(w>0&&h>0))return;const dpr=Math.min(root.devicePixelRatio||1,2);
     if(w!==width||h!==height||dpr!==ratio){width=w;height=h;ratio=dpr;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));}
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest},performance.now());},
-    clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport};
+    clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport,feedback:layer.feedback};
  }
  return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,create,attach,contactDirections};
 });
