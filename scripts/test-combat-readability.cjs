@@ -1,9 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {opportunity,tutorialCue,arenaAngle,insideRoute,create,contactDirections}=require('../public/combat-readability.js');
+const {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,create,contactDirections}=require('../public/combat-readability.js');
 const room={code:'TEST',round:1,arena:'colosseum',status:'playing'};
-const me={id:'me',name:'鳳凰',x:0,y:80,vx:0,vy:80,alive:true,spin:90,chargeCd:0};
-const q={id:'q',name:'對手',x:0,y:155,vx:0,vy:0,alive:true,spin:90,chargeCd:0};
+const me={id:'me',name:'鳳凰',x:0,y:80,vx:0,vy:80,alive:true,spin:90,chargeCd:0,chargeImpulse:390.864,contactRadius:21};
+const q={id:'q',name:'對手',x:0,y:155,vx:0,vy:0,alive:true,spin:90,chargeCd:0,contactRadius:21};
 const frame={radius:230,fighters:[me,q],geometry:{pillars:[]}};
 const state={room,ownId:'me',targetId:'q',latest:frame};
 assert.equal(opportunity(frame,'me','q').kind,'gate');
@@ -47,7 +47,16 @@ const light=create();light.event({...hit,impactTier:'light',seq:'light'},state,0
 const lightDraw=light.paint(ctx,600,400,project,state,30).renderedEvents[0];assert.equal(lightDraw.sparks,3);assert.equal(lightDraw.actors.length,0);
 const layout=require('../public/colosseum-layout.js');assert(layout.shapes.filter(s=>s.material==='hazardLight').length===12);assert(layout.shapes.filter(s=>s.material==='laneChevron').length===6);assert(layout.shapes.every(s=>s.points.every(p=>p.every(Number.isFinite))));
 assert(insideRoute(state)?.ready);assert.equal(insideRoute({...state,room:{...room,practice:{mode:'side'}}}),null);assert.equal(insideRoute({...state,latest:{...frame,fighters:[{...me,y:180},q]}}),null);assert.equal(insideRoute({...state,latest:{...frame,geometry:{pillars:[{x:0,y:115,r:17}]}}}),null);
-const marker=create().paint(ctx,600,400,project,state,0);assert.equal(marker.ownerMark.shape,'solid-pennant');assert.equal(marker.targetMark.shape,'open-corners');assert.equal(marker.insideRoute.id,'q');
+const marker=create().paint(ctx,600,400,project,state,0);assert.equal(marker.ownerMark.shape,'solid-pennant');assert.equal(marker.targetMark.shape,'open-corners');assert.equal(marker.insideRoute.id,'q');assert.equal(marker.insideRoute.shape,'closed-brass');
+// Distinguish fixed gate geometry from actual relative approach, including the recorded RC1.29 mobile miss.
+const cross={...q,id:'cross',x:-30,y:120,vx:300,vy:0};
+const blockedState={...state,latest:{...frame,fighters:[me,q,cross]}};
+const blockedRoute=insideRoute(blockedState);assert.equal(blockedRoute.motion.reason,'crossing');assert.equal(blockedRoute.ready,false);
+const blockedMarker=create().paint(ctx,600,400,project,blockedState,0);assert.equal(blockedMarker.insideRoute.shape,'split-neutral');assert.equal(blockedMarker.arenaAngle,null);assert.equal(blockedMarker.targetMark.ready,false);
+const runaway={...q,vy:680};assert.equal(insideRoute({...state,latest:{...frame,fighters:[me,runaway]}}).ready,false);
+const recordedMe={...me,id:'P1',x:-63.31,y:-30.6,vx:85,vy:157},recordedQ={...q,id:'bot1',x:-70.74,y:-89.33,vx:-451,vy:266},recordedOther={...q,id:'bot0',x:-127.42,y:33.32,vx:32,vy:-151};
+assert.equal(approachRoute(recordedMe,recordedQ,[recordedMe,recordedQ,recordedOther]).clear,false,'RC1.29 observed mobile route must not become a strike cue');
+assert.equal(approachRoute({...me,chargeImpulse:undefined},q,[me,q]).reason,'unknown');
 const focus=create(),prepState={...state,latest:nearFrame},goldState={...state,latest:alignedFrame};
 assert.equal(focus.paint(ctx,600,400,project,prepState,0).targetMark.id,'q');
 const focused=focus.paint(ctx,600,400,project,{...goldState,latest:{...alignedFrame,time:1.1}},100);assert.equal(focused.geometryHint,'gate');assert.equal(focused.targetMark.ready,true);assert.equal(focused.focusCue?.kind,'gate');assert.equal(focused.arenaAngle?.id,'q');assert.equal(focused.renderedEvents.length,0);
