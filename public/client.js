@@ -292,7 +292,7 @@ function sendAction(type){
  const me=latest?.fighters?.find(p=>p.id===ownId);
  if(type==='charge'&&room.arena==='colosseum'&&!room.practice){const requestId=String(room.round)+':'+(++chargeRequestSeq),base={code:room.code,round:room.round,requestId,requested:targetId,at:latest?.time};
   const reason=!me?.alive?'not-alive':me.actionBlocked?'blocked':me.rail?'rail':me.chargeAvailable!==true?'not-ready':ws?.readyState!==1?'offline':null;
-  if(reason){chargeStatus({...base,status:'rejected',reason});return;}
+  if(reason){chargeStatus({...base,status:'rejected',reason,local:true});return;}
   chargeStatus({...base,status:'pending'});send({t:'input',charge:true,targetId,requestId});return;
  }
  if(!me?.alive||me.actionBlocked)return;
