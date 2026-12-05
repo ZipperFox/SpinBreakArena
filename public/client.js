@@ -410,7 +410,7 @@ function drawTop(p,t,tm,dt){
   const x=CX+p.x,y=CY+p.y;
   ctx.save();ctx.globalAlpha=ordinary?.82:p.reason==='擊出場外'?.25:.42;ctx.translate(x,y);
   if(ordinary&&w){const a=w.axis,lean=Math.atan2(a[2],a[0]);ctx.rotate(lean);ctx.scale(Math.max(.22,Math.min(1,Math.abs(a[1]))),1);ctx.rotate(-lean);}else if(p.reason!=='擊出場外')ctx.scale(1,p.posture==='stopped'?.65:.36);
-  drawTopBody(0,0,22,p.build?.paint||t.color,t.accent,p.spinPhase||0,p.build,t.id,w);ctx.restore();if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:false,...w});return;
+  drawTopBody(0,0,22,ordinary?(p.build?.paint||t.color):p.posture==='stopped'?'#485159':t.color,ordinary?t.accent:p.posture==='stopped'?'#b9b7a3':t.accent,p.spinPhase||0,p.build,t.id,w);ctx.restore();if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:false,...w});return;
  }let x=CX+p.x,y=CY+p.y;const col=p.build?.paint||t.color,acc=t.accent,ang=Number.isFinite(p.spinPhase)?p.spinPhase:0,r=22;const wobble=(p.wobble||0)/100; if(room?.arena!=='colosseum'){x+=Math.sin(tm*23)*wobble*3;y+=Math.cos(tm*27)*wobble*3;}let tr=trails[p.id]||(trails[p.id]=[]);const poseTime=presentationState()?.time;if(room?.arena==='colosseum'){const prev=tr.at(-1);if(prev&&(poseTime<prev.t||Math.hypot(p.x-prev.px,p.y-prev.py)>112))tr.length=0;if(Number.isFinite(poseTime)&&(!tr.length||poseTime-tr.at(-1).t>.035)&&(!tr.length||Math.hypot(p.x-tr.at(-1).px,p.y-tr.at(-1).py)>1.8))tr.push({x:CX+p.x,y:CY+p.y,px:p.x,py:p.y,t:poseTime});while(tr.length&&poseTime-tr[0].t>.28)tr.shift();}else tr.push({x,y,alpha:1});if(tr.length>15)tr.shift();if(tr.length>1){ctx.save();ctx.lineCap='round';for(let i=1;i<tr.length;i++){ctx.strokeStyle=color(col,i/tr.length*(room?.arena==='colosseum'?.25:.35));ctx.lineWidth=room?.arena==='colosseum'?1+i/tr.length*3:2+i/tr.length*7;ctx.beginPath();ctx.moveTo(tr[i-1].x,tr[i-1].y);ctx.lineTo(tr[i].x,tr[i].y);ctx.stroke();}ctx.restore();}
  if(room?.arena!=='colosseum'&&p.boost&&Math.random()<.28)spawnBurst(p.x,p.y,col,2,40);
  if(p.phase&&room?.arena!=='colosseum'){ctx.save();ctx.globalAlpha=.33;drawTopBody(x-17,y+10,r,col,acc,ang-.4);drawTopBody(x+18,y-8,r,col,acc,ang+.4);ctx.restore();}
@@ -425,7 +425,7 @@ function drawTop(p,t,tm,dt){
  const lean=Math.atan2(a[2],a[0]),flat=Math.max(.22,Math.min(1,Math.abs(a[1])));
  ctx.save();ctx.translate(x,y);
  // The visible thickness follows the measured axis, not a cosmetic wobble oscillator.
- if(ordinary){const sx=-a[0]*5,sy=-a[2]*5;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#283238','#566065',ang,p.build,t.id);ctx.restore();}
+ if(ordinary&&flat<.94){const sx=-a[0]*5,sy=-a[2]*5;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#283238','#566065',ang,p.build,t.id);ctx.restore();}
  ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);
  drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w);
  if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w});
