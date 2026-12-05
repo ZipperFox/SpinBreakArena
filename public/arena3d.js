@@ -672,6 +672,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
        badge:createFighterBadge(p,index,p.id===state.ownId?'#6af6ff':top.accent||top.color,p.id===state.ownId),lastX:0,lastZ:0};models.set(p.id,obj);}
    obj.group.visible=!!p.alive||p.posture==='stopped'; // A stopped rotor remains visibly at its last authoritative pose.
    obj.targetP.set((p.x||0)/40,visibleTopHeight(p),(p.y||0)/40);
+   if(p.posture==='fallen'||p.posture==='stopped'||p.bodyGrounded)obj.targetP.y=Math.max(.06,(p.h||0)/40);
    if(Array.isArray(p.q)){
       const q=new THREE.Quaternion(...p.q).normalize();
       const axis=Array.isArray(p.axis)?new THREE.Vector3(...p.axis).normalize():new THREE.Vector3(0,1,0).applyQuaternion(q).normalize();
