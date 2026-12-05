@@ -197,3 +197,30 @@ jobs:
           name: rc132-contact-${{ matrix.mode }}
           path: captures-nextgen/contact-readability/
           retention-days: 7
+
+  opening-routes:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [desktop2d, phone2d]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js && node scripts/test-opening-routes.cjs && node scripts/test-combat-readability.cjs
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-opening-routes.mjs
+        env:
+          QA_MODE: ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc134-opening-${{ matrix.mode }}
+          path: captures-nextgen/opening-routes/
+          retention-days: 7
