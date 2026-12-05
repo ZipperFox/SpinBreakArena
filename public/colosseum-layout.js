@@ -47,7 +47,9 @@
  // RC1.44: four mirror-symmetric steel guard ends. Shared footprint is
  // the real Rapier cylinder layout, not a decorative barrier in the throat.
  for(const sign of [-1,1])for(const zsign of [-1,1]){
-  const pts=[[5.47,1.38],[5.15,1.45],[4.83,1.53],[4.51,1.64],[4.21,1.79]];
+  // Keep the original guided rotor sweep clear: all five guard ends
+  // move .25 m laterally away from the throat, mirrored on both sides.
+  const pts=[[5.47,1.63],[5.15,1.70],[4.83,1.78],[4.51,1.89],[4.21,2.04]];
   for(const [x,z] of pts){const cx=sign*x,cz=zsign*z,r=.225;mouthPosts.push({x:cx,z:cz,r,halfHeight:1.68,y:1.50});const outline=Array.from({length:16},(_,i)=>[cx+r*Math.cos(i*TAU/16),cz+r*Math.sin(i*TAU/16)]);poly('mouthSteel',outline);poly('mouthCap',outline.map(([a,b])=>[cx+(a-cx)*.64,cz+(b-cz)*.64]));}
   // Continuous brushed edge lane: follows the inner shoulder around the bend.
   const edge=[[4.36,.15],[3.89,.70],[3.44,1.38],[2.98,2.04],[2.63,2.56]].map(([x,z])=>[sign*x,zsign*z]);
