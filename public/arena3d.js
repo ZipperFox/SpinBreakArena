@@ -302,7 +302,7 @@ function releaseFighter(obj){
 
 // V9.3 visual-only redesign: game-scale layered mechanical spinning tops.
 // Keep every mesh inside the original ~0.5 m collision footprint; Rapier remains authoritative.
-function buildTop(top,parts={},battle=false){const t=makeMechanicalTop(THREE,top,parts,{high:graphics.level==='high',shadows:!mobile});if(!legacy){t.userData.batch=batchRigidMeshes(t);if(battle)t.userData.battleBatch=batchBattleRotor(t,{retainOriginal:!!perf?.config.rotorBatchAB});}return t;}
+function buildTop(top,parts={},battle=false){const t=makeMechanicalTop(THREE,top,parts,{high:graphics.level==='high',shadows:!mobile,colosseumIdentity:stageName==='colosseum'});if(!legacy){t.userData.batch=batchRigidMeshes(t);if(battle)t.userData.battleBatch=batchBattleRotor(t,{retainOriginal:!!perf?.config.rotorBatchAB});}return t;}
 // Lobby display only: the two real game meshes are presented inside the arena,
 // not as authoritative competitors. Removed before the first playable snapshot.
 const lobbyDisplay=new THREE.Group();scene.add(lobbyDisplay);let lobbyDisplayKey='';
@@ -539,7 +539,7 @@ function updateMotionLayer(obj,p,serverTime){
   arr[idx+3]=pt.x-px;arr[idx+4]=.095;arr[idx+5]=pt.z-pz;
  }
  layer.trail.geometry.attributes.position.needsUpdate=true;layer.trail.geometry.setDrawRange(0,(n-1)*6);
- layer.trail.visible=!!p.alive;layer.trail.material.opacity=stageName==='colosseum'?.58:.76;
+ layer.trail.visible=!!p.alive;layer.trail.material.opacity=stageName==='colosseum'?.26:.76;
 }
 function releaseMotionLayer(layer){
  scene.remove(layer.trail,layer.shadow);layer.trail.geometry.dispose();layer.trail.material.dispose();layer.shadow.material.dispose();
@@ -698,9 +698,9 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  for(const [id,obj] of models)if(!active.has(id)){releaseFighter(obj);models.delete(id);}
  const myActor=fighters.find(p=>p.id===state.ownId),myModel=models.get(state.ownId);
  myMarker.visible=!!(myActor?.alive&&myModel?.group.visible);
- if(myMarker.visible){myMarker.position.set(myModel.group.position.x,.16,myModel.group.position.z);myMarker.rotation.y=time*.4;}
+ if(myMarker.visible){myMarker.position.set(myModel.group.position.x,.16,myModel.group.position.z);myMarker.rotation.y=stageName==='colosseum'?0:time*.4;}
 // The owner-only rotor silhouette follows the same coordinate as the physical top.
-myHalo.visible=stageName!=='colosseum';myTopSilhouette.visible=myMarker.visible;myTopSilhouette.children.forEach(o=>{if(o.material)o.material.opacity=o===silhouetteRim?(stageName==='colosseum'?.18:.36):stageName==='colosseum'?.025:.07});
+myHalo.visible=stageName!=='colosseum';myArrow.visible=stageName!=='colosseum';myTopSilhouette.visible=myMarker.visible&&stageName!=='colosseum';myTopSilhouette.children.forEach(o=>{if(o.material)o.material.opacity=o===silhouetteRim?(stageName==='colosseum'?.18:.36):stageName==='colosseum'?.025:.07});
 if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position);myTopSilhouette.rotation.set(0,Number.isFinite(myActor?.spinPhase)?myActor.spinPhase:time*16,0);}
  forgeFx.update(dt,fighters.map(p=>({x:p.x/40,z:p.y/40,alive:p.alive,charge:stageName==='colosseum'?0:p.charging?1:0,boost:stageName==='colosseum'?0:p.boost?1:0,guard:p.countering?(stageName==='colosseum'?.12:1):0,color:state.tops?.find(t=>t.id===p.top)?.accent||0xe5a456})));
  window.SPINBREAK_RENDER_DIAGNOSTICS={visualPipeline:'FORGE_SHARED_V11',theme:stageName,postprocessing:graphics.level==='high',effects:forgeFx.diagnostics,accretion:anomalyOverlay.children.some(o=>o.userData.accretion),serverFighters:fighters.length,models:models.size,
