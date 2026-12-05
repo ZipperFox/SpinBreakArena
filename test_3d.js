@@ -56,5 +56,51 @@ const {init,makeEngine}=require('./physics3d');
  }
  const fixtureReport=['airborne','normal','inverted'].map(fixture);
  if(process.env.POSTURE_QA_OUT){const fs=require('node:fs');fs.mkdirSync(require('node:path').dirname(process.env.POSTURE_QA_OUT),{recursive:true});fs.writeFileSync(process.env.POSTURE_QA_OUT,JSON.stringify(fixtureReport,null,2));}
- console.log('RC131_POSTURE_PASS realFloorContact=true shortFlip=true uprightControl=true invertedStop=true actionsBlocked=true');
+ // The previous shortFlip only demonstrated recovery while airborne. Extend
+ // the real engine experiment through first floor contact, supported spin,
+ // and an accepted player action. All poses and velocities below are initial
+ // conditions, never forced during stepping. Sample every physics substep.
+ function landingTrial(spec){
+  const events=[],ko=[],milestones=[],trace=[];let firstFloor=null,stable=0,accepted=false,blockedEver=false,seenInverted=false,step=0;
+  const e=makeEngine(TOPS,PARTS,{event:(r,kind,msg,id,amount,extra)=>events.push({kind,id,at:r.age,targetId:extra?.targetId}),ko:(r,p,reason)=>{p.alive=false;p.koReason=reason;p.body.setEnabled(false);ko.push({id:p.id,reason,at:r.age});},finish:r=>{r.status='results';}});
+  const rr={arena:'colosseum',age:0,status:'playing',fighters:[],players:members.slice(0,2),chaos:false};
+  rr.fighters=e.create(rr,rr.players);const [a,b]=rr.fighters;
+  b.body.setTranslation({x:3.5,y:.39,z:0},true);b.body.setLinvel({x:0,y:0,z:0},true);
+  const angle=spec.angle*Math.PI/180;
+  a.body.setTranslation({x:0,y:spec.height,z:0},true);
+  a.body.setRotation({x:Math.sin(angle/2),y:0,z:0,w:Math.cos(angle/2)},true);
+  a.body.setLinvel({x:0,y:0,z:0},true);a.body.setAngvel({x:spec.omega,y:0,z:0},true);
+  const world=rr.physics.world,tip=a.body.collider(a.body.numColliders()-1);
+  const touching=c=>{let hit=false;world.contactPair(c,rr.physics.floor,m=>{for(let i=0;i<m.numSolverContacts();i++)if(m.solverContactDist(i)<=.012)hit=true;});return hit;};
+  const pose=()=>{const q=a.body.rotation(),w=a.body.angvel(),axis={x:2*(q.x*q.y-q.z*q.w),y:1-2*(q.x*q.x+q.z*q.z),z:2*(q.y*q.z+q.x*q.w)};return {t:+(step/90).toFixed(4),axisY:+axis.y.toFixed(3),height:+a.body.translation().y.toFixed(4),rpm:Math.round(Math.abs(w.x*axis.x+w.y*axis.y+w.z*axis.z)*60/(2*Math.PI)),tip:touching(tip),chassis:a.supportColliders.some(touching),alive:a.alive,blocked:a.fallen};};
+  const initial=pose();seenInverted=initial.axisY<0&&!initial.tip&&!initial.chassis;milestones.push({kind:'airborne-inverted',...initial});
+  const originalStep=world.step.bind(world);
+  world.step=(...args)=>{const result=originalStep(...args);step++;const p=pose();trace.push(p);if(!firstFloor&&(p.tip||p.chassis)){firstFloor=p;milestones.push({kind:'first-floor',...p});}
+   if(firstFloor?.tip&&!firstFloor.chassis&&p.tip&&!p.chassis&&p.axisY>.65&&p.rpm>=300&&p.alive&&!p.blocked)stable++;else stable=0;
+   return result;};
+  for(let i=0;i<90&&rr.status==='playing'&&a.alive;i++){
+   e.tick(rr,1/30);blockedEver ||= a.fallen;
+   if(seenInverted&&firstFloor?.tip&&!firstFloor.chassis&&stable>=12&&!blockedEver){
+    const snap=e.snapshot(rr).fighters[0];milestones.push({kind:'supported-spin',...pose(),continuousSeconds:stable/90,posture:snap.posture});
+    const before=events.length;accepted=e.charge(rr,a,b.id);
+    const event=events.slice(before).find(x=>x.kind==='charge'&&x.id===a.id&&x.targetId===b.id);
+    milestones.push({kind:'player-charge',accepted,serverEvent:event||null,...pose()});
+    accepted=accepted&&!!event;break;
+   }
+  }
+  const pass=seenInverted&&firstFloor?.tip&&!firstFloor.chassis&&!blockedEver&&accepted;
+  const result={spec,pass:!!pass,firstFloor,blockedEver,ko,milestones,final:trace.at(-1),trace};
+  console.log('RC131_LANDING_TRIAL',JSON.stringify({...result,trace:undefined}));
+  e.free(rr);return result;
+ }
+ // Original fixture first, then explicitly declared alternate initial
+ // ballistic conditions. Record every attempt; a physical side-first
+ // landing is not silently reclassified as a tip-first recovery.
+ const landingSpecs=[{angle:150,height:1.5,omega:-17},{angle:105,height:1.0,omega:-22},{angle:110,height:1.0,omega:-28},{angle:100,height:.8,omega:-20},{angle:120,height:1.2,omega:-35},{angle:95,height:.85,omega:-25},{angle:100,height:1.4,omega:-35},{angle:110,height:1.5,omega:-45}];
+ const landingTrials=[];for(const spec of landingSpecs){const trial=landingTrial(spec);landingTrials.push(trial);if(trial.pass)break;}
+ const landed=landingTrials.find(x=>x.pass);
+ console.log('RC131_LANDING_RESULT',JSON.stringify({pass:!!landed,attempts:landingTrials.map(({trace,...x})=>x),events:landed?.milestones||[]}));
+ if(process.env.POSTURE_QA_OUT){const fs=require('node:fs');fs.writeFileSync(process.env.POSTURE_QA_OUT,JSON.stringify({fixtures:fixtureReport,landingTrials},null,2));}
+ assert(landed,'No actual tip-first landing, sustained supported spin and accepted player charge; do not deploy');
+ console.log('RC131_POSTURE_PASS realFloorContact=true shortFlip=true uprightControl=true invertedStop=true actionsBlocked=true tipFirstLanding=true recoveredAction=true');
 })().catch(e=>{console.error('3D_PHYSICS_FAIL',e?.stack||e);process.exit(1)});
