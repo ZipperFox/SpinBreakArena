@@ -159,6 +159,11 @@ const gate=create();gate.event({...ko,round:1,seq:'exit',gateConfirmed:true},sta
 assert(gate.paint(ctx,600,400,project,state,30).renderedEvents.some(e=>e.seq==='exit'&&e.sign===1&&e.outcome==='gate-exit'));
 gate.event({kind:'rail',round:1,id:'me',x:-210,y:0,seq:'lane'},state,40);
 assert(gate.paint(ctx,600,400,project,state,60).renderedEvents.some(e=>e.seq==='lane'&&e.sign===-1&&e.outcome==='lane-return'));
+const scrape=create(),wall={kind:'wall',round:1,id:'me',x:200,y:50,dx:-1,dz:0,at:1,seq:'wall-real',contact:{before:[2,5],after:[-1,4],tangent:5}};
+scrape.event(wall,state,0);assert(scrape.paint(ctx,600,400,project,state,40).renderedEvents.some(e=>e.seq==='wall-real'&&e.outcome==='wall-scrape'&&e.sparks===0));
+scrape.event({...wall,seq:'wall-no-scrape',contact:{...wall.contact,tangent:.1}},state,50);assert(!scrape.paint(ctx,600,400,project,state,80).renderedEvents.some(e=>e.seq==='wall-no-scrape'));
+scrape.event({...wall,seq:'other-wall',id:'q'},state,50);assert(!scrape.paint(ctx,600,400,project,state,80).renderedEvents.some(e=>e.seq==='other-wall'));
+assert(!scrape.paint(ctx,600,400,project,state,250).renderedEvents.some(e=>e.seq==='wall-real'));
 assert.equal(layer.visible(state,3000).marks.length,0);
 emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible({...state,room:{...room,round:2}},3002).marks.length,0);
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
