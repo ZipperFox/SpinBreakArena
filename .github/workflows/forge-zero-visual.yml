@@ -244,6 +244,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc143-rail-prep
+          name: rc144-mouth-routes
           path: captures-nextgen/opening-routes/
           retention-days: 7
