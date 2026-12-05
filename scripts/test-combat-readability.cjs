@@ -134,6 +134,7 @@ for(const [seq,extra] of [['dual',{chargedIds:['me','q']}],['counter',{counterBy
 }
 // RC1.33: one closed bracket follows the original launch target, never the
 // incidental victim. Both collisions keep the previous true-heavy effect.
+const parry=create();parry.event({...ownHit,seq:'actual-counter',counterBy:'me'},state,0);assert(parry.paint(ctx,600,400,project,state,40).renderedEvents.some(e=>e.seq==='actual-counter'&&e.ownCounter&&!e.ownHeavy&&!e.targetHit));
 const third={...q,id:'third',x:80,y:145};
 const rs=(t,x=0,lock='q',round=1)=>({...state,targetId:lock,room:{...room,round},latest:{...frame,time:t,fighters:[me,{...q,x},third]}});
 const receipts=create(),launch=(layer,at,seq,extra={})=>layer.event({kind:'charge',id:'me',targetId:'q',round:1,x:0,y:80,at,seq,...extra},rs(at),0);
@@ -160,10 +161,10 @@ assert(gate.paint(ctx,600,400,project,state,30).renderedEvents.some(e=>e.seq==='
 gate.event({kind:'rail',round:1,id:'me',x:-210,y:0,seq:'lane'},state,40);
 assert(gate.paint(ctx,600,400,project,state,60).renderedEvents.some(e=>e.seq==='lane'&&e.sign===-1&&e.outcome==='lane-return'));
 const scrape=create(),wall={kind:'wall',round:1,id:'me',x:200,y:50,dx:-1,dz:0,at:1,seq:'wall-real',contact:{before:[2,5],after:[-1,4],tangent:5}};
-scrape.event(wall,state,0);assert(scrape.paint(ctx,600,400,project,state,40).renderedEvents.some(e=>e.seq==='wall-real'&&e.outcome==='wall-scrape'&&e.sparks===0));
+scrape.event(wall,state,0);assert(scrape.paint(ctx,600,400,project,state,40).renderedEvents.some(e=>e.seq==='wall-real'&&e.outcome==='wall-scrape'&&e.sparks===0&&Math.abs(e.heading.y-1)<1e-6));
 scrape.event({...wall,seq:'wall-no-scrape',contact:{...wall.contact,tangent:.1}},state,50);assert(!scrape.paint(ctx,600,400,project,state,80).renderedEvents.some(e=>e.seq==='wall-no-scrape'));
 scrape.event({...wall,seq:'other-wall',id:'q'},state,50);assert(!scrape.paint(ctx,600,400,project,state,80).renderedEvents.some(e=>e.seq==='other-wall'));
-assert(!scrape.paint(ctx,600,400,project,state,250).renderedEvents.some(e=>e.seq==='wall-real'));
+assert(!scrape.paint(ctx,600,400,project,state,330).renderedEvents.some(e=>e.seq==='wall-real'));
 // RC1.35: actual release cue is separate from wall, gate and hit.
 const releaseLayer=create(),releaseState=t=>({...state,latest:{...frame,time:t,fighters:[{...me,x:170,y:20,rail:false},q]}});
 const release={kind:'rail_exit',round:1,id:'me',seq:'release-real',railExit:true,x:175,y:20,vx:-100,vy:0,side:1,at:2};
