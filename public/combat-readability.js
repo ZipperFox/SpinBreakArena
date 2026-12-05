@@ -142,8 +142,9 @@
   function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;feedback.clear();roomKey=key;}return key!==null;}
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
-   if(!['charge','hit','ko','rail','return','wall'].includes(ev.kind)||!point(ev))return;
+   if(!['charge','hit','ko','rail','return','wall','rail_exit'].includes(ev.kind)||!point(ev))return;
    if(['rail','return'].includes(ev.kind)&&(state.room.practice||ev.id!==state.ownId||Math.abs(ev.x)<180||Math.abs(ev.y)>85))return;
+   if(ev.kind==='rail_exit'&&(state.room.practice||ev.id!==state.ownId||ev.railExit!==true||!finite(ev.vx)||!finite(ev.vy)||!norm(ev.vx,ev.vy)))return;
    if(ev.kind==='wall'&&(state.room.practice||ev.id!==state.ownId||!finite(ev.contact?.tangent)||ev.contact.tangent<1.15||!finite(ev.dx)||!finite(ev.dz)))return;
    if(ev.kind==='charge'&&ev.id!==state.ownId)return;
    if(ev.kind==='hit'&&!ev.otherId)return;
@@ -167,11 +168,11 @@
    const acceptedOwnContact=!state.room.practice&&ownPair&&ownCharge&&finite(ev.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&Array.isArray(ev.chargedIds)&&ev.chargedIds.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy;
    const targetHit=!!(acceptedOwnContact&&ownCharge.requested===ownCharge.id&&opponent===ownCharge.id);
    if(targetHit&&!ownCharge.receipted){ownCharge.receipted=true;receipt={id:opponent,chargeSeq:ownCharge.seq,hitSeq:key,simAt:ev.at,wallAt:now};}
-   const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):ev.kind==='wall'?'wall-scrape':'lane-return';
+   const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):ev.kind==='wall'?'wall-scrape':ev.kind==='rail_exit'?'rail-release':'lane-return';
    feedback.set(key,{outcome,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake)chargeWake=null;
-   const duration=ev.kind==='wall'?230:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null});
+   const duration=ev.kind==='rail_exit'?280:ev.kind==='wall'?230:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
+   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -425,6 +426,15 @@
     }
    }
    for(const m of data.marks.filter(m=>['rail','return'].includes(m.kind))){const sign=Math.sign(m.p.x),age=now-m.at,alpha=clamp(1-age/420,0,1);if(!sign)continue;ctx.globalAlpha=alpha*.8;for(const x of [5.42,5.96,6.50]){const tip=P({x:sign*(x-.25)*40,y:0}),a=P({x:sign*(x+.13)*40,y:-19.6}),b=P({x:sign*(x+.13)*40,y:19.6});if(tip&&a&&b){line(a,tip,'#9bd6d4',2.5);line(b,tip,'#9bd6d4',2.5);}}last.renderedEvents.push({seq:m.seq,kind:m.kind,outcome:'lane-return',sign});}
+   // Release light is a tiny pair of parallel steel glints, not an arrow,
+   // hit, predicted path or gate marker. It uses the actual exit velocity.
+   for(const m of data.marks.filter(m=>m.kind==='rail_exit')){const actor=fighter(s,m.id);if(!actor?.alive||actor.actionBlocked||actor.rail||!m.releaseDir||now-lastSimProgress>250)continue;
+    const n=m.releaseDir,t={x:-n.y,y:n.x},age=now-m.at,fade=clamp(1-age/280,0,1),base=point(actor);if(!base)continue;
+    // Stay close to the real release position; never extrapolate beyond it.
+    const dx=base.x-m.p.x,dy=base.y-m.p.y;if(dx*n.x+dy*n.y< -4||Math.hypot(dx,dy)>65)continue;
+    ctx.globalAlpha=fade*.9;const p=add(base,n,-21);for(const sign of [-1,1]){const a=P(add(add(p,t,sign*5),n,-14)),b=P(add(p,t,sign*5));if(inside(b)&&a){line(a,b,'#172a30',4);line(a,b,'#d8eeea',2);}}
+    last.renderedEvents.push({seq:m.seq,kind:'rail_exit',outcome:'rail-release',id:m.id,side:m.releaseSide,heading:n,contact:P(m.p),sparks:0});
+   }
    // Surface-local scrape on a real guard/lane-wall event only. Position is
    // derived from the reported rotor centre and inward contact normal.
    for(const m of data.marks.filter(m=>m.kind==='wall').slice(-2)){
