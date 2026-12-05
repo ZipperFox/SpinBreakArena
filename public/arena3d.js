@@ -516,7 +516,7 @@ function updateMotionLayer(obj,p,serverTime){
  layer.shadow.position.set(pos.x,.064,pos.z);const height=Math.max(0,pos.y-.35);
  layer.shadow.material.opacity=p.alive?.42/(1+height*.55):0;
  layer.shadow.scale.setScalar(1+Math.min(1.8,height*.45));
- if(!p.alive){layer.points.length=0;layer.trail.geometry.setDrawRange(0,0);return;}
+ if(!p.alive||p.posture==='fallen'){layer.points.length=0;layer.trail.geometry.setDrawRange(0,0);return;}
  if(serverTime<layer.lastSample){layer.points.length=0;layer.lastSample=-Infinity;}if(serverTime-layer.lastSample>.035){
   const prev=layer.points.at(-1);const dist=prev?Math.hypot(pos.x-prev.x,pos.z-prev.z):0;
   if(dist>2.8)layer.points.length=0; // Never draw a trail across a network teleport.
@@ -670,7 +670,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
      group.userData.fighterId=p.id;scene.add(group);
      obj={group,targetP:new THREE.Vector3(),targetQ:new THREE.Quaternion(),motion:makeMotionLayer(top.color||'#6fefff'),
        badge:createFighterBadge(p,index,p.id===state.ownId?'#6af6ff':top.accent||top.color,p.id===state.ownId),lastX:0,lastZ:0};models.set(p.id,obj);}
-   obj.group.visible=!!p.alive; // The UI now explicitly explains an early local KO.
+   obj.group.visible=!!p.alive||p.posture==='stopped'; // A stopped rotor remains visibly at its last authoritative pose.
    obj.targetP.set((p.x||0)/40,visibleTopHeight(p),(p.y||0)/40);
    if(Array.isArray(p.q)){
       const q=new THREE.Quaternion(...p.q).normalize();
