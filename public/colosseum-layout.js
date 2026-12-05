@@ -36,11 +36,17 @@
    strip('laneEdge',mx([[6.22,side*1.76],[6.85,side*.97]])[0],mx([[6.22,side*1.76],[6.85,side*.97]])[1],.12);
    for(let i=0;i<4;i++)strip('laneGroove',[sign*(5.62+i*.29),side*.90],[sign*(5.62+i*.29),side*1.24],.065);
   }
+  // Recessed channel bed, raised-looking cheeks outside the traversable throat,
+  // and a flush bevel on the inner edge. Decorative only, not a collision rail.
+  poly('returnBed',mx([[4.92,-.64],[5.45,-.92],[6.34,-1.24],[6.84,-.55],[6.84,.55],[6.34,1.24],[5.45,.92],[4.92,.64]]));
+  for(const s of [-1,1]){poly('returnShoulder',mx([[5.02,s*.86],[5.42,s*.97],[6.26,s*1.55],[6.54,s*1.45],[6.13,s*1.21],[5.44,s*.79],[5.06,s*.63]]));strip('returnEdge',[sign*5.06,s*.66],[sign*5.44,s*.83],.07);strip('returnEdge',[sign*5.44,s*.83],[sign*6.13,s*1.23],.055);}
+  poly('returnBevel',mx([[4.86,-.70],[5.12,-.60],[5.27,-.34],[5.27,.34],[5.12,.60],[4.86,.70],[4.98,.39],[5.03,0],[4.98,-.39]]));
+  for(const s of [-1,1])strip('flowEtch',[sign*4.86,s*.62],[sign*4.37,s*.35],.045);
   for(const side of [-1,1]){strip('flowEtch',[sign*4.98,side*.66],[sign*5.54,side*1.13],.075);strip('flowEtch',[sign*5.54,side*1.13],[sign*6.25,side*1.48],.075);strip('guardSeam',[sign*5.12,side*.82],[sign*5.27,side*1.16],.10);}for(let i=0;i<3;i++){const x=5.42+i*.54;poly('laneChevron',mx([[x-.25,0],[x+.13,-.49],[x+.36,-.49],[x-.03,0],[x+.36,.49],[x+.13,.49]]));}
  }
- const colors={guardSeam:'#202a2e',flowEtch:'#657e80',guardBase:'#3e4a50',guardEdge:'#9da9ad',guardRim:'#586970',guardBolt:'#cbd0cc',exitDark:'#13191d',exitShoulder:'#725b43',hazardDark:'#121619',hazardLight:'#bd985b',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
+ const colors={returnBed:'#172b30',returnShoulder:'#46585d',returnEdge:'#8eaaac',returnBevel:'#70898b',guardSeam:'#202a2e',flowEtch:'#657e80',guardBase:'#3e4a50',guardEdge:'#9da9ad',guardRim:'#586970',guardBolt:'#cbd0cc',exitDark:'#13191d',exitShoulder:'#725b43',hazardDark:'#121619',hazardLight:'#bd985b',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
  // Draw in original world coordinates (40 pixels per metre), directly on
  // the existing canvas. Polygon silhouettes carry meaning without text/color.
- function draw2D(ctx){ctx.save();ctx.scale(40,40);for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}ctx.restore();}
+ function draw2D(ctx){ctx.save();ctx.scale(40,40);for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}ctx.restore();}
  return {shapes,colors,draw2D};
 });
