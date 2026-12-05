@@ -43,6 +43,8 @@ function makeEngine(tops,parts,callbacks){
  const cores=Object.fromEntries((parts.cores||[{id:'alloy',mass:.20,radius:.176,y:.178,stability:1,drain:1,drive:1,armor:1}]).map(t=>[t.id,t]));
  const getParts=p=>({rat:rats[p.build?.ratchet]||rats.wide7,bit:bits[p.build?.bit]||bits.taper,core:cores[p.build?.core]||cores.alloy});
  const stats=p=>{const t=topBy[p.top],{rat,bit,core}=getParts(p);return {mass:clamp((1+(t.d-5)*.073+(t.type==='防禦'?.09:0))*(1+rat.mass),.7,1.6),grip:bit.grip,drive:bit.drive*core.drive,rail:bit.rail,drain:bit.spinDrain*core.drain,stability:rat.stability+(core.stability-1)*.3,core,damage:(t.a-4)*.13,stamina:t.e};};
+ const chargeStrength=p=>(7.6+topBy[p.top].s*.33)*stats(p).drive;
+ const contactRadius=p=>{const shape=topBy[p.top].blade||{reach:.39,tip:.13};return U*Math.max(.31,shape.reach+shape.tip);};
  function fixed(r,shape,x,y,z,restitution=.87,friction=.5){const c=r.physics.world.createCollider(shape.setTranslation(x,y,z).setRestitution(restitution).setFriction(friction));return c;}
  function makeArena(r){
   const world=new R.World(V(0,-17.5,0));
@@ -157,7 +159,7 @@ function makeEngine(tops,parts,callbacks){
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const a=p.body.translation(),b=q.body.translation(),vel=q.body.linvel();
   const [nx,nz]=norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
-  const s=stats(p),strength=(7.6+topBy[p.top].s*.33)*s.drive;
+  const strength=chargeStrength(p);
   const routeObservation=!p.bot&&!r.practice&&r.arena==='colosseum'?{requested:id||p.input.targetId||null,leadSeconds:.12,impulse:strength*U,actors:routeSample(r)}:null;
   p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
@@ -467,6 +469,7 @@ function makeEngine(tops,parts,callbacks){
    fighters:r.fighters.map(p=>{if(p.alive)sync(p);return {id:p.id,name:p.name,top:p.top,build:p.build,bot:p.bot,
     x:+p.x.toFixed(2),y:+p.y.toFixed(2),h:+(p.h||0).toFixed(2),q:p.q,spinPhase:+(p.visualPhase||0).toFixed(4),vx:Math.round(p.vx),vy:Math.round(p.vy),
     spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
+    chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:Math.round((p.physicalSpin||p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
