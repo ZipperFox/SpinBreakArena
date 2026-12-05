@@ -139,7 +139,20 @@ const parry=create();parry.event({...ownHit,seq:'actual-counter',counterBy:'me'}
 const decisionState=(patch={},time=1)=>({...state,latest:{...frame,time,fighters:[{...me,chargeAvailable:true,...patch},q]}});
 const directionLayer=create(),decision=decisionState();
 assert(chargeDirection(decision)?.ready);
-assert.equal(directionLayer.paint(ctx,600,400,project,decision,0).chargeDirection.id,'q');
+assert.equal(directionLayer.paint(ctx,600,400,project,decision,0).chargeDirection,null);
+for(const t of [1.0333,1.0667,1.1,1.1333])assert.equal(directionLayer.paint(ctx,600,400,project,decisionState({},t),(t-1)*1000).chargeDirection,null);
+assert.equal(directionLayer.paint(ctx,600,400,project,decisionState({},1.1667),167).chargeDirection.id,'q');
+const nearReady=decisionState({},1.2),far={...nearReady,latest:{...nearReady.latest,fighters:[nearReady.latest.fighters[0],{...q,y:240}]}};
+assert.equal(chargeDirection(far).reason,'far');assert.equal(directionLayer.paint(ctx,600,400,project,far,200).chargeDirection,null);
+const obstruction={...nearReady,latest:{...nearReady.latest,fighters:[nearReady.latest.fighters[0],q,{...q,id:'blocking',x:12,y:105,rail:true}]}};
+assert.equal(chargeDirection(obstruction).reason,'occupied');assert.equal(directionLayer.paint(ctx,600,400,project,obstruction,200).chargeDirection,null);
+const sw=create();for(const t of [1,1.04,1.08,1.12,1.16,1.2])sw.paint(ctx,600,400,project,decisionState({},t),(t-1)*1000);
+assert(sw.diagnostic().chargeDirection);
+const changed={...decisionState({},1.24),targetId:'next',latest:{...decisionState({},1.24).latest,fighters:[decisionState({},1.24).latest.fighters[0],{...q,id:'next'}]}};
+assert.equal(sw.paint(ctx,600,400,project,changed,240).chargeDirection,null);
+const turn=create();for(const t of [1,1.04,1.08,1.12])turn.paint(ctx,600,400,project,decisionState({},t),(t-1)*1000);
+const turning={...decisionState({},1.16),latest:{...decisionState({},1.16).latest,fighters:[decisionState({},1.16).latest.fighters[0],{...q,x:75,y:80}]}};
+assert.equal(turn.paint(ctx,600,400,project,turning,160).chargeDirection,null);
 for(const patch of [{chargeAvailable:false},{rail:true},{actionBlocked:true},{posture:'tumbling'},{charging:true}]){
  const s=decisionState(patch,1.1);assert.equal(chargeDirection(s).ready,false);assert.equal(directionLayer.paint(ctx,600,400,project,s,10).chargeDirection,null);
 }
