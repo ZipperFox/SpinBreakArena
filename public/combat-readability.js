@@ -125,16 +125,29 @@
  }
  // Advisory only: exact server eligibility plus the existing short relative
  // motion check, for the explicit lock. Never changes the selected actor.
+ const CHASE_DISTANCE=125,CHASE_DWELL=.16,CHASE_COS=Math.cos(28*Math.PI/180);
  function chargeDirection(state,raw=state.latest){
   if(state.room?.arena!=='colosseum'||state.room.status!=='playing'||state.room.practice)return null;
   const me=fighter(raw,state.ownId),q=fighter(raw,state.targetId);
   if(!me?.alive||!q?.alive||q.id===me.id||!point(me)||!point(q))return null;
   const eligible=me.chargeAvailable===true&&!me.rail&&!me.actionBlocked&&!me.charging&&me.posture!=='tumbling'&&me.posture!=='fallen'&&!q.rail;
   if(!eligible)return {id:q.id,ready:false,reason:'unavailable'};
+  const distance=len(q.x-me.x,q.y-me.y);
+  if(distance>CHASE_DISTANCE)return {id:q.id,ready:false,reason:'far',distance};
+  const line=norm(q.x-me.x,q.y-me.y);
+  if(!line||!finite(me.contactRadius)||!finite(q.contactRadius))return {id:q.id,ready:false,reason:'unknown',distance};
+  // A presently occupied short corridor vetoes the cue even if the linear
+  // velocity estimate says the intervening rotor will move out of the way.
+  // Include guided rotors; this is advisory only, not a collision change.
+  const blocker=(raw.fighters||[]).find(p=>p.alive&&p.id!==me.id&&p.id!==q.id&&point(p)&&finite(p.contactRadius)&&(()=>{
+   const dx=p.x-me.x,dy=p.y-me.y,along=dx*line.x+dy*line.y;
+   return along>=0&&along<distance&&Math.abs(dx*line.y-dy*line.x)<me.contactRadius+p.contactRadius+5;
+  })());
+  if(blocker)return {id:q.id,ready:false,reason:'occupied',distance,blocker:blocker.id};
   const motion=approachRoute(me,q,raw.fighters||[]);
   const d=norm(q.x+q.vx*.12-me.x,q.y+q.vy*.12-me.y);
-  if(!d||!motion.clear)return {id:q.id,ready:false,reason:motion.reason,motion};
-  return {id:q.id,ready:true,reason:'approach',heading:d,motion,sampleTime:raw.time};
+  if(!d||!motion.clear)return {id:q.id,ready:false,reason:motion.reason,motion,distance};
+  return {id:q.id,ready:true,reason:'approach',heading:d,motion,distance,sampleTime:raw.time};
  }
  function insideRoute(state,raw=state.latest){
   const room=state.room;if(room?.arena!=='colosseum'||room.status!=='playing'||room.practice)return null;
@@ -150,9 +163,18 @@
   return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:cooldownReady&&motion.clear,cooldownReady,motion};
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map(),attempt=null;
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;feedback.clear();};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;feedback.clear();roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map(),attempt=null,chase=null;
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;feedback.clear();};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;feedback.clear();roomKey=key;}return key!==null;}
+  function stableDirection(candidate,raw,now){
+   if(!candidate?.ready||!finite(raw?.time)){chase=null;return null;}
+   const t=raw.time,d=candidate.heading;
+   if(!chase||chase.id!==candidate.id||t<chase.last||t-chase.last>.11||now-chase.wall>180||d.x*chase.heading.x+d.y*chase.heading.y<CHASE_COS){
+    chase={id:candidate.id,heading:d,start:t,last:t,wall:now,samples:1};
+   }else if(t>chase.last){chase.last=t;chase.samples++;chase.wall=now;}
+   if(t-chase.start+1e-6<CHASE_DWELL||chase.samples<4)return null;
+   return {...candidate,stableSeconds:t-chase.start,stableSamples:chase.samples};
+  }
   function action(a,state,now){
    if(!scope(state?.room)||state.room.practice||a.code!==state.room.code||a.round!==state.room.round||state.room.status!=='playing')return;
    if(a.status==='pending'||a.status==='rejected'&&a.local===true){
@@ -228,7 +250,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null};
+   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -338,8 +360,10 @@
     const phase=lesson?(validLesson?(lesson.phase==='prepare'&&!(finite(lessonPrepSince)&&raw.time-lessonPrepSince>=.16)?'wait':lesson.phase):'wait'):null;
     if(raw?.time!==arenaRawTime){arenaRawTime=raw?.time;arenaRawWall=now;}
     const liveAngle=!lesson&&fresh&&(!finite(raw?.time)||now-arenaRawWall<=250);
-    const direction=ordinary&&liveAngle?chargeDirection(state,raw):null;
-    if(direction?.ready&&(attempt?.status==='pending'||attempt?.status==='accepted'&&raw.time<=attempt.at+.08||me.rail||me.actionBlocked||me.posture==='tumbling'||me.chargeAvailable===false)){direction.ready=false;direction.reason='unavailable';}
+    const candidate=ordinary&&liveAngle?chargeDirection(state,raw):null;
+    if(candidate?.ready&&(attempt?.status==='pending'||attempt?.status==='accepted'&&raw.time<=attempt.at+.08||me.rail||me.actionBlocked||me.posture==='tumbling'||me.chargeAvailable===false||receiptActor?.id===locked.id)){candidate.ready=false;candidate.reason='unavailable';}
+    const direction=stableDirection(candidate,raw,now);
+    if(candidate&&!direction)last.chargeWait={id:candidate.id,reason:candidate.ready?'settling':candidate.reason,distance:candidate.distance,blocker:candidate.blocker,sampleTime:raw.time};
     const currentTelemetry=ordinary&&fighter(raw,state.ownId)?.chargeAvailable!==undefined;
     const route=liveAngle?insideRoute(state,raw):null,angle=route?.ready?arenaAngle(state,raw):null;
     if(route&&currentTelemetry&&(!direction?.ready||!me?.alive||me.rail||me.actionBlocked||me.posture==='tumbling'))route.ready=false;
@@ -382,7 +406,7 @@
       for(const [a,b] of lines){if(ordinary)line(a,b,'#101518',6);line(a,b,color,ordinary?2.8:1.8);}}
      // A split, muted notch is geometry only. Close its small central gap
      // in brass only when the current short relative-motion route is clear.
-     if(route&&receiptActor?.id!==locked.id&&inside(P(route.mouth))){
+     if(!currentTelemetry&&route&&receiptActor?.id!==locked.id&&inside(P(route.mouth))){
       const mouth=P(route.mouth),n=norm(mouth.x-target.x,mouth.y-target.y);
       if(n){const t={x:-n.y,y:n.x},mid=add(target,n,rr+11);
        ctx.globalAlpha=.94;for(const sign of [-1,1]){
@@ -393,7 +417,7 @@
        if(route.ready){const a=add(mid,t,-4),b=add(mid,t,4);line(a,b,'#101518',6);line(a,b,'#f6d99d',2.8);}
        last.insideRoute={...route,shape:route.ready?'closed-brass':'split-neutral',sampleTime:raw.time};}
      }
-     if(angle&&route?.ready&&receiptActor?.id!==locked.id&&inside(P(angle.mouth))){
+     if(!currentTelemetry&&angle&&route?.ready&&receiptActor?.id!==locked.id&&inside(P(angle.mouth))){
       // An open notch on the gate-facing side of the existing locator.
       // The opposite (inner) side is left open for the incoming player.
       const mouth=P(angle.mouth),n=norm(mouth.x-target.x,mouth.y-target.y);
@@ -412,7 +436,7 @@
     last.targetMark={id:locked.id,ready:available,shape:ordinary?(receiptActor?.id===locked.id?'closed-target':'open-corners'):'brackets',screen:target,radius:rr+4,half:ordinary?10:6};last.drawn++;
     // Retain geometric state in the diagnostic hint only, not a visible gate opportunity.
     last.geometryHint=hint?.kind||null;
-   }
+   }else chase=null;
    recordWindow(drawnKind,last.arenaAngle?.id,drawnGate,now,s?.time);
    if(receiptActor)paintReceipt(receiptActor);
 
