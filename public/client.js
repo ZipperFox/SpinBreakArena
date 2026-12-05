@@ -199,10 +199,18 @@ for(const id of ['bladeSelect','ratchetSelect','bitSelect','coreSelect'])els[id]
 function renderProfile(){const t=getTop(selected);if(!t)return;updateBuildInfo();els.topType.textContent=t.type+'型';els.bigTop.innerHTML=topMarkup(t);els.topName.textContent=t.name;els.topSkill.textContent='✦ 必殺技 · '+t.skill;els.topStats.innerHTML=[['攻擊','a'],['防禦','d'],['速度','s'],['續航','e']].map(([name,k])=>`<div class="stat"><span>${name}</span><div class="stat-track"><div class="stat-fill" style="width:${t[k]*12.5}%"></div></div><strong>${t[k]}</strong></div>`).join('');els.statTotal.textContent=`刀刃 ${t.a+t.d+t.s+t.e} 點 · ${partCode('ratchets',build.ratchet)} / ${partCode('bits',build.bit)}`;
 }
 // V8 / V9 launch configuration + offline garage presets.
+const OPENING_ROUTES=Object.freeze({central:{power:100,angle:35,lane:0},side:{power:100,angle:-30,lane:1}});
+function syncOpeningRoute(){
+ const panel=$('launchRoutePanel'),select=$('launchRoute');if(!panel||!select)return;
+ const visible=room?.status==='lobby'&&!room.practice&&room.arena==='colosseum';
+ panel.classList.toggle('hidden',!visible);select.disabled=!visible;
+ const mode=Object.keys(OPENING_ROUTES).find(k=>Object.keys(OPENING_ROUTES[k]).every(n=>launch[n]===OPENING_ROUTES[k][n]))||'custom';
+ select.value=mode;$('launchRouteHint').textContent=mode==='central'?'100% · +35° · 中央道｜向中央切入，爭取早期接觸。':mode==='side'?'100% · −30° · 右道｜向外側起步，嘗試入槽再回場。':'保留手動發射設定；兩條預設皆不保證路徑或命中。';
+}
 function syncGarageControls(){
  if(!els.launchPower)return;
  els.launchPower.value=String(launch.power);els.launchAngle.value=String(launch.angle);els.launchLane.value=String(launch.lane);
- els.launchPowerValue.textContent=launch.power+'%';els.launchAngleValue.textContent=launch.angle+'°';
+ els.launchPowerValue.textContent=launch.power+'%';els.launchAngleValue.textContent=launch.angle+'°';syncOpeningRoute();
  els.paintSelect.value=build.paint||getTop(selected)?.color||'#ff613f';
 }
 function applyGarage(){saveBuild();try{localStorage.setItem('spinbreak-launch-v9',JSON.stringify(launch));}catch{}
@@ -215,6 +223,7 @@ for(const id of ['launchPower','launchAngle','launchLane'])els[id].addEventListe
  if(room?.status==='playing'||room?.practice){syncGarageControls();return;}
  launch={power:+els.launchPower.value,angle:+els.launchAngle.value,lane:+els.launchLane.value};applyGarage();
 });
+$('launchRoute').addEventListener('change',()=>{if(room?.status!=='lobby'||room.practice||room.arena!=='colosseum'){syncOpeningRoute();return;}const preset=OPENING_ROUTES[$('launchRoute').value];if(preset){launch={...preset};applyGarage();}else syncOpeningRoute();});
 const presetStorage='spinbreak-presets-v9';
 function readPresets(){try{return JSON.parse(localStorage.getItem(presetStorage)||'{}')||{};}catch{return {};}}
 els.presetSave.addEventListener('click',()=>{const p=readPresets();p[els.presetSelect.value]={top:selected,build:{...build},launch:{...launch}};try{localStorage.setItem(presetStorage,JSON.stringify(p));notify('已儲存配裝 '+(+els.presetSelect.value+1));}catch{notify('瀏覽器無法儲存配裝');}});
@@ -225,7 +234,7 @@ function renderArenaOptions(){els.arenaSelect.innerHTML=arenas.map(a=>`<option v
 function showMsg(s,type=''){els.roomMessage.textContent=s;els.roomMessage.className='room-message '+type;}
 function renderLobby(){if(room?.status==='lobby'||!room){els.fightHud.innerHTML='';els.arenaRosterStatus.textContent='';}document.body.classList.toggle('pure-competition',room?.chaos===false);els.stageFrame.classList.toggle('playing',room?.status==='playing');els.touchController?.classList.toggle('active',room?.status==='playing');updateBattleLayout(room?.status==='playing');const inRoom=!!room;const isHost=inRoom&&room.host===ownId;els.roomCode.textContent=room?.code||'-----';els.lobbyHeading.textContent=inRoom?(room.status==='lobby'?'挑戰者集結中':room.status==='playing'?'戰鬥進行中':'本局對戰結束'):'尚未加入房間';els.lobbyStatus.textContent=room?.status==='playing'?'FIGHT':room?.status==='results'?'RESULT':'WAITING';els.btnStart.disabled=!(isHost&&room.status==='lobby'&&room.players.length+room.bots>=2&&room.players.every(p=>p.connected!==false));els.btnStart.classList.toggle('hidden',!isHost||room.status!=='lobby');els.btnAgain.disabled=!(isHost&&room.status==='results'&&!room.practice&&!rematchPending&&status==='online');els.btnAgain.classList.toggle('hidden',!isHost||room.status!=='results'||!!room.practice);els.btnLeave.classList.toggle('hidden',!inRoom);els.arenaSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.value=room?.chaos===false?'off':'on';els.botCount.disabled=!isHost||room.status!=='lobby';els.btnCopy.disabled=!inRoom;els.btnShare.disabled=!inRoom;els.arenaSelect.value=room?.arena||'colosseum';els.arenaDescription.textContent=getArena(room?.arena)?.desc||'每座競技場都有不同的規則。';els.stageTitle.innerHTML=escapeHTML(getArena(room?.arena)?.name||'王者競技場')+' <span>· ARENA</span>';if(room){const maxBots=Math.max(0,4-room.players.length);els.botCount.innerHTML=Array.from({length:maxBots+1},(_,n)=>`<option value="${n}">${n} 位</option>`).join('');els.botCount.value=String(Math.min(room.bots,maxBots));}
  els.participants.innerHTML=inRoom?room.players.map((p,i)=>{const t=getTop(p.top);return `<div class="participant"><span class="p-number">0${i+1}</span><div class="p-detail"><strong>${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</strong><small>${escapeHTML(t?.name||'未知陀螺')} · ${escapeHTML(partCode('ratchets',p.build?.ratchet))} / ${escapeHTML(partCode('bits',p.build?.bit))}${p.id===room.host?' · 房主':''}</small></div><span class="p-tag ${p.connected===false?'disconnected':''}">${p.connected===false?'重連中':'READY'}</span></div>`;}).join('')+Array.from({length:room.bots},(_,i)=>`<div class="participant"><span class="p-number">AI</span><div class="p-detail"><strong>AI 對手 #${i+1}</strong><small>自動選角 · 智慧對戰</small></div><span class="p-tag">CPU</span></div>`).join(''):'<div class="placeholder-person">◎ 建立房間，準備開戰</div>';
- if(room?.status==='lobby'){els.roundState.textContent='STANDBY';els.gameTimer.textContent='01:30';}if(room?.status==='results')els.roundState.textContent='FINISHED';updateRosterStatus();renderPractice();if(room?.status==='playing'&&hintRound===room.code+':'+room.round&&lastHudUpdate===-Infinity)entryBounds('entry-room-complete');
+ if(room?.status==='lobby'){els.roundState.textContent='STANDBY';els.gameTimer.textContent='01:30';}if(room?.status==='results')els.roundState.textContent='FINISHED';updateRosterStatus();renderPractice();syncOpeningRoute();if(room?.status==='playing'&&hintRound===room.code+':'+room.round&&lastHudUpdate===-Infinity)entryBounds('entry-room-complete');
 }
 els.btnCreate.addEventListener('click',()=>{if(status!=='online'||boot?.state.catalog!=='ready'){showMsg('請先完成伺服器連線及陀螺選單載入','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'create',name:els.playerName.value,top:selected,build,launch});});
 els.btnJoin.addEventListener('click',()=>{if(status!=='online'||boot?.state.catalog!=='ready'){showMsg('請先完成伺服器連線及陀螺選單載入','error');return;}const code=els.roomInput.value.toUpperCase().trim();if(code.length!==5){showMsg('請輸入五位房間代碼','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'join',code,name:els.playerName.value,top:selected,build,launch});});
