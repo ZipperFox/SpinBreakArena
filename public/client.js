@@ -425,7 +425,7 @@ function drawTop(p,t,tm,dt){
  const lean=Math.atan2(a[2],a[0]),flat=Math.max(.22,Math.min(1,Math.abs(a[1])));
  ctx.save();ctx.translate(x,y);
  // The visible thickness follows the measured axis, not a cosmetic wobble oscillator.
- if(ordinary&&flat<.94){const sx=-a[0]*5,sy=-a[2]*5;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#283238','#566065',ang,p.build,t.id);ctx.restore();}
+ if(ordinary&&Math.hypot(a[0],a[2])>.20){const sx=-a[0]*8,sy=-a[2]*8;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#303c43','#9da9a9',ang,p.build,t.id);ctx.restore();}
  ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);
  drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w);
  if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w});
@@ -455,11 +455,11 @@ function drawColosseumRotor(x,y,r,col,acc,ang,build,id,w){
 // Off-centre machined notch, attached to the same transform as the rotor.
 function drawSpinEtch(r,id,w){
  if(!w)return;
- const band=({solar:.76,glacier:.89,phoenix:.82,leviathan:.91})[id]||.80,rad=r*band,start=.21,width=.24;
- const sweep=Math.min(w.exposure,TAU-width),from=start+Math.min(0,-Math.sign(w.delta)*sweep),to=start+width+Math.max(0,-Math.sign(w.delta)*sweep);
- ctx.save();ctx.lineCap='butt';ctx.globalAlpha*=Math.max(.11,width/(width+sweep));
- ctx.beginPath();ctx.arc(0,0,rad,from,to);ctx.strokeStyle='#142027';ctx.lineWidth=r*.19;ctx.stroke();
- ctx.beginPath();ctx.arc(0,0,rad+r*.066,from,to);ctx.strokeStyle='#d4d9cf';ctx.lineWidth=r*.065;ctx.stroke();ctx.restore();
+ const band=({solar:.76,glacier:.89,phoenix:.82,leviathan:.91})[id]||.80,rad=r*band,start=.21,width=.36;
+ const sweep=Math.min(w.exposure,TAU-width),from=start-(w.direction>0?sweep:w.direction===0?sweep*.5:0),to=start+width+(w.direction<0?sweep:w.direction===0?sweep*.5:0);
+ ctx.save();ctx.lineCap='butt';ctx.globalAlpha*=Math.max(.27,width/(width+sweep));
+ ctx.beginPath();ctx.arc(0,0,rad,from,to);ctx.strokeStyle='#10191f';ctx.lineWidth=r*.23;ctx.stroke();
+ ctx.beginPath();ctx.arc(0,0,rad+r*.066,from,to);ctx.strokeStyle='#d4d9cf';ctx.lineWidth=r*.085;ctx.stroke();ctx.restore();
 }
 function drawTopBody(x,y,r,col,acc,ang,build,id,w){if((room?.arena||'colosseum')==='colosseum'&&drawColosseumRotor(x,y,r,col,acc,ang,build,id,w))return;ctx.save();ctx.translate(x,y);ctx.rotate(ang);ctx.shadowColor='#000';ctx.shadowBlur=3;ctx.fillStyle='#202a30';pathCircle(0,3,r+3);ctx.fill();ctx.shadowBlur=0;
  // Cutting teeth and outer chassis
