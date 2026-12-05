@@ -224,8 +224,9 @@
     if(inside(a)){
      const radius=clamp(e?len(e.x-a.x,e.y-a.y)+5:18,14,30),tip={x:a.x,y:a.y-radius-3},l={x:a.x-9,y:tip.y-12},r={x:a.x+9,y:tip.y-12};
      ctx.globalAlpha=1;ctx.fillStyle='#f2f1df';ctx.strokeStyle='#101518';ctx.lineWidth=3.5;ctx.beginPath();ctx.moveTo(l.x,l.y);ctx.lineTo(r.x,r.y);ctx.lineTo(tip.x,tip.y);ctx.closePath();ctx.stroke();ctx.fill();
-     for(const sign of [-1,1]){const a1={x:a.x+sign*(radius+2),y:a.y+5},b={x:a.x+sign*(radius-4),y:a.y+12};line(a1,b,'#101518',6);line(a1,b,'#f2f1df',2.8);}
-     last.ownerMark={id:me.id,shape:'solid-pennant'};
+     // Non-spinning paired floor inlays, projected in arena coordinates rather than around the tilted rotor.
+     for(const sign of [-1,1]){const corners=[{x:me.x+sign*31,y:me.y-9},{x:me.x+sign*38,y:me.y-9},{x:me.x+sign*38,y:me.y+9},{x:me.x+sign*31,y:me.y+9}].map(P);if(corners.every(Boolean)){ctx.globalAlpha=.82;ctx.fillStyle='#111c20';ctx.beginPath();corners.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();line(corners[0],corners[3],'#9caea9',2.4);}}
+     last.ownerMark={id:me.id,shape:'solid-pennant',ground:'paired-inlays'};
     }
    }
    // Use post-contact velocity only to check whether observed movement still
@@ -253,7 +254,7 @@
       const alpha=clamp(1-(now-rebound.wallAt)/780,.18,1);
       // A short metallic wake ending at the model, with its final tangent
       // marked outside the rotor. Two tones improve contrast on the floor.
-      for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*.85;line(a,b,'#26201a',ordinary?6:5);line(a,b,ordinary?'#f5e4bc':'#f3cc99',ordinary?3.4:2.8);}
+      for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*(ordinary?.55:.85);line(a,b,'#26201a',ordinary?6:5);line(a,b,ordinary?'#f5e4bc':'#f3cc99',ordinary?3.4:2.8);}
       const prev=projected.at(-2),n=norm(base.x-prev.x,base.y-prev.y);
       if(n&&!ordinary){const e=P({x:head.x+23,y:head.y}),r=clamp(e?len(e.x-base.x,e.y-base.y)+4:17,12,27),tip=add(base,n,r+11),tangent={x:-n.y,y:n.x},back=add(tip,n,-8);ctx.globalAlpha=alpha;line(add(back,tangent,5),tip,'#f6ddaf',2.5);line(add(back,tangent,-5),tip,'#f6ddaf',2.5);}
       last.rebound={seq:rebound.seq,id:rebound.id,ownPair:rebound.ownPair,linked:rebound.linked,ownStrike:rebound.ownStrike,simAt:rebound.simAt,heading:rebound.heading,delta:rebound.delta,points:pts.map(p=>({...p})),travelled,ageMs:ageSafe(now-rebound.wallAt)};
@@ -379,10 +380,10 @@
       // No direction inferred from identity. With missing telemetry use a
       // symmetrical tiny spark, not a made-up ejection arrow.
       const entry=dirs[j%Math.max(1,dirs.length)],angle=entry?Math.atan2(entry.d.y,entry.d.x)+((j*2.399963)%(ordinary&&heavy?.64:1.10)-(ordinary&&heavy?.32:.55)):j*Math.PI*2/count;
-      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(ordinary?(heavy?43:m.ownPair?10:6):heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
+      const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(ordinary?(heavy?34:m.ownPair?10:6):heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
       const from=P(add(m.p,d,Math.max(0,dist-(heavy?11:4)))),to=P(add(m.p,d,dist+3));
       if(!from||!to)continue;
-      ctx.globalAlpha=emphasis*fade;if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?'#ffe3a6':ordinary&&!m.ownPair?'#8c999d':'#cfd5d2',heavy?ordinary?2.7:2.7:1.0);
+      ctx.globalAlpha=emphasis*fade*(ordinary?.78:1);if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?'#ffe3a6':ordinary&&!m.ownPair?'#8c999d':'#cfd5d2',heavy?ordinary?2.7:2.7:1.0);
       if(heavy&&j%3===0){ctx.globalAlpha=fade*.92;line(from,to,'#fff0ce',.85);}sparks++;
      }
      // Bright contact core, no expanding disk.
@@ -432,7 +433,7 @@
     const n=m.releaseDir,t={x:-n.y,y:n.x},age=now-m.at,fade=clamp(1-age/280,0,1),base=point(actor);if(!base)continue;
     // Stay close to the real release position; never extrapolate beyond it.
     const dx=base.x-m.p.x,dy=base.y-m.p.y;if(dx*n.x+dy*n.y< -4||Math.hypot(dx,dy)>65)continue;
-    ctx.globalAlpha=fade*.9;const p=add(base,n,-21);let strokes=0;for(const sign of [-1,1]){const a=P(add(add(p,t,sign*5),n,-14)),b=P(add(p,t,sign*5));if(inside(b)&&a){line(a,b,'#172a30',4);line(a,b,'#d8eeea',2);strokes++;}}
+    ctx.globalAlpha=fade*.65;const p=add(base,n,-21);let strokes=0;for(const sign of [-1,1]){const a=P(add(add(p,t,sign*5),n,-14)),b=P(add(p,t,sign*5));if(inside(b)&&a){line(a,b,'#172a30',4);line(a,b,'#d8eeea',2);strokes++;}}
     if(strokes)last.renderedEvents.push({seq:m.seq,kind:'rail_exit',outcome:'rail-release',id:m.id,side:m.releaseSide,heading:n,contact:P(m.p),sparks:0});
    }
    // Surface-local scrape on a real guard/lane-wall event only. Position is
