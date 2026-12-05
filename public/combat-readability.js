@@ -146,7 +146,7 @@
    if(['rail','return'].includes(ev.kind)&&(state.room.practice||ev.id!==state.ownId||Math.abs(ev.x)<180||Math.abs(ev.y)>85))return;
    if(ev.kind==='charge'&&ev.id!==state.ownId)return;
    if(ev.kind==='hit'&&!ev.otherId)return;
-   if(ev.kind==='ko'&&ev.reason!=='擊出場外')return;
+   if(ev.kind==='ko'&&ev.reason!=='擊出場外'){if(ev.id===state.ownId)chargeWake=null;return;}
    const key=ev.seq||[ev.kind,ev.id,ev.otherId,ev.at].join(':');if(seen.has(key))return;seen.add(key);if(seen.size>512)seen.delete(seen.values().next().value);
    const s=state.latest,who=fighter(s,ev.id),other=fighter(s,ev.otherId||ev.targetId||ev.lastContact?.otherId);
    const tier=ev.impactTier==='heavy'?'heavy':ev.impactTier==='medium'?'medium':'light';
@@ -247,7 +247,7 @@
       // marked outside the rotor. Two tones improve contrast on the floor.
       for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*.85;line(a,b,'#26201a',ordinary?6:5);line(a,b,ordinary?'#f5e4bc':'#f3cc99',ordinary?3.4:2.8);}
       const prev=projected.at(-2),n=norm(base.x-prev.x,base.y-prev.y);
-      if(n){const e=P({x:head.x+23,y:head.y}),r=clamp(e?len(e.x-base.x,e.y-base.y)+4:17,12,27),tip=add(base,n,r+11),tangent={x:-n.y,y:n.x},back=add(tip,n,-8);ctx.globalAlpha=alpha;line(add(back,tangent,5),tip,'#f6ddaf',2.5);line(add(back,tangent,-5),tip,'#f6ddaf',2.5);}
+      if(n&&!ordinary){const e=P({x:head.x+23,y:head.y}),r=clamp(e?len(e.x-base.x,e.y-base.y)+4:17,12,27),tip=add(base,n,r+11),tangent={x:-n.y,y:n.x},back=add(tip,n,-8);ctx.globalAlpha=alpha;line(add(back,tangent,5),tip,'#f6ddaf',2.5);line(add(back,tangent,-5),tip,'#f6ddaf',2.5);}
       last.rebound={seq:rebound.seq,id:rebound.id,ownPair:rebound.ownPair,linked:rebound.linked,ownStrike:rebound.ownStrike,simAt:rebound.simAt,heading:rebound.heading,delta:rebound.delta,points:pts.map(p=>({...p})),travelled,ageMs:ageSafe(now-rebound.wallAt)};
      }
     }
@@ -339,7 +339,7 @@
    // Budget by real contact, with one strongest current impulse per rotor.
    // Distinguish actual paired velocity changes from cosmetic sparks.
    const hits=data.marks.filter(m=>m.kind==='hit').sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||b.at-a.at);
-   if(ordinary)hits.sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||Number(b.ownStrike)-Number(a.ownStrike)||Number(b.linked)-Number(a.linked)||Number(b.ownPair)-Number(a.ownPair)||b.at-a.at);
+   if(ordinary)hits.sort((a,b)=>Number(b.ownHeavy)-Number(a.ownHeavy)||Number(b.ownPair)-Number(a.ownPair)||b.at-a.at);
    const currentHeavy=hits.filter(m=>m.tier==='heavy').slice(0,2);
    const selectedHits=new Set([...currentHeavy,...hits.filter(m=>m.tier!=='heavy').slice(0,currentHeavy.length?2:4),...hits.filter(m=>m.ownStrike).slice(0,1)]);
    const directionOwners=new Set();
