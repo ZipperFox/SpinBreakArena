@@ -206,7 +206,7 @@ let stageName='';
 function addColosseumReadability(){
  const layout=window.SPINBREAK_COLOSSEUM_LAYOUT;if(!layout)return;
  const group=new THREE.Group();group.name='Colosseum visual floor architecture';battleground.add(group);
- const materials=new Map(),heights={guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
+ const materials=new Map(),heights={guardSeam:.207,flowEtch:.116,guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
  for(const shape of layout.shapes){
   let m=materials.get(shape.material);
   if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:layout.colors[name],metalness:metal?.73:.18,roughness:metal?.48:.78,side:THREE.DoubleSide});materials.set(name,m);}
