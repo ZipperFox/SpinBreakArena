@@ -403,7 +403,7 @@ function makeEngine(tops,parts,callbacks){
        if(precision){extra=Math.min(7.2,extra+1.0);(a.chargeUntil>r.age?a:b).precisionCount++;}
        burst(r,a,b,extra,clamp(rel*.13+(charged?1.0:0),.12,2.6));
        burst(r,b,a,extra,clamp(rel*.13+(charged?1.0:0),.12,2.6));
-       if(precision)callbacks.event(r,'precision',`精準重擊！`,(a.chargeUntil>r.age?a:b).id,Math.round(rel*40),{x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+       if(precision)callbacks.event(r,'precision',`強力碰撞！`,(a.chargeUntil>r.age?a:b).id,Math.round(rel*40),{x:(a.x+b.x)/2,y:(a.y+b.y)/2});
      }
      // Off-axis opposing impulses add visible tipping/gyro reaction (not health damage).
      const sa=topBy[a.top].blade,sb=topBy[b.top].blade;
@@ -514,7 +514,7 @@ function makeEngine(tops,parts,callbacks){
     x:+p.x.toFixed(2),y:+p.y.toFixed(2),h:+(p.h||0).toFixed(2),q:p.q,spinPhase:+(p.visualPhase||0).toFixed(4),vx:Math.round(p.vx),vy:Math.round(p.vy),
     spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen,
-    chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
+    chargeAvailable:!!(p.alive&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
