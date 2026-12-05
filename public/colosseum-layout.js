@@ -38,7 +38,7 @@
   }
   for(let i=0;i<3;i++){const x=5.42+i*.54;poly('laneChevron',mx([[x-.25,0],[x+.13,-.49],[x+.36,-.49],[x-.03,0],[x+.36,.49],[x+.13,.49]]));}
  }
- const colors={guardBase:'#48545b',guardEdge:'#a5b0b2',guardRim:'#65737a',guardBolt:'#d4d8d2',exitDark:'#141b21',exitShoulder:'#77604b',hazardDark:'#141719',hazardLight:'#e6bf79',laneRim:'#81969a',laneDark:'#273b40',laneEdge:'#d3ded8',laneGroove:'#10272c',laneChevron:'#b1d0cd'};
+ const colors={guardBase:'#3e4a50',guardEdge:'#9da9ad',guardRim:'#586970',guardBolt:'#cbd0cc',exitDark:'#13191d',exitShoulder:'#725b43',hazardDark:'#121619',hazardLight:'#bd985b',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
  // Draw in original world coordinates (40 pixels per metre), directly on
  // the existing canvas. Polygon silhouettes carry meaning without text/color.
  function draw2D(ctx){ctx.save();ctx.scale(40,40);for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}ctx.restore();}
