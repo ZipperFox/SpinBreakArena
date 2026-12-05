@@ -83,8 +83,11 @@
     const axis=actor.axis||axisFromPose(actor.q);
     const valid=previous&&Number.isFinite(simTime)&&simTime>previous.time&&simTime-previous.time<=.20;
     const delta=!stopped&&valid?phase-previous.phase:0;
-    const exposure=clamp(Math.abs(delta),0,Math.PI*2);
-    return {phase,time:simTime,rpm,stopped,axis,delta,exposure,contrast:stopped?1:clamp(1-exposure/2.6,.12,1)};
+    // Fixed 25 ms material exposure from measured axial speed, not RAF interval.
+    // Phase itself is still never advanced locally. Unknown direction is symmetric.
+    const direction=stopped?0:Math.sign(delta)||(previous&&simTime>=previous.time&&simTime-previous.time<=.20?previous.direction||0:0);
+    const exposure=stopped?0:clamp(rpm*Math.PI/30*.025,0,Math.PI*2);
+    return {phase,time:simTime,rpm,stopped,axis,delta,direction,exposure,exposureSeconds:.025,contrast:stopped?1:clamp(1-exposure/2.6,.12,1)};
   }
   const axisFromPose=axis;
   return {Timeline,mixFrame,spinWitness};
