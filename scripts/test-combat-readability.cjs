@@ -47,7 +47,7 @@ const light=create();light.event({...hit,impactTier:'light',seq:'light'},state,0
 const lightDraw=light.paint(ctx,600,400,project,state,30).renderedEvents[0];assert.equal(lightDraw.sparks,4);assert.equal(lightDraw.actors.length,0);
 const layout=require('../public/colosseum-layout.js');assert(layout.shapes.filter(s=>s.material==='hazardLight').length===12);assert(layout.shapes.filter(s=>s.material==='laneChevron').length===6);assert(layout.shapes.every(s=>s.points.every(p=>p.every(Number.isFinite))));
 assert(insideRoute(state)?.ready);assert.equal(insideRoute({...state,room:{...room,practice:{mode:'side'}}}),null);assert.equal(insideRoute({...state,latest:{...frame,fighters:[{...me,y:180},q]}}),null);assert.equal(insideRoute({...state,latest:{...frame,geometry:{pillars:[{x:0,y:115,r:17}]}}}),null);
-const marker=create().paint(ctx,600,400,project,state,0);assert.equal(marker.ownerMark.shape,'solid-pennant');assert.equal(marker.targetMark.shape,'open-corners');assert.equal(marker.insideRoute.id,'q');assert.equal(marker.insideRoute.shape,'closed-brass');
+const marker=create().paint(ctx,600,400,project,state,0);assert.equal(marker.ownerMark.shape,'solid-pennant');assert.equal(marker.ownerMark.ground,'paired-inlays');assert.equal(marker.targetMark.shape,'open-corners');assert.equal(marker.insideRoute.id,'q');assert.equal(marker.insideRoute.shape,'closed-brass');
 // Distinguish fixed gate geometry from actual relative approach, including the recorded RC1.29 mobile miss.
 const cross={...q,id:'cross',x:-30,y:120,vx:300,vy:0};
 const blockedState={...state,latest:{...frame,fighters:[me,q,cross]}};
