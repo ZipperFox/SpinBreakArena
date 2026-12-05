@@ -264,7 +264,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null,chargeAim:null,driveStamp:null,gateDrive:null};
+   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null,chargeAim:null,driveStamp:null,gateDrive:null,railPrep:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -296,12 +296,12 @@
       let status=attempt.status;
       if(status==='pending'&&elapsed>900)status='unknown';
       if(status==='accepted'&&simAge>.75)status=attempt.contact||'miss';
-      const life=attempt.status==='accepted'?1900:850;
-      if(elapsed<=life&&status!=='pending'&&status!=='unknown'){
+      const life=attempt.status==='accepted'?1900:attempt.status==='prepared'?1500:850;
+      if(elapsed<=life&&status!=='pending'&&status!=='unknown'&&status!=='prepared'){
        let drawn=0;for(const sign of [-1,1]){
         const a=P({x:me.x+sign*31,y:me.y-9}),b=P({x:me.x+sign*38,y:me.y+9}),m=P({x:me.x+sign*34.5,y:me.y});
         if(!a||!b||!m)continue;ctx.globalAlpha=.92;
-        if(status==='rejected'){line(a,b,'#172126',5);line(a,b,'#d69c82',2.4);}
+        if(status==='rejected'||status==='cancelled'){line(a,b,'#172126',5);line(a,b,'#d69c82',2.4);}
         else if(status==='accepted'||status==='matched'){line(a,b,'#172126',6);line(a,b,'#c3e0d9',3);}
         else if(status==='target-contact'){
          // Two separate steel seams = target touched, but not a clean strike.
@@ -560,6 +560,10 @@
     }
    }
    for(const m of data.marks.filter(m=>['rail','return'].includes(m.kind))){const sign=Math.sign(m.p.x),age=now-m.at,alpha=clamp(1-age/420,0,1);if(!sign)continue;ctx.globalAlpha=alpha*.8;for(const x of [5.42,5.96,6.50]){const tip=P({x:sign*(x-.25)*40,y:0}),a=P({x:sign*(x+.13)*40,y:-19.6}),b=P({x:sign*(x+.13)*40,y:19.6});if(tip&&a&&b){line(a,tip,'#9bd6d4',2.5);line(b,tip,'#9bd6d4',2.5);}}last.renderedEvents.push({seq:m.seq,kind:m.kind,outcome:'lane-return',sign});}
+   // A queued direction appears only in the actual return-mouth inlay.
+   // It is a hollow steel chevron, not the accepted impulse pressure print.
+   const prep=ordinary&&state.room.status==='playing'&&me?.alive&&!me.actionBlocked?fighter(state.authoritative||s,state.ownId)?.railPrep:null;
+   if(prep&&me.rail&&finite(s?.time)&&now-lastSimProgress<=250&&Number.isInteger(prep.aim)&&prep.aim>=0&&prep.aim<8&&Math.abs(prep.side)===1&&s.time<=prep.expiresAt){const n={x:Math.cos(prep.aim*Math.PI/4),y:Math.sin(prep.aim*Math.PI/4)},side={x:-n.y,y:n.x},base={x:prep.side*174,y:0};let strokes=0;for(const k of [-1,1]){const tip=P(add(base,n,10)),a=P(add(add(base,n,-10),side,k*10));if(a&&tip&&inside(tip)){ctx.globalAlpha=.96;line(a,tip,'#142227',6);line(a,tip,'#a8d6d3',3);strokes++;}}if(strokes)last.railPrep={...prep,heading:n,strokes,shape:'queued-mouth-chevron'};}
    // Release light is a tiny pair of parallel steel glints, not an arrow,
    // hit, predicted path or gate marker. It uses the actual exit velocity.
    for(const m of data.marks.filter(m=>m.kind==='rail_exit')){const actor=fighter(s,m.id);if(!actor?.alive||actor.actionBlocked||actor.rail||!m.releaseDir||now-lastSimProgress>250)continue;
