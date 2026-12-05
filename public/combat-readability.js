@@ -155,7 +155,7 @@
   function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;feedback.clear();roomKey=key;}return key!==null;}
   function action(a,state,now){
    if(!scope(state?.room)||state.room.practice||a.code!==state.room.code||a.round!==state.room.round||state.room.status!=='playing')return;
-   if(a.status==='pending'||a.status==='rejected'&&(!attempt||a.requestId!==attempt.requestId)){
+   if(a.status==='pending'||a.status==='rejected'&&a.local===true){
     attempt={...a,wall:now};return;
    }
    if(attempt?.requestId===a.requestId){attempt={...attempt,...a,wall:now};}
@@ -329,6 +329,7 @@
     if(raw?.time!==arenaRawTime){arenaRawTime=raw?.time;arenaRawWall=now;}
     const liveAngle=!lesson&&fresh&&(!finite(raw?.time)||now-arenaRawWall<=250);
     const direction=ordinary&&liveAngle?chargeDirection(state,raw):null;
+    if(direction?.ready&&(attempt?.status==='pending'||attempt?.status==='accepted'&&raw.time<=attempt.at+.08||me.rail||me.actionBlocked||me.posture==='tumbling'||me.chargeAvailable===false)){direction.ready=false;direction.reason='unavailable';}
     const currentTelemetry=ordinary&&fighter(raw,state.ownId)?.chargeAvailable!==undefined;
     const route=liveAngle?insideRoute(state,raw):null,angle=route?.ready?arenaAngle(state,raw):null;
     if(route&&currentTelemetry&&(!direction?.ready||!me?.alive||me.rail||me.actionBlocked||me.posture==='tumbling'))route.ready=false;
