@@ -123,6 +123,19 @@
   const now=inspect(0),later=inspect(.10);
   return {clear:now.clear&&later.clear,reason:!now.clear?now.reason:!later.clear?later.reason:'approach',now,later};
  }
+ // Advisory only: exact server eligibility plus the existing short relative
+ // motion check, for the explicit lock. Never changes the selected actor.
+ function chargeDirection(state,raw=state.latest){
+  if(state.room?.arena!=='colosseum'||state.room.status!=='playing'||state.room.practice)return null;
+  const me=fighter(raw,state.ownId),q=fighter(raw,state.targetId);
+  if(!me?.alive||!q?.alive||q.id===me.id||!point(me)||!point(q))return null;
+  const eligible=me.chargeAvailable===true&&!me.rail&&!me.actionBlocked&&!me.charging&&me.posture!=='tumbling'&&me.posture!=='fallen'&&!q.rail;
+  if(!eligible)return {id:q.id,ready:false,reason:'unavailable'};
+  const motion=approachRoute(me,q,raw.fighters||[]);
+  const d=norm(q.x+q.vx*.12-me.x,q.y+q.vy*.12-me.y);
+  if(!d||!motion.clear)return {id:q.id,ready:false,reason:motion.reason,motion};
+  return {id:q.id,ready:true,reason:'approach',heading:d,motion,sampleTime:raw.time};
+ }
  function insideRoute(state,raw=state.latest){
   const room=state.room;if(room?.arena!=='colosseum'||room.status!=='playing'||room.practice)return null;
   const me=fighter(raw,state.ownId),q=fighter(raw,state.targetId);
@@ -133,13 +146,20 @@
   if(dist<30||dist>175||inner<19||alignment<.38||len(me.x,me.y)>radius*.89)return null;
   const blocked=(raw.geometry?.pillars||[]).some(p=>{const a=clamp((p.x-me.x)*d.x+(p.y-me.y)*d.y,0,dist);return len(p.x-me.x-d.x*a,p.y-me.y-d.y*a)<(p.r||0)+19;});
   if(blocked)return null;
-  const motion=approachRoute(me,q,raw.fighters||[]),cooldownReady=!me.actionBlocked&&me.spin>=13&&me.chargeCd<=.08&&!me.charging;
+  const motion=approachRoute(me,q,raw.fighters||[]),cooldownReady=(me.chargeAvailable===undefined||me.chargeAvailable===true)&&!me.actionBlocked&&me.spin>=13&&me.chargeCd<=.08&&!me.charging&&me.posture!=='tumbling';
   return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:cooldownReady&&motion.clear,cooldownReady,motion};
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map();
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;feedback.clear();};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;feedback.clear();roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map(),attempt=null;
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;feedback.clear();};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;feedback.clear();roomKey=key;}return key!==null;}
+  function action(a,state,now){
+   if(!scope(state?.room)||state.room.practice||a.code!==state.room.code||a.round!==state.room.round||state.room.status!=='playing')return;
+   if(a.status==='pending'||a.status==='rejected'&&(!attempt||a.requestId!==attempt.requestId)){
+    attempt={...a,wall:now};return;
+   }
+   if(attempt?.requestId===a.requestId){attempt={...attempt,...a,wall:now};}
+  }
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
    if(!['charge','hit','ko','rail','return','wall','rail_exit'].includes(ev.kind)||!point(ev))return;
@@ -167,6 +187,7 @@
    // or a collision with a third rotor must not acquire the success receipt.
    const acceptedOwnContact=!state.room.practice&&ownPair&&ownCharge&&finite(ev.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&Array.isArray(ev.chargedIds)&&ev.chargedIds.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy;
    const targetHit=!!(acceptedOwnContact&&ownCharge.requested===ownCharge.id&&opponent===ownCharge.id);
+   if(attempt?.status==='accepted'&&ownPair&&ownCharge&&Math.abs(ownCharge.at-attempt.at)<.015&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&ev.chargedIds?.includes(state.ownId)){attempt.contact=targetHit?'matched':attempt.contact==='matched'?'matched':opponent!==attempt.requested?'off-target':'contact';}
    if(targetHit&&!ownCharge.receipted){ownCharge.receipted=true;receipt={id:opponent,chargeSeq:ownCharge.seq,hitSeq:key,simAt:ev.at,wallAt:now};}
    const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):ev.kind==='wall'?'wall-scrape':ev.kind==='rail_exit'?'rail-release':'lane-return';
    feedback.set(key,{outcome,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
@@ -202,7 +223,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null};
+   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -226,6 +247,26 @@
      ctx.globalAlpha=1;ctx.fillStyle='#f2f1df';ctx.strokeStyle='#101518';ctx.lineWidth=3.5;ctx.beginPath();ctx.moveTo(l.x,l.y);ctx.lineTo(r.x,r.y);ctx.lineTo(tip.x,tip.y);ctx.closePath();ctx.stroke();ctx.fill();
      // Non-spinning paired floor inlays, projected in arena coordinates rather than around the tilted rotor.
      for(const sign of [-1,1]){const corners=[{x:me.x+sign*31,y:me.y-9},{x:me.x+sign*38,y:me.y-9},{x:me.x+sign*38,y:me.y+9},{x:me.x+sign*31,y:me.y+9}].map(P);if(corners.every(Boolean)){ctx.globalAlpha=.82;ctx.fillStyle='#111c20';ctx.beginPath();corners.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();line(corners[0],corners[3],'#9caea9',2.4);}}
+     // Acknowledgement on the existing floor inlays, never on a new ring.
+     // Solid steel = accepted; diagonal cut = refused; split = accepted without
+     // confirmed target contact. An unanswered request is neutral, not a miss.
+     if(attempt){
+      const elapsed=now-attempt.wall,simAge=finite(s?.time)&&finite(attempt.at)?s.time-attempt.at:0;
+      let status=attempt.status;
+      if(status==='pending'&&elapsed>900)status='unknown';
+      if(status==='accepted'&&simAge>.75)status=attempt.contact||'miss';
+      const life=attempt.status==='accepted'?1900:850;
+      if(elapsed<=life&&status!=='pending'&&status!=='unknown'){
+       let drawn=0;for(const sign of [-1,1]){
+        const a=P({x:me.x+sign*31,y:me.y-9}),b=P({x:me.x+sign*38,y:me.y+9}),m=P({x:me.x+sign*34.5,y:me.y});
+        if(!a||!b||!m)continue;ctx.globalAlpha=.92;
+        if(status==='rejected'){line(a,b,'#172126',5);line(a,b,'#d69c82',2.4);}
+        else if(status==='accepted'||status==='matched'){line(a,b,'#172126',6);line(a,b,'#c3e0d9',3);}
+        else{line(a,add(m,{x:(a.x-m.x)*.33,y:(a.y-m.y)*.33},1),'#d4aa83',2.6);line(b,add(m,{x:(b.x-m.x)*.33,y:(b.y-m.y)*.33},1),'#d4aa83',2.6);}drawn++;
+       }
+       last.chargeAction={requestId:attempt.requestId,requested:attempt.requested,status,accepted:attempt.status==='accepted',at:attempt.at,drawn};
+      }else if(elapsed>life)attempt=null;
+     }
      last.ownerMark={id:me.id,shape:'solid-pennant',ground:'paired-inlays'};
     }
    }
@@ -287,8 +328,11 @@
     const phase=lesson?(validLesson?(lesson.phase==='prepare'&&!(finite(lessonPrepSince)&&raw.time-lessonPrepSince>=.16)?'wait':lesson.phase):'wait'):null;
     if(raw?.time!==arenaRawTime){arenaRawTime=raw?.time;arenaRawWall=now;}
     const liveAngle=!lesson&&fresh&&(!finite(raw?.time)||now-arenaRawWall<=250);
+    const direction=ordinary&&liveAngle?chargeDirection(state,raw):null;
+    const currentTelemetry=ordinary&&fighter(raw,state.ownId)?.chargeAvailable!==undefined;
     const route=liveAngle?insideRoute(state,raw):null,angle=route?.ready?arenaAngle(state,raw):null;
-    const available=lesson?phase==='strike':ordinary?!!route?.ready:!!hint?.ready&&hint.targetId===locked.id;
+    if(route&&currentTelemetry&&(!direction?.ready||!me?.alive||me.rail||me.actionBlocked||me.posture==='tumbling'))route.ready=false;
+    const available=lesson?phase==='strike':ordinary?(currentTelemetry?!!direction?.ready:!!route?.ready):!!hint?.ready&&hint.targetId===locked.id;
     const color=lesson?(phase==='strike'?'#ffde36':phase==='prepare'?'#43d9ed':'#a4afb3'):state.room?.practice?(available?c.gold:c.muted):c.muted;ctx.globalAlpha=lesson?.99:priorityMark?.57:.9;
     if(lesson){
      // Screen-space geometry between the *current displayed* centres and
@@ -338,7 +382,7 @@
        if(route.ready){const a=add(mid,t,-4),b=add(mid,t,4);line(a,b,'#101518',6);line(a,b,'#f6d99d',2.8);}
        last.insideRoute={...route,shape:route.ready?'closed-brass':'split-neutral',sampleTime:raw.time};}
      }
-     if(angle&&receiptActor?.id!==locked.id&&inside(P(angle.mouth))){
+     if(angle&&route?.ready&&receiptActor?.id!==locked.id&&inside(P(angle.mouth))){
       // An open notch on the gate-facing side of the existing locator.
       // The opposite (inner) side is left open for the incoming player.
       const mouth=P(angle.mouth),n=norm(mouth.x-target.x,mouth.y-target.y);
@@ -348,6 +392,10 @@
        drawnKind='gate';drawnGate=angle.mouth;last.arenaAngle={id:angle.id,sign:angle.sign,kind:'gate'};last.focusCue={kind:'gate',targetId:angle.id,gateSign:angle.sign};
       }
      }
+    }
+    if(ordinary&&direction?.ready&&me?.alive&&!me.rail&&!me.actionBlocked&&me.posture!=='tumbling'&&receiptActor?.id!==locked.id){
+     const origin=P(point(locked)),ahead=P(add(locked,direction.heading,30)),n=ahead&&origin&&norm(ahead.x-origin.x,ahead.y-origin.y);
+     if(n){const side={x:-n.y,y:n.x},tip=add(target,n,-rr-5),back=add(tip,n,-9);ctx.globalAlpha=.96;for(const sign of [-1,1]){const a=add(back,side,4*sign);line(a,tip,'#101518',5);line(a,tip,'#e9d6ac',2.6);}last.chargeDirection={...direction,screen:tip,shape:'short-direction-notch'};}
     }
     if(lesson){if(phase==='strike')lessonSawStrike=true;last.lesson={phase,id:locked.id,sawStrike:lessonSawStrike,wall:now,reason:!validLesson?'stale-or-impact':phase==='wait'&&lesson.phase==='prepare'?'preparation-debounce':phase};}
     last.targetMark={id:locked.id,ready:available,shape:ordinary?(receiptActor?.id===locked.id?'closed-target':'open-corners'):'brackets',screen:target,radius:rr+4,half:ordinary?10:6};last.drawn++;
@@ -465,7 +513,7 @@
    }
    ctx.restore();return last;
   }
-  return {reset,event,visible,paint,diagnostic:()=>last,windowReport,feedback:seq=>feedback.get(seq)||null};
+  return {reset,event,action,visible,paint,diagnostic:()=>last,windowReport,feedback:seq=>feedback.get(seq)||null};
  }
  function attach(root){
   if(!root||!root.document)return null;
@@ -476,7 +524,8 @@
   return {draw(state,project,w,h){if(!(w>0&&h>0))return;const dpr=Math.min(root.devicePixelRatio||1,2);
     if(w!==width||h!==height||dpr!==ratio){width=w;height=h;ratio=dpr;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));}
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest},performance.now());},
+    action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport,feedback:layer.feedback};
  }
- return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,create,attach,contactDirections};
+ return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections};
 });
