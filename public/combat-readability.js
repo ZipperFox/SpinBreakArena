@@ -121,8 +121,10 @@
    if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId)ownCharge={id:ev.targetId,at:ev.at,seq:key};
    const ownPair=ev.kind==='hit'&&(ev.id===state.ownId||ev.otherId===state.ownId),opponent=ev.id===state.ownId?ev.otherId:ev.id;
    const linked=!state.room.practice&&ownPair&&ownCharge?.id===opponent&&finite(ev.at)&&finite(ownCharge.at)&&ev.at>ownCharge.at&&ev.at-ownCharge.at<=.7501;
-   const duration=ev.kind==='ko'?1250:ev.kind==='charge'?220:tier==='heavy'?520:tier==='medium'?220:135;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
+   // Exclusive, accepted own charge against its chosen target, with no counter. A paired collision alone is not proof of an attacking action.
+   const ownStrike=linked&&Array.isArray(ev.chargedIds)&&ev.chargedIds.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy;
+   const duration=ev.kind==='ko'?1250:ev.kind==='charge'?220:tier==='heavy'?520:tier==='medium'?(ownStrike?440:220):135;
+   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -134,8 +136,8 @@
     const direction=contactDirections(ev).find(x=>x.id===recoilId&&x.speed>=.65);
     const telemetry=ev.contact||{},v=ev.id===recoilId?telemetry.after:telemetry.otherAfter;
     const heading=Array.isArray(v)&&v.length===2&&v.every(finite)?norm(v[0],v[1]):null;
-    if(tier==='heavy'&&direction&&heading&&finite(ev.at)){
-     rebound={id:recoilId,ownPair,linked,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
+    if((tier==='heavy'||tier==='medium'&&ownStrike)&&direction&&heading&&finite(ev.at)){
+     rebound={id:recoilId,ownPair,linked,ownStrike,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
     }
    }
    if(ev.kind==='ko'&&rebound?.id===ev.id)rebound=null;
@@ -206,7 +208,7 @@
       for(let i=1;i<projected.length;i++){const a=projected[i-1],b=projected[i],weight=i/(projected.length-1);ctx.globalAlpha=alpha*weight*.85;line(a,b,'#26201a',ordinary?6:5);line(a,b,ordinary?'#f5e4bc':'#f3cc99',ordinary?3.4:2.8);}
       const prev=projected.at(-2),n=norm(base.x-prev.x,base.y-prev.y);
       if(n){const e=P({x:head.x+23,y:head.y}),r=clamp(e?len(e.x-base.x,e.y-base.y)+4:17,12,27),tip=add(base,n,r+11),tangent={x:-n.y,y:n.x},back=add(tip,n,-8);ctx.globalAlpha=alpha;line(add(back,tangent,5),tip,'#f6ddaf',2.5);line(add(back,tangent,-5),tip,'#f6ddaf',2.5);}
-      last.rebound={seq:rebound.seq,id:rebound.id,ownPair:rebound.ownPair,linked:rebound.linked,simAt:rebound.simAt,heading:rebound.heading,delta:rebound.delta,points:pts.map(p=>({...p})),travelled,ageMs:ageSafe(now-rebound.wallAt)};
+      last.rebound={seq:rebound.seq,id:rebound.id,ownPair:rebound.ownPair,linked:rebound.linked,ownStrike:rebound.ownStrike,simAt:rebound.simAt,heading:rebound.heading,delta:rebound.delta,points:pts.map(p=>({...p})),travelled,ageMs:ageSafe(now-rebound.wallAt)};
      }
     }
    }
@@ -296,9 +298,9 @@
    // Budget by real contact, with one strongest current impulse per rotor.
    // Distinguish actual paired velocity changes from cosmetic sparks.
    const hits=data.marks.filter(m=>m.kind==='hit').sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||b.at-a.at);
-   if(ordinary)hits.sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||Number(b.linked)-Number(a.linked)||Number(b.ownPair)-Number(a.ownPair)||b.at-a.at);
+   if(ordinary)hits.sort((a,b)=>({heavy:3,medium:2,light:1}[b.tier]-{heavy:3,medium:2,light:1}[a.tier])||Number(b.ownStrike)-Number(a.ownStrike)||Number(b.linked)-Number(a.linked)||Number(b.ownPair)-Number(a.ownPair)||b.at-a.at);
    const currentHeavy=hits.filter(m=>m.tier==='heavy').slice(0,2);
-   const selectedHits=new Set([...currentHeavy,...hits.filter(m=>m.tier!=='heavy').slice(0,currentHeavy.length?2:4)]);
+   const selectedHits=new Set([...currentHeavy,...hits.filter(m=>m.tier!=='heavy').slice(0,currentHeavy.length?2:4),...hits.filter(m=>m.ownStrike).slice(0,1)]);
    const directionOwners=new Set();
    for(const m of hits){
     if(!selectedHits.has(m))continue;
@@ -322,8 +324,14 @@
      // Bright contact core, no expanding disk.
      ctx.globalAlpha=emphasis*fade;line({x:p.x-2,y:p.y},{x:p.x+2,y:p.y},'#fff4da',heavy?3.1:1.0);
     }
+    // Compact split brass impact stamp at the measured contact, facing the actual opponent impulse. No stamp on misses, dual charges or counters.
+    let ownStamp=false;
+    if(ordinary&&m.ownStrike&&elapsed<Math.min(m.duration,360)){
+     const impulse=dirs.find(x=>x.id!==state.ownId&&x.speed>=.65),ahead=impulse&&P(add(m.p,impulse.d,30)),n=ahead&&norm(ahead.x-p.x,ahead.y-p.y);
+     if(n){const t={x:-n.y,y:n.x},size=heavy?10:medium?7:4;ctx.globalAlpha=clamp(1-elapsed/360,.2,1);for(const side of [-1,1]){const tip=add(add(p,n,3),t,side*size),tail=add(add(p,n,-size),t,side*(size+4));line(tail,tip,'#171918',heavy?6:4);line(tail,tip,'#fff0bd',heavy?3.2:2);}ownStamp=true;}
+    }
     const actors=[];
-    if(heavy&&elapsed<(ordinary?500:430)){
+    if((heavy||ordinary&&medium&&m.ownStrike)&&elapsed<(ordinary?Math.min(m.duration,500):430)){
      for(const entry of dirs){
       const actor=fighter(s,entry.id);if(!entry.id||entry.speed<.65||!actor?.alive||directionOwners.has(entry.id)||rebound?.id===entry.id&&last.rebound)continue;
       const base=P(point(actor)),ahead=P(add(actor,entry.d,40));if(!inside(base)||!ahead)continue;
@@ -338,7 +346,7 @@
      }
     }
     if(showText&&heavy&&m===currentHeavy[0]&&!data.marks.some(x=>x.kind==='ko')){ctx.globalAlpha=Math.min(1,(1-elapsed/m.duration)*2);tag(p,m.who+' × '+m.other+' · 重擊',c.orange,-18);}
-    if(sparks||actors.length)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked});
+    if(sparks||actors.length||ownStamp)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked,ownStrike:m.ownStrike,ownStamp});
     last.drawn++;
    }
    // A small accepted-charge accent, no fake contact or long aiming ray.
