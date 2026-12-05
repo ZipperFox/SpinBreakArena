@@ -236,7 +236,7 @@ function createStage(name){
  // the same floor surface shader/texture and markings with a flat height profile.
  const theme=({colosseum:'forge',vortex:'void',tempest:'storm',volcano:'forge',eclipse:'void'})[name]||'forge';
  const shell=theme==='forge'?(name==='colosseum'?buildArena(forgeMaterials,{openColosseum:true}):buildArena(forgeMaterials)):buildAlternateArena(forgeMaterials,theme);
- battleground.add(shell);addBattleBowl(shell,forgeMaterials,theme,()=>.032,{rail:false});
+ battleground.add(shell);addBattleBowl(shell,forgeMaterials,theme,()=>.032,{rail:false,quietCenter:name==='colosseum'});
  // Preserve exact return-lane and obstacle geometry; noninteractive architecture remains decorative.
  for(const side of [-1,1]){let deck=mesh(new THREE.BoxGeometry(2.55,.14,4.15),mat('#3c4448',.72,.42),battleground);deck.position.set(side*6.55,-.09,0);deck.receiveShadow=true;}
  if(name==='volcano'||name==='eclipse'){
