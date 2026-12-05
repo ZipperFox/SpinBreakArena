@@ -30,7 +30,8 @@ try{
   const round=(await read()).room.round,deadline=Date.now()+95000;let pressed=null;
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
    const m=await read(),s=m.latest,me=s?.fighters?.find(x=>x.id===host);
-   if(policy!=='natural'&&!pressed&&m.room?.status==='playing'&&me?.rail&&me.railPrepAvailable&&m.targetId){
+   if(policy==='inward-cut'&&!pressed&&!m.targetId&&m.room?.status==='playing'&&me?.alive&&!me.rail){await p.keyboard.press('Tab');}
+   if(policy!=='natural'&&!pressed&&m.room?.status==='playing'&&me?.rail&&me.railPrepAvailable){
     const side=Math.sign(me.x),aim=policy==='inward-cut'?(side>0?3:1):(side>0?0:4);
     for(const k of keys[aim])await p.keyboard.down(k);
     pressed={at:s.time,aim,target:m.targetId,side,spin:me.spin,chargeCd:me.chargeCd,x:me.x,y:me.y};await p.keyboard.press('Space');
@@ -46,7 +47,7 @@ try{
   const route=charge?(()=>{const r=charge.routeObservation,b=r.actors.find(a=>a.id===host),after=r.after,dx=after.vx-b.vx,dy=after.vy-b.vy;return {at:charge.at,aim:r.aim,mode:r.mode,dx,dy,expected:r.impulse,origin:{x:b.x,y:b.y},target:charge.targetId,heading:{x:charge.dx,y:charge.dz}};})():null;
   const row={round,policy,pressed,prep,executed,acks:q,release:release||null,route,frames,window,ownCharges:ownCharges.length,contacts:charge?ev.filter(e=>e.kind==='hit'&&[e.id,e.otherId].includes(host)&&e.at>=charge.at&&e.at-charge.at<=.75):[],ko:ev.find(e=>e.kind==='ko'&&e.id===host)||null,queuedTrace:trace.filter(t=>t.prep)};
   if(policy==='natural'){assert.equal(ownCharges.length,0);assert(!prep&&!frames.some(f=>f.kind==='prep'));}
-  if(executed){assert(prep&&pressed&&release&&route);assert.equal(ownCharges.length,1);assert.equal(executed.aim,pressed.aim);assert.equal(route.aim,pressed.aim);assert.equal(route.target,pressed.target);assert(route.at>=release.at&&route.at-release.at<=.034);assert(Math.abs(executed.spinBefore-executed.spinAfter-3.8)<1e-6);assert.equal(executed.chargeCd,4);assert.equal(prep.chargeCd,0);assert(Math.abs(Math.hypot(route.dx,route.dy)-route.expected)<1);assert(row.queuedTrace.every(t=>t.cd===0));assert(frames.some(f=>f.kind==='prep')&&frames.some(f=>f.kind==='stamp'));}
+  if(executed){assert(prep&&pressed&&release&&route);assert.equal(ownCharges.length,1);assert.equal(executed.aim,pressed.aim);assert.equal(route.aim,pressed.aim);if(pressed.target)assert.equal(route.target,pressed.target);else assert.equal(charge.routeObservation.requested,null);assert(route.at>=release.at&&route.at-release.at<=.034);assert(Math.abs(executed.spinBefore-executed.spinAfter-3.8)<1e-6);assert.equal(executed.chargeCd,4);assert.equal(prep.chargeCd,0);assert(Math.abs(Math.hypot(route.dx,route.dy)-route.expected)<1);assert(row.queuedTrace.every(t=>t.cd===0));assert(frames.some(f=>f.kind==='prep')&&frames.some(f=>f.kind==='stamp'));}
   console.log('RC143_RAIL '+JSON.stringify(row));shots.push(row);await fs.writeFile(path.join(out,'rail-prep.json'),JSON.stringify(shots,null,2));
   await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results'&&!document.getElementById('btnAgain').disabled);await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby'&&!document.getElementById('btnStart').disabled);
  }
