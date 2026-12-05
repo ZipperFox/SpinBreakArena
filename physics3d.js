@@ -2,6 +2,7 @@
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
+const {mouthPosts}=require('./public/colosseum-layout.js');
 let initialized = false;
 const U=40, RING=5.75, TICK=1/90, TAU=Math.PI*2;
 // V9.2: the lethal N/S gates are narrow, and a confirmed opponent impact is
@@ -51,7 +52,7 @@ function makeEngine(tops,parts,callbacks){
   world.timestep=TICK;
   // Solver stabilization and accurate fast impact collision.
   world.numSolverIterations=10;
-  r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),rails:[],pillars:PLACES[r.arena]||PLACES.colosseum};
+  r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),mouthColliders:new Map(),contactTimes:new Map(),rails:[],pillars:PLACES[r.arena]||PLACES.colosseum};
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
@@ -65,6 +66,9 @@ function makeEngine(tops,parts,callbacks){
    const guard=fixed(r,R.ColliderDesc.cylinder(1.68,.225),5.75*Math.cos(a),1.50,5.75*Math.sin(a),.58,.10);
    r.physics.guardColliders.add(guard.handle);
   }
+  // RC1.44: only the Colosseum E/W inner guard ends. Pure rigid-body
+  // contacts; do not invoke the outer-rim inward rebound assist here.
+  if(r.arena==='colosseum')for(const post of mouthPosts){const c=fixed(r,R.ColliderDesc.cylinder(post.halfHeight,post.r),post.x,post.y,post.z,.58,.10);r.physics.mouthColliders.set(c.handle,post);}
   for(const [x,z,rad] of r.physics.pillars){fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,.86,.27);}
   // The return lanes also have genuinely tall outer walls so fast tops cannot
   // jump their low spherical bumpers or escape the outer lane at speed.
@@ -371,7 +375,8 @@ function makeEngine(tops,parts,callbacks){
    const pos=who.body.translation(),bb=other?.body.translation();
    const vx=who.body.linvel(),ov=other?.body.linvel()||V(0,0,0);
    const before=preContact.get(who.id)||vx,otherBefore=other?(preContact.get(other.id)||ov):V(0,0,0);
-   const normal=other?norm(bb.x-pos.x,bb.z-pos.z):norm(pos.x,pos.z);
+   const mouth=phy.mouthColliders.get(c.collider1())||phy.mouthColliders.get(c.collider2());
+   const normal=other?norm(bb.x-pos.x,bb.z-pos.z):mouth?norm(mouth.x-pos.x,mouth.z-pos.z):norm(pos.x,pos.z);
    const approach=Math.max(0,(before.x-otherBefore.x)*normal[0]+(before.z-otherBefore.z)*normal[1]);
    const rel=other?Math.max(approach,Math.min(length(vx.x-ov.x,vx.z-ov.z),approach+2.0)):Math.max(approach,length(vx.x,vx.z));
    const contactX=other?(pos.x+bb.x)*U/2:pos.x*U,contactY=other?(pos.z+bb.z)*U/2:pos.z*U;
@@ -434,7 +439,7 @@ function makeEngine(tops,parts,callbacks){
        if(outward>0.6)who.body.applyImpulse(V(-nx*(outward*1.55)*who.body.mass(),0,-nz*(outward*1.55)*who.body.mass()),true);
        if(wv.y>1.65)who.body.setLinvel(V(wv.x,1.65,wv.z),true);
      }
-     if((guard||laneWall)&&approach>1.6)callbacks.event(r,'wall',approach>=4?'護欄重撞反彈！':'護欄擦碰',who.id,Math.round(approach*40),{x:contactX,y:contactY,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',dx:-normal[0],dz:-normal[1],contact:contactTelemetry()});
+     if((guard||laneWall||mouth)&&approach>1.6)callbacks.event(r,'wall',approach>=4?'護欄重撞反彈！':'護欄擦碰',who.id,Math.round(approach*40),{x:contactX,y:contactY,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',dx:-normal[0],dz:-normal[1],contact:contactTelemetry(),...(mouth?{mouthGuard:true}: {})});
    }
   });
   phy.queue.drainCollisionEvents(()=>{});
@@ -508,7 +513,7 @@ function makeEngine(tops,parts,callbacks){
   if(r.fighters.filter(p=>p.alive).length<=1)callbacks.finish(r);
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
-   geometry:{pillars:(PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
+   geometry:{pillars:(PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),mouthGuards:r.arena==='colosseum'?mouthPosts.map(p=>({x:p.x*U,y:p.z*U,r:p.r*U})):[],lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
      const p=d.body.translation();return {id:d.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:d.r};
    }),
