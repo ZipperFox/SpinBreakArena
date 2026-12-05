@@ -432,8 +432,8 @@
     const n=m.releaseDir,t={x:-n.y,y:n.x},age=now-m.at,fade=clamp(1-age/280,0,1),base=point(actor);if(!base)continue;
     // Stay close to the real release position; never extrapolate beyond it.
     const dx=base.x-m.p.x,dy=base.y-m.p.y;if(dx*n.x+dy*n.y< -4||Math.hypot(dx,dy)>65)continue;
-    ctx.globalAlpha=fade*.9;const p=add(base,n,-21);for(const sign of [-1,1]){const a=P(add(add(p,t,sign*5),n,-14)),b=P(add(p,t,sign*5));if(inside(b)&&a){line(a,b,'#172a30',4);line(a,b,'#d8eeea',2);}}
-    last.renderedEvents.push({seq:m.seq,kind:'rail_exit',outcome:'rail-release',id:m.id,side:m.releaseSide,heading:n,contact:P(m.p),sparks:0});
+    ctx.globalAlpha=fade*.9;const p=add(base,n,-21);let strokes=0;for(const sign of [-1,1]){const a=P(add(add(p,t,sign*5),n,-14)),b=P(add(p,t,sign*5));if(inside(b)&&a){line(a,b,'#172a30',4);line(a,b,'#d8eeea',2);strokes++;}}
+    if(strokes)last.renderedEvents.push({seq:m.seq,kind:'rail_exit',outcome:'rail-release',id:m.id,side:m.releaseSide,heading:n,contact:P(m.p),sparks:0});
    }
    // Surface-local scrape on a real guard/lane-wall event only. Position is
    // derived from the reported rotor centre and inward contact normal.
