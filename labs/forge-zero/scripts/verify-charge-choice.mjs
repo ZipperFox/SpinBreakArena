@@ -42,7 +42,7 @@ try{
     if(!v.targetId){await p.keyboard.press('Tab');tabAt=s.time;}
     else if(n===1&&!earlyRejected&&me.rail){await p.keyboard.press('Space');earlyRejected=true;}
     else if(v.dir?.ready&&v.dir.id===v.targetId&&me.chargeAvailable===true&&!me.rail&&!me.actionBlocked&&s.time>=.8&&events.some(e=>e.round===round&&e.kind==='rail_exit'&&e.id===host)){
-     pressed={at:s.time,target:v.targetId,heading:v.dir.heading,shape:v.dir.shape,sampleTime:v.dir.sampleTime};await p.keyboard.press('Space');
+     const before=await p.evaluate(()=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta(),d=window.SPINBREAK_CUES.diagnostic(),dir=d?.chargeDirection;if(!dir?.ready||dir.id!==m.targetId||!m.latest.fighters.find(x=>x.id===m.ownId)?.chargeAvailable)return null;const stage=document.getElementById('stage'),o=document.getElementById('combatCues'),c=document.createElement('canvas');c.width=stage.width;c.height=stage.height;const g=c.getContext('2d');g.drawImage(stage,0,0);g.drawImage(o,0,0,c.width,c.height);return {at:m.latest.time,target:m.targetId,heading:dir.heading,shape:dir.shape,sampleTime:dir.sampleTime,photo:c.toDataURL('image/jpeg',.85)};});if(before){pressed=before;await p.keyboard.press('Space');}
     }else if(s.time-tabAt>.65&&!v.dir?.ready){await p.keyboard.press('Tab');tabAt=s.time;}
    }
    await sleep(38);
@@ -50,7 +50,7 @@ try{
   const result=results.find(e=>e.round===round);assert.equal(result?.results?.length,4);assert.equal(result.practice,null);
   const ev=events.filter(e=>e.round===round),row={round,pressed,earlyRejected,choices:samples.filter(x=>x.round===round),holds:held.filter(x=>x.round===round),receipts:receipts.filter(x=>x.round===round),acks:acks.filter(x=>x.round===round),charges:ev.filter(e=>e.kind==='charge'&&e.id===host),hits:ev.filter(e=>e.kind==='hit'&&(e.id===host||e.otherId===host)),exit:ev.find(e=>e.kind==='rail_exit'&&e.id===host)||null,results:result.results};
   for(const key of ['choices','holds','receipts'])for(const [i,v] of row[key].entries()){if(v.photo){await fs.writeFile(path.join(out,round+'-'+key+'-'+i+'.jpg'),Buffer.from(v.photo.split(',')[1],'base64'));delete v.photo;}}
-  if(pressed){assert(row.acks.some(a=>a.accepted&&a.requested===pressed.target),'visible-choice input not accepted');assert(row.receipts.some(a=>a.status==='accepted'),'accepted input not visible');assert(row.charges.some(a=>a.targetId===pressed.target),'changed target');}
+  if(pressed?.photo){await fs.writeFile(path.join(out,round+'-before-press.jpg'),Buffer.from(pressed.photo.split(',')[1],'base64'));delete pressed.photo;}if(pressed){assert(row.acks.some(a=>a.accepted&&a.requested===pressed.target),'visible-choice input not accepted');assert(row.receipts.some(a=>a.status==='accepted'),'accepted input not visible');assert(row.charges.some(a=>a.targetId===pressed.target),'changed target');}
   console.log('RC139_CHOICE '+JSON.stringify(row));rounds.push(row);await fs.writeFile(path.join(out,'choice.json'),JSON.stringify(rounds,null,2));
   await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results'&&!document.getElementById('btnAgain').disabled);await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby'&&!document.getElementById('btnStart').disabled);
  }
