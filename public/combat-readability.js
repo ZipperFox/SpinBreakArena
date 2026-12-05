@@ -250,7 +250,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null};
+   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null,chargeAim:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -298,6 +298,14 @@
        }
        last.chargeAction={requestId:attempt.requestId,requested:attempt.requested,status,accepted:attempt.status==='accepted',at:attempt.at,drawn,targetContact:!!attempt.targetContact,offTargetContact:!!attempt.offTargetContact};
       }else if(elapsed>life)attempt=null;
+     }
+     // The selected impulse vector, not a predicted trajectory or hit cue.
+     const raw=state.authoritative||s,own=fighter(raw,state.ownId),q=fighter(raw,state.targetId),aim=state.chargeAim;
+     const manual=Number.isInteger(aim)&&aim>=0&&aim<8;
+     const target=q?.alive?q:!state.targetId?raw?.fighters?.filter(f=>f.alive&&f.id!==state.ownId).sort((a,b)=>len(a.x-own.x,a.y-own.y)-len(b.x-own.x,b.y-own.y))[0]:null;
+     if(own?.chargeAvailable===true&&!own.rail&&!own.actionBlocked&&now-lastSimProgress<=250&&(!state.targetId||target)&&attempt?.status!=='pending'){
+      const d=manual?{x:Math.cos(aim*Math.PI/4),y:Math.sin(aim*Math.PI/4)}:target&&norm(target.x+target.vx*.12-own.x,target.y+target.vy*.12-own.y);
+      if(d){const start=P(add(me,d,33)),end=P(add(me,d,51));if(start&&end){ctx.globalAlpha=manual?.96:.62;arrow(start,end,'#101518',5);arrow(start,end,manual?'#e2cfaa':'#aab9b8',2.4);last.chargeAim={mode:manual?'cut':'direct',aim:manual?aim:null,heading:d,target:target?.id||null,sampleTime:raw.time};}}
      }
      last.ownerMark={id:me.id,shape:'solid-pennant',ground:'paired-inlays'};
     }
@@ -558,7 +566,7 @@
   root.addEventListener('spinbreak-impact',e=>layer.event(e.detail,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now()));
   return {draw(state,project,w,h){if(!(w>0&&h>0))return;const dpr=Math.min(root.devicePixelRatio||1,2);
     if(w!==width||h!==height||dpr!==ratio){width=w;height=h;ratio=dpr;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));}
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest},performance.now());},
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());},
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport,feedback:layer.feedback};
  }
