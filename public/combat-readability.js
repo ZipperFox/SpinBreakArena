@@ -22,7 +22,7 @@
  // target by 0.12 s; use that same observation with current snapshot velocities.
  function opportunity(s,ownId,targetId){
   const me=fighter(s,ownId);
-  if(!me?.alive||!point(me)||me.rail||me.spin<13||!finite(me.chargeCd))return null;
+  if(!me?.alive||me.actionBlocked||!point(me)||me.rail||me.spin<13||!finite(me.chargeCd))return null;
   let q=fighter(s,targetId);
   if(!q?.alive||q.id===me.id)q=(s.fighters||[]).filter(p=>p.alive&&p.id!==me.id&&point(p)).sort((a,b)=>len(a.x-me.x,a.y-me.y)-len(b.x-me.x,b.y-me.y))[0];
   if(!q||!point(q)||![q.vx,q.vy,me.vx,me.vy].every(finite))return null;
@@ -133,7 +133,7 @@
   if(dist<30||dist>175||inner<19||alignment<.38||len(me.x,me.y)>radius*.89)return null;
   const blocked=(raw.geometry?.pillars||[]).some(p=>{const a=clamp((p.x-me.x)*d.x+(p.y-me.y)*d.y,0,dist);return len(p.x-me.x-d.x*a,p.y-me.y-d.y*a)<(p.r||0)+19;});
   if(blocked)return null;
-  const motion=approachRoute(me,q,raw.fighters||[]),cooldownReady=me.spin>=13&&me.chargeCd<=.08&&!me.charging;
+  const motion=approachRoute(me,q,raw.fighters||[]),cooldownReady=!me.actionBlocked&&me.spin>=13&&me.chargeCd<=.08&&!me.charging;
   return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:cooldownReady&&motion.clear,cooldownReady,motion};
  }
  function create(){
