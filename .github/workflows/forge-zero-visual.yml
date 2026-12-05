@@ -240,10 +240,10 @@ jobs:
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
       - run: node labs/forge-zero/scripts/verify-opening-decision.mjs
         env:
-          QA_BASELINE: '1'
+          QA_BASELINE: '0'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc138-decision-baseline
+          name: rc138-decision
           path: captures-nextgen/opening-routes/
           retention-days: 7
