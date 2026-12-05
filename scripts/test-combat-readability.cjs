@@ -164,6 +164,15 @@ scrape.event(wall,state,0);assert(scrape.paint(ctx,600,400,project,state,40).ren
 scrape.event({...wall,seq:'wall-no-scrape',contact:{...wall.contact,tangent:.1}},state,50);assert(!scrape.paint(ctx,600,400,project,state,80).renderedEvents.some(e=>e.seq==='wall-no-scrape'));
 scrape.event({...wall,seq:'other-wall',id:'q'},state,50);assert(!scrape.paint(ctx,600,400,project,state,80).renderedEvents.some(e=>e.seq==='other-wall'));
 assert(!scrape.paint(ctx,600,400,project,state,250).renderedEvents.some(e=>e.seq==='wall-real'));
+// RC1.35: actual release cue is separate from wall, gate and hit.
+const releaseLayer=create(),releaseState=t=>({...state,latest:{...frame,time:t,fighters:[{...me,x:170,y:20,rail:false},q]}});
+const release={kind:'rail_exit',round:1,id:'me',seq:'release-real',railExit:true,x:175,y:20,vx:-100,vy:0,side:1,at:2};
+releaseLayer.event(release,releaseState(2),0);
+const releaseDraw=releaseLayer.paint(ctx,600,400,project,releaseState(2.03),40).renderedEvents.find(e=>e.seq==='release-real');assert(releaseDraw&&releaseDraw.outcome==='rail-release'&&releaseDraw.sparks===0&&releaseDraw.heading.x===-1);
+releaseLayer.event({...release,seq:'false-release',railExit:false},releaseState(2.04),50);assert(!releaseLayer.paint(ctx,600,400,project,releaseState(2.05),60).renderedEvents.some(e=>e.seq==='false-release'));
+releaseLayer.event({...release,seq:'other-release',id:'q'},releaseState(2.06),65);assert(!releaseLayer.paint(ctx,600,400,project,releaseState(2.07),75).renderedEvents.some(e=>e.seq==='other-release'));
+assert(!releaseLayer.paint(ctx,600,400,project,{...releaseState(2.08),latest:{...releaseState(2.08).latest,fighters:[{...me,x:170,y:20,rail:false,alive:false},q]}},90).renderedEvents.some(e=>e.seq==='release-real'));
+assert(!releaseLayer.paint(ctx,600,400,project,releaseState(2.32),320).renderedEvents.some(e=>e.seq==='release-real'));
 assert.equal(layer.visible(state,3000).marks.length,0);
 emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible({...state,room:{...room,round:2}},3002).marks.length,0);
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
