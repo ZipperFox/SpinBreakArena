@@ -132,6 +132,29 @@ for(const [seq,extra] of [['dual',{chargedIds:['me','q']}],['counter',{counterBy
  const d=causal.paint(ctx,600,400,project,moved(2.15),130).renderedEvents.find(e=>e.seq===seq);
  assert(!causal.feedback(seq).ownHeavy);if(d)assert(d.sparks<=4&&!d.ownStamp);
 }
+// RC1.33: one closed bracket follows the original launch target, never the
+// incidental victim. Both collisions keep the previous true-heavy effect.
+const third={...q,id:'third',x:80,y:145};
+const rs=(t,x=0,lock='q',round=1)=>({...state,targetId:lock,room:{...room,round},latest:{...frame,time:t,fighters:[me,{...q,x},third]}});
+const receipts=create(),launch=(layer,at,seq,extra={})=>layer.event({kind:'charge',id:'me',targetId:'q',round:1,x:0,y:80,at,seq,...extra},rs(at),0);
+launch(receipts,1,'launch-other');receipts.event({...ownHit,otherId:'third',at:1.1,seq:'incidental'},rs(1.1),10);
+const off=receipts.paint(ctx,600,400,project,rs(1.12),30);
+assert(off.renderedEvents.some(e=>e.seq==='incidental'&&e.ownHeavy&&e.sparks===10&&!e.targetHit));
+assert.equal(off.targetReceipt,null);assert.equal(off.targetMark.id,'q');assert.equal(off.targetMark.shape,'open-corners');
+launch(receipts,2,'launch-locked');receipts.event({...ownHit,at:2.1,seq:'matched'},rs(2.1,0,'third'),60);
+const matched=receipts.paint(ctx,600,400,project,rs(2.12,0,'third'),80);
+assert.equal(matched.targetReceipt.id,'q');assert.equal(matched.targetReceipt.hitSeq,'matched');assert.equal(matched.targetReceipt.chargeSeq,'launch-locked');assert.equal(matched.targetMark.id,'third');assert.equal(matched.targetMark.shape,'open-corners');
+const movedMark=receipts.paint(ctx,600,400,project,rs(2.23,18,'q'),160);
+assert.equal(movedMark.targetMark.shape,'closed-target');assert.equal(movedMark.targetReceipt.screen.x,project({x:18,y:q.y}).x);assert.notEqual(movedMark.targetReceipt.screen.x,matched.targetReceipt.screen.x);
+receipts.event({...ownHit,at:2.4,seq:'later-contact'},rs(2.4,20),320);
+assert.equal(receipts.paint(ctx,600,400,project,rs(2.45,25),350).targetReceipt.hitSeq,'matched');
+assert.equal(receipts.paint(ctx,600,400,project,rs(2.68,28),650).targetReceipt,null);
+launch(receipts,3,'fallback',{routeObservation:{requested:'third'}});receipts.event({...ownHit,at:3.1,seq:'fallback-hit'},rs(3.1),700);
+assert.equal(receipts.paint(ctx,600,400,project,rs(3.12),720).targetReceipt,null);
+launch(receipts,4,'counter-charge');receipts.event({...ownHit,at:4.1,seq:'counter-hit',counterBy:'q'},rs(4.1),750);assert.equal(receipts.paint(ctx,600,400,project,rs(4.12),770).targetReceipt,null);
+launch(receipts,5,'true-charge');receipts.event({...ownHit,at:5.1,seq:'true-contact'},rs(5.1),800);assert(receipts.paint(ctx,600,400,project,rs(5.12),820).targetReceipt);
+receipts.event({...ko,round:1,seq:'actual-exit',gateConfirmed:true},rs(5.15),850);assert.equal(receipts.paint(ctx,600,400,project,rs(5.16),870).targetReceipt,null);
+assert.equal(receipts.paint(ctx,600,400,project,rs(.1,0,'q',2),900).targetReceipt,null);
 const gate=create();gate.event({...ko,round:1,seq:'exit',gateConfirmed:true},state,0);
 assert(gate.paint(ctx,600,400,project,state,30).renderedEvents.some(e=>e.seq==='exit'&&e.sign===1&&e.outcome==='gate-exit'));
 gate.event({kind:'rail',round:1,id:'me',x:-210,y:0,seq:'lane'},state,40);
