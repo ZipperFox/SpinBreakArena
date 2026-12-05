@@ -38,6 +38,10 @@ export function makeMechanicalTop(T,type,build={},options={}){
  else inset(attack,q+sector*.11,span*.52,.275,Math.max(.30,r),half+.036,.009,accentMat);
  bolt(attack,.255,half+.024,i*sector,.88);
  }
+ // The asymmetric notch is cut into the attack surface, not an orbiting FX.
+ const realSpin=options.colosseumIdentity===true;
+ const etchMat=realSpin?mat(0x253138,.68,.57):null;
+ if(realSpin){const rr=Math.min(s.radiusAt(.21)*.82,identity==='broad'?.33:identity==='double'?.378:.35),r0=Math.max(.245,rr-.055);inset(attack,.21,.25,r0,rr,half+.075,.004,etchMat);}
  // The four slots meet around one mechanical shaft. The central cap, pin and locking collar are a separate module.
  lathe(core,[[0,.282],[.112,.282],[.146,.268],[.171,.245],[.171,.204],[.181,.196],[.181,.139],[.162,.122],[.162,.075],[.117,.075],[.117,.11],[0,.11]],s.core==='carbon'?carbon:s.core==='tungsten'?weightMat:cut);
  lathe(core,[[.112,.285],[.14,.285],[.153,.274],[.155,.247],[.132,.239],[.118,.242],[.112,.285]],poly);
@@ -60,7 +64,7 @@ export function makeMechanicalTop(T,type,build={},options={}){
  materials.push(blurMat);let blur=mesh(attack,new T.PlaneGeometry(s.reach*2.04,s.reach*2.04),blurMat,0,half+.076,0);blur.rotation.x=-Math.PI/2;blur.castShadow=false;blur.receiveShadow=false;blur.visible=false;
  root.userData={...root.userData,rotor,ratchet:weight,bit:tip,spec:s,assemblies:{bladePart:attack,ratchetPart:weight,bitPart:tip,corePart:core},blur,materials};
  root.userData.setExplode=t=>{let o=assemblyOffsets(t);attack.position.y=o.attack;weight.position.y=o.weight;core.position.y=o.core;tip.position.y=o.tip;};
- root.userData.setExposure=(rpm,dt,time)=>{let v=exposure(rpm,dt);blur.visible=v>.12;blurMat.uniforms.strength.value=identity?v*.24:v;blurMat.uniforms.time.value=time;};
+ root.userData.setExposure=(rpm,dt,time,witness)=>{let v=exposure(rpm,dt);if(realSpin){blur.visible=false;const contrast=witness?.contrast??1;etchMat.color.setHex(0x253138).lerp(cut.color,(1-contrast)*.53);}else{blur.visible=v>.12;blurMat.uniforms.strength.value=identity?v*.24:v;blurMat.uniforms.time.value=time;}};
  return root;
 }
 export function disposeMechanicalTop(root){const g=new Set(),m=new Set();root.traverse(o=>{if(o.geometry)g.add(o.geometry);for(let x of Array.isArray(o.material)?o.material:[o.material])if(x)m.add(x)});for(let x of g)x.dispose();for(let x of m)x.dispose();}
