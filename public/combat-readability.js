@@ -187,7 +187,12 @@
    // or a collision with a third rotor must not acquire the success receipt.
    const acceptedOwnContact=!state.room.practice&&ownPair&&ownCharge&&finite(ev.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&Array.isArray(ev.chargedIds)&&ev.chargedIds.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy;
    const targetHit=!!(acceptedOwnContact&&ownCharge.requested===ownCharge.id&&opponent===ownCharge.id);
-   if(attempt?.status==='accepted'&&ownPair&&ownCharge&&Math.abs(ownCharge.at-attempt.at)<.015&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&ev.chargedIds?.includes(state.ownId)){attempt.contact=targetHit?'matched':attempt.contact==='matched'?'matched':opponent!==attempt.requested?'off-target':'contact';}
+   if(attempt?.status==='accepted'&&ownPair&&ownCharge&&Math.abs(ownCharge.at-attempt.at)<.015&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&ev.chargedIds?.includes(state.ownId)){
+    // Preserve target contact even when it was contested and did not earn a
+    // clean-hit receipt. Later incidental contacts cannot erase that fact.
+    if(opponent===attempt.requested){attempt.targetContact=true;if(targetHit)attempt.contact='matched';else if(attempt.contact!=='matched')attempt.contact='target-contact';}
+    else{attempt.offTargetContact=true;if(!attempt.targetContact&&attempt.contact!=='matched')attempt.contact='off-target';}
+   }
    if(targetHit&&!ownCharge.receipted){ownCharge.receipted=true;receipt={id:opponent,chargeSeq:ownCharge.seq,hitSeq:key,simAt:ev.at,wallAt:now};}
    const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):ev.kind==='wall'?'wall-scrape':ev.kind==='rail_exit'?'rail-release':'lane-return';
    feedback.set(key,{outcome,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
@@ -262,9 +267,14 @@
         if(!a||!b||!m)continue;ctx.globalAlpha=.92;
         if(status==='rejected'){line(a,b,'#172126',5);line(a,b,'#d69c82',2.4);}
         else if(status==='accepted'||status==='matched'){line(a,b,'#172126',6);line(a,b,'#c3e0d9',3);}
+        else if(status==='target-contact'){
+         // Two separate steel seams = target touched, but not a clean strike.
+         // Keep the target locator open, including in a dual-charge collision.
+         for(const y of [-4,4]){const u=P({x:me.x+sign*31,y:me.y+y}),v=P({x:me.x+sign*38,y:me.y+y});line(u,v,'#172126',5);line(u,v,'#b6c7c5',2.5);}
+        }
         else{line(a,add(m,{x:(a.x-m.x)*.33,y:(a.y-m.y)*.33},1),'#d4aa83',2.6);line(b,add(m,{x:(b.x-m.x)*.33,y:(b.y-m.y)*.33},1),'#d4aa83',2.6);}drawn++;
        }
-       last.chargeAction={requestId:attempt.requestId,requested:attempt.requested,status,accepted:attempt.status==='accepted',at:attempt.at,drawn};
+       last.chargeAction={requestId:attempt.requestId,requested:attempt.requested,status,accepted:attempt.status==='accepted',at:attempt.at,drawn,targetContact:!!attempt.targetContact,offTargetContact:!!attempt.offTargetContact};
       }else if(elapsed>life)attempt=null;
      }
      last.ownerMark={id:me.id,shape:'solid-pennant',ground:'paired-inlays'};
