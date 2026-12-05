@@ -209,7 +209,7 @@ function addColosseumReadability(){
  const materials=new Map(),heights={guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
  for(const shape of layout.shapes){
   let m=materials.get(shape.material);
-  if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:layout.colors[name],metalness:metal?.64:.25,roughness:metal?.38:.79,side:THREE.DoubleSide});materials.set(name,m);}
+  if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:layout.colors[name],metalness:metal?.73:.18,roughness:metal?.48:.78,side:THREE.DoubleSide});materials.set(name,m);}
   const geometry=new THREE.ShapeGeometry(new THREE.Shape(shape.points.map(([x,z])=>new THREE.Vector2(x,-z))));
   const o=mesh(geometry,m,group);o.rotation.x=-Math.PI/2;o.position.y=heights[shape.material]||.28;o.receiveShadow=true;
  }
