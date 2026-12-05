@@ -206,13 +206,17 @@ let stageName='';
 function addColosseumReadability(){
  const layout=window.SPINBREAK_COLOSSEUM_LAYOUT;if(!layout)return;
  const group=new THREE.Group();group.name='Colosseum visual floor architecture';battleground.add(group);
- const materials=new Map(),heights={returnBed:.096,returnShoulder:.125,returnEdge:.135,returnBevel:.119,guardSeam:.207,flowEtch:.116,guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
+ const materials=new Map(),heights={mouthSteel:.145,mouthCap:.153,edgeBed:.107,edgeTrack:.114,cutTrack:.114,returnBed:.096,returnShoulder:.125,returnEdge:.135,returnBevel:.119,guardSeam:.207,flowEtch:.116,guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
  for(const shape of layout.shapes){
   let m=materials.get(shape.material);
   if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:layout.colors[name],metalness:metal?.73:.18,roughness:metal?.48:.78,side:THREE.DoubleSide});materials.set(name,m);}
   const geometry=new THREE.ShapeGeometry(new THREE.Shape(shape.points.map(([x,z])=>new THREE.Vector2(x,-z))));
   const o=mesh(geometry,m,group);o.rotation.x=-Math.PI/2;o.position.y=heights[shape.material]||.28;o.receiveShadow=true;
  }
+ // Match the actual shared cylinder footprint and height. Opaque machined
+ // lower caps, translucent tall wall, no additional lighting or fake hit.
+ const mouthBase=new THREE.MeshStandardMaterial({color:'#455456',metalness:.8,roughness:.47}),mouthCap=new THREE.MeshStandardMaterial({color:'#9ca9a5',metalness:.8,roughness:.35}),mouthTall=new THREE.MeshStandardMaterial({color:'#8caaa9',metalness:.55,roughness:.3,transparent:true,opacity:.12,depthWrite:false});
+ for(const p of layout.mouthPosts||[]){const a=mesh(new THREE.CylinderGeometry(p.r,p.r,.24,16),mouthBase,group);a.position.set(p.x,.12,p.z);const b=mesh(new THREE.CylinderGeometry(p.r*.66,p.r*.66,.045,16),mouthCap,group);b.position.set(p.x,.26,p.z);const c=mesh(new THREE.CylinderGeometry(p.r,p.r,p.halfHeight*2,16),mouthTall,group);c.position.set(p.x,p.y,p.z);}
  // Shallow raised metal side housings sit outside the usable return mouth.
  for(const sign of [-1,1])for(const side of [-1,1]){
   const m=materials.get('returnShoulder'),edge=materials.get('returnEdge');if(!m||!edge)continue;
