@@ -29,8 +29,9 @@ const run=()=>{
  const fast=spinWitness({alive:true,rpm:2400,spinPhase:8,q:[0,0,0,1]},1,{time:.984,phase:4});
  const slow=spinWitness({alive:true,rpm:120,spinPhase:8,q:[.3,0,0,Math.sqrt(.91)]},1,{time:.984,phase:7.8});
  assert(fast.exposure>slow.exposure&&fast.contrast<slow.contrast);
+ const pose={alive:true,rpm:675,spinPhase:8,q:[0,0,0,1]};const a30=spinWitness(pose,1,{time:1-1/30,phase:8-675*Math.PI/30/30}),a60=spinWitness(pose,1,{time:1-1/60,phase:8-675*Math.PI/30/60});assert.equal(a30.exposure,a60.exposure);assert.equal(a30.contrast,a60.contrast);assert.equal(a30.exposureSeconds,.025);assert.equal(a30.direction,1);assert.equal(a60.direction,1);
  const stopped=spinWitness({alive:false,rpm:120,spinPhase:8,q:[.7,0,0,Math.sqrt(.51)]},1,{time:.984,phase:7.8});assert.equal(stopped.delta,0);assert.equal(stopped.phase,8);assert.equal(stopped.rpm,0);
- const repeat=spinWitness({alive:true,rpm:2400,spinPhase:8,q:[0,0,0,1]},1,fast);assert.equal(repeat.delta,0);
+ const repeat=spinWitness({alive:true,rpm:2400,spinPhase:8,q:[0,0,0,1]},1,fast);assert.equal(repeat.delta,0);assert.equal(repeat.exposure,fast.exposure);
  const stale=spinWitness({alive:true,rpm:2400,spinPhase:8,q:[0,0,0,1]},1,{time:.1,phase:0});assert.equal(stale.delta,0);
  console.log('SYNC_TIMELINE_PASS identicalPose=true variedFPS=true clockSkew=true noExtrapolation=true roundReset=true continuousSpin=true');
 };
