@@ -14,20 +14,24 @@ try{
  await p.selectOption('#botCount','2');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');await p.locator('.settings-fold summary').click();await p.locator('#combatText').uncheck();await p.locator('.settings-fold summary').click();
  const solar=await new Promise((resolve,reject)=>{peer=new WebSocket(url.replace('http','ws')+'/ws');let timer=setTimeout(()=>reject(Error('peer timeout')),12000);peer.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.t==='hello')peer.send(JSON.stringify({t:'join',code,name:'Solar',top:'solar',build:{ratchet:'wide7',bit:'taper',core:'alloy'},launch:{power:85,angle:0,lane:0}}));if(m.t==='joined'){clearTimeout(timer);resolve(m.id);}if(m.t==='error'){clearTimeout(timer);reject(Error(m.msg));}});});
  await wait(()=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta();return m.room?.players.length===2&&m.room.bots===2&&m.room.chaos===false;});
- await p.exposeFunction('qaSpin',d=>samples.push(d));await p.evaluate(()=>{let last=-1;const layer=window.SPINBREAK_CUES,draw=layer.draw.bind(layer);layer.draw=(state,...args)=>{draw(state,...args);const d=window.SPINBREAK_SPIN_DIAGNOSTICS;if(state.room?.status!=='playing'&&state.room?.status!=='results'||!d||d.time===last||!d.actors?.length)return;last=d.time;window.qaSpin({...d,actors:d.actors.map(a=>({...a,screenAxis:a.axis[1]})),text:state.combatText});};});
- await p.locator('#btnStart').click();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.fighters?.length===4);
- const deadline=Date.now()+110000;let attempt=null,lastPress=-Infinity;
- while(Date.now()<deadline&&!results.length){const m=await read(),s=m.latest,me=s?.fighters?.find(a=>a.id===host);if(me?.alive&&!me.rail&&!me.actionBlocked&&me.chargeCd<=.08&&me.spin>=13&&Date.now()-lastPress>800){
-   // An ordinary key press, only after the currently displayed rival has visibly leaned.
-   const d=await p.evaluate(()=>window.SPINBREAK_SPIN_DIAGNOSTICS),q=d?.actors?.find(a=>a.alive&&a.id!==m.ownId&&a.axis[1]<.65&&a.axis[1]>.12&&a.rpm<1300&&!['fallen','stopped'].includes(a.posture));
-   if(q&&!attempt){if(m.targetId!==q.id){await p.keyboard.press('Tab');}else{attempt={target:q.id,at:s.time,seen:d.time,rpm:q.rpm,axis:q.axis[1],posture:q.posture};await p.keyboard.press('Space');lastPress=Date.now();}}
- }await sleep(95);}
- assert(results.length,'normal room did not finish');await sleep(450);assert.equal(errors.length,0,errors.join('\n'));assert.equal(results[0].results.length,4);assert.equal(results[0].practice,null);assert(samples.length>30);
- const brief=a=>({id:a.id,top:a.top,phase:a.phase,rpm:a.rpm,axis:a.axis[1],exposure:a.exposure,contrast:a.contrast,stopped:a.stopped,posture:a.posture,time:a.time});
- const actors=[host,solar].map(id=>{const seq=samples.flatMap(s=>s.actors.filter(a=>a.id===id));return {id,top:seq[0]?.top,fast:seq.find(a=>a.alive&&a.rpm>1500&&a.axis[1]>.75&&a.exposure>.5),leaning:seq.find(a=>a.alive&&a.axis[1]<.65&&a.rpm<1300),last:seq.at(-1)};});
- const stops=events.filter(e=>e.kind==='ko'&&['倒地停轉','停止轉動'].includes(e.reason)).map(e=>{const seq=samples.flatMap(s=>s.actors.filter(a=>a.id===e.id&&a.stopped));return {id:e.id,reason:e.reason,at:e.at,frames:seq.length,phaseFrozen:seq.length>1&&seq.every(a=>a.phase===seq[0].phase&&a.exposure===0),sample:seq[0]};});
- assert(actors.every(a=>a.fast),'both representative rotors need actual fast samples');assert(events.some(e=>e.kind==='ko'),'no real elimination');
- for(const st of stops.filter(x=>x.frames>1))assert(st.phaseFrozen,'stopped rotor phase drift');
- const report={renderer:'Canvas2D',actors:actors.map(a=>({id:a.id,top:a.top,fast:brief(a.fast),leaning:a.leaning?brief(a.leaning):null,last:brief(a.last)})),stops,ko:events.filter(e=>e.kind==='ko').map(({id,reason,at})=>({id,reason,at})),attempt,accepted:attempt?events.find(e=>e.kind==='charge'&&e.id===host&&e.targetId===attempt.target&&e.at>=attempt.at-.03&&e.at-attempt.at<.5)||null:null,results:results[0].results,frames:samples.length};
- await fs.writeFile(out+'/result.json',JSON.stringify(report,null,2));console.log('RC137_SPIN '+JSON.stringify(report));
+ // Observe the existing renderer before the start click. Keep every first-frame
+ // diagnostic, and capture the actual stage at sparse timestamps without pausing.
+ await p.evaluate(()=>{const layer=window.SPINBREAK_CUES,draw=layer.draw.bind(layer),times=[0,.08,.20,.40,.80,1.6,3.2,5.0],seen=new Set(),frames=[];window.qaOpening=frames;
+  layer.draw=(state,...args)=>{draw(state,...args);const d=window.SPINBREAK_SPIN_DIAGNOSTICS,s=state.latest;if(state.room?.status!=='playing'||!d?.actors?.length||!s||s.time>5.3)return;
+   const actors=d.actors.map(a=>{const b=s.fighters.find(x=>x.id===a.id);return {...a,source:{phase:b?.spinPhase,rpm:b?.rpm,axis:b?.axis,x:b?.x,y:b?.y}};});
+   const row={time:d.time,actors,photo:null};
+   for(const t of times){if(seen.has(t)||d.time<t)continue;seen.add(t);const stage=document.getElementById('stage'),overlay=document.getElementById('combatCues'),c=document.createElement('canvas');c.width=stage.width;c.height=stage.height;const g=c.getContext('2d');g.drawImage(stage,0,0);g.drawImage(overlay,0,0,c.width,c.height);row.photo=c.toDataURL('image/png');row.captureAt=t;break;}
+   frames.push(row);
+  };
+ });
+ await p.locator('#btnStart').click();await wait(()=>window.qaOpening?.some(f=>f.time>=5.0),null,25000);
+ const frames=await p.evaluate(()=>window.qaOpening);assert.equal(errors.length,0,errors.join('\n'));assert(frames.length>10);assert(frames[0].time<.12,'first render missed');
+ for(const [i,f] of frames.entries()){if(f.photo)await fs.writeFile(out+'/frame-'+i+'-'+f.time.toFixed(3)+'.png',Buffer.from(f.photo.split(',')[1],'base64'));delete f.photo;}
+ const rows=[host,solar].map(id=>{const server=ticks.flatMap(t=>t.fighters.filter(a=>a.id===id).map(a=>({time:t.time,rpm:a.rpm,phase:a.spinPhase}))),drawn=frames.flatMap(f=>f.actors.filter(a=>a.id===id));const fast=drawn.filter(a=>a.alive&&a.rpm>1500&&a.axis[1]>.75&&a.exposure>.5);const peak=server.reduce((a,b)=>a.rpm>b.rpm?a:b);return {id,top:drawn[0]?.top,firstServer:server[0],peak,firstDrawn:drawn[0],maxDrawnRPM:Math.max(...drawn.map(a=>a.rpm)),originalFastCount:fast.length,nonzeroExposure:drawn.filter(a=>a.exposure>.5).length,matchedPhase:drawn.every(a=>Math.abs(a.phase-a.source.phase)<.0001),frames:drawn.length};});
+ const report={renderer:'Canvas2D',firstFrame:frames[0].time,originalGate:rows.every(a=>a.originalFastCount>0),rows,frames:frames.length,photos:frames.filter(f=>f.captureAt!==undefined).map(f=>({at:f.captureAt,time:f.time,actors:f.actors.filter(a=>[host,solar].includes(a.id))}))};
+ await fs.writeFile(out+'/result.json',JSON.stringify({report,frames,ticks},null,2));console.log('RC137_OPENING '+JSON.stringify(report));
+ // Preserve the original gate result explicitly, even though the short audit
+ // is intended to diagnose why it fails rather than force a pass.
+ assert(report.originalGate,'both representative rotors need actual fast samples');
+
 }finally{peer?.close();await browser?.close();server.kill();}
