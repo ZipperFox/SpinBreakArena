@@ -153,7 +153,7 @@
    const tier=ev.impactTier==='heavy'?'heavy':ev.impactTier==='medium'?'medium':'light';
    const contact=ev.lastContact,confirmed=ev.kind==='ko'&&ev.gateConfirmed===true&&contact&&finite(contact.age)&&contact.age>=0&&contact.age<=1.6&&contact.amount>=140&&contact.otherId!==ev.id&&point(contact);
    const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;
-   if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId){ownCharge={id:ev.targetId,requested:ev.routeObservation?.requested??ev.targetId,at:ev.at,seq:key};receipt=null;chargeWake={seq:key,id:ev.id,at:ev.at,wall:now,points:[{...point(ev),t:ev.at}],last:ev.at};}
+   if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId){ownCharge={id:ev.targetId,requested:ev.routeObservation?ev.routeObservation.requested:ev.targetId,at:ev.at,seq:key};receipt=null;chargeWake={seq:key,id:ev.id,at:ev.at,wall:now,points:[{...point(ev),t:ev.at}],last:ev.at};}
    const ownPair=ev.kind==='hit'&&(ev.id===state.ownId||ev.otherId===state.ownId),opponent=ev.id===state.ownId?ev.otherId:ev.id;
    const linked=!state.room.practice&&ownPair&&ownCharge?.id===opponent&&finite(ev.at)&&finite(ownCharge.at)&&ev.at>ownCharge.at&&ev.at-ownCharge.at<=.7501;
    // Exclusive, accepted own charge against its chosen target, with no counter. A paired collision alone is not proof of an attacking action.
