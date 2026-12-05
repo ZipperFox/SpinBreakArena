@@ -134,6 +134,19 @@ for(const [seq,extra] of [['dual',{chargedIds:['me','q']}],['counter',{counterBy
 }
 // RC1.33: one closed bracket follows the original launch target, never the
 // incidental victim. Both collisions keep the previous true-heavy effect.
+// RC1.42: pressure print survives a real miss; only measured own gateward contact lights inner seams.
+const stampState=t=>({...state,combatText:false,latest:{...frame,time:t}});
+const launchStamp={kind:'charge',id:'me',targetId:'q',round:1,x:80,y:-60,at:1,seq:'actual-cut',dx:Math.SQRT1_2,dz:Math.SQRT1_2,routeObservation:{mode:'cut',requested:'q'}};
+const gateward={...ownHit,at:1.13,seq:'gateward',x:93.4377,y:-62.9,contact:{before:[0,0],after:[1,1],otherBefore:[-3.49,9.04],otherAfter:[1.85,-15.51]}};
+const stamp=create();stamp.event(launchStamp,stampState(1),0);let st=stamp.paint(ctx,600,400,project,stampState(1.05),50);
+assert(st.driveStamp&&st.driveStamp.strokes===2&&st.driveStamp.heading.x>0&&st.driveStamp.heading.y>0);assert.equal(st.gateDrive,null);
+stamp.event(gateward,stampState(1.13),130);st=stamp.paint(ctx,600,400,project,stampState(1.15),150);
+assert(st.gateDrive&&st.gateDrive.sign===-1&&st.gateDrive.hitSeq==='gateward'&&st.gateDrive.chargeSeq==='actual-cut'&&st.gateDrive.strokes===4);
+assert(st.driveStamp,'contact does not erase impulse print');
+for(const extra of [{chargedIds:[]},{chargedIds:['me','q']},{counterBy:'q'},{contact:{...gateward.contact,otherAfter:[7,9]}},{impactTier:'light'},{at:2.1}]){
+ const no=create();no.event(launchStamp,stampState(1),0);no.event({...gateward,...extra},stampState(1.13),130);assert.equal(no.paint(ctx,600,400,project,stampState(1.15),150).gateDrive,null);
+}
+const miss=create();miss.event(launchStamp,stampState(1),0);assert(miss.paint(ctx,600,400,project,stampState(1.1),100).driveStamp);assert.equal(miss.paint(ctx,600,400,project,stampState(1.9),900).gateDrive,null);assert.equal(miss.diagnostic().driveStamp,null);
 const parry=create();parry.event({...ownHit,seq:'actual-counter',counterBy:'me'},state,0);assert(parry.paint(ctx,600,400,project,state,40).renderedEvents.some(e=>e.seq==='actual-counter'&&e.ownCounter&&!e.ownHeavy&&!e.targetHit));
 // RC1.39: exact snapshot availability, explicit lock and independent receipts.
 const decisionState=(patch={},time=1)=>({...state,latest:{...frame,time,fighters:[{...me,chargeAvailable:true,...patch},q]}});
