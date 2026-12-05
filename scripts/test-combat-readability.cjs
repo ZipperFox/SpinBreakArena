@@ -39,8 +39,8 @@ assert(!drawn.renderedEvents.some(x=>x.seq==='k2'),'unconfirmed exit must not li
 assert(!calls.some(x=>x[0]==='fillText'),'text off must draw no event labels');
 const hitOnly=create(),hit={kind:'hit',round:1,x:0,y:120,id:'me',otherId:'q',impactTier:'heavy',contact:{before:[1,0],after:[-3,0],otherBefore:[0,0],otherAfter:[4,0]},seq:'only'};
 hitOnly.event(hit,state,0);
-const rendered=hitOnly.paint(ctx,600,400,project,state,100).renderedEvents[0];
-assert.equal(rendered.sparks,0+4);assert.deepEqual(rendered.actors,[]);assert.equal(rendered.outcome,'own-contact');assert(!rendered.ownHeavy);assert(!rendered.gate);
+const rendered=hitOnly.paint(ctx,600,400,project,state,30).renderedEvents[0];
+assert.equal(rendered.sparks,4);assert.deepEqual(rendered.actors,[]);assert.equal(rendered.outcome,'own-contact');assert(!rendered.ownHeavy);assert(!rendered.gate);
 assert.deepEqual(contactDirections(hit).map(x=>x.d.x),[-1,1]);assert.equal(contactDirections({dx:1,dz:0}).length,0);
 calls.length=0;hitOnly.paint(ctx,600,400,project,{...state,combatText:true},100);assert(!calls.some(x=>x[0]==='fillText'),'unattributed heavy should not claim a player strike');
 const light=create();light.event({...hit,impactTier:'light',seq:'light'},state,0);
