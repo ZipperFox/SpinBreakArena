@@ -223,7 +223,7 @@ function makeEngine(tops,parts,callbacks){
   if(pos.y<-.65||length(pos.x,pos.z)>8.25){callbacks.ko(r,p,'擊出場外');return;}
   if(p.spin<5.5){p.deadTime=(p.deadTime||0)+TICK;}else p.deadTime=0;
   if(p.fallen&&pose.contact&&p.groundedFall>=.55&&pose.axial<=p.initialSpin*.08&&pose.angular<=p.initialSpin*.12){
-   p.spinEnergy=p.spin=0;p.posture='stopped';callbacks.ko(r,p,'倒地停轉');return;
+   p.spinEnergy=p.spin=p.physicalSpin=0;p.posture='stopped';callbacks.ko(r,p,'倒地停轉');return;
   }
   if(!p.fallen&&pose.axis.y>.12&&r.age>7&&p.spin<5.5&&p.deadTime>.75){callbacks.ko(r,p,'停止轉動');return;}
   if(Math.abs(v.x)+Math.abs(v.z)<.1&&p.spin<7.5){p.deadTime+=TICK;}
