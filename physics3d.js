@@ -53,7 +53,7 @@ function makeEngine(tops,parts,callbacks){
   world.numSolverIterations=10;
   r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),rails:[],pillars:PLACES[r.arena]||PLACES.colosseum};
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
-  fixed(r,floor,0,-.19,0,.08,.65);
+  r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
   // acts like a ramp and can vault a fast spinning top over the barrier.
   // The two N/S pockets remain genuine ring-out openings; E/W are return-lane gates.
@@ -133,7 +133,7 @@ function makeEngine(tops,parts,callbacks){
    contacts.push(tip);
    for(const c of contacts)r.physics.byCollider.set(c.handle,p.id);
    return {...p,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
-      initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
+      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
@@ -155,7 +155,7 @@ function makeEngine(tops,parts,callbacks){
  }
  // RC1.29 observation only: exact body state in snapshot units, sampled before the charge impulse.
  function routeSample(r){return r.fighters.filter(f=>f.alive).map(f=>{const pos=f.body.translation(),v=f.body.linvel();return {id:f.id,x:pos.x*U,y:pos.z*U,vx:v.x*U,vy:v.z*U,rail:f.railTimer>0};});}
- function charge(r,p,id){if(!p.alive||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
+ function charge(r,p,id){if(!p.alive||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const a=p.body.translation(),b=q.body.translation(),vel=q.body.linvel();
   const [nx,nz]=norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
@@ -168,11 +168,11 @@ function makeEngine(tops,parts,callbacks){
   callbacks.event(r,'charge',`${p.name} · 極限衝鋒！`,p.id,Math.round(strength*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
  function counter(r,p){
-  if(!p.alive||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
+  if(!p.alive||p.fallen||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
   callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y});return true;
  }
- function skill(r,p){if(!p.alive||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&q.id!==p.id);
+ function skill(r,p){if(!p.alive||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&q.id!==p.id);
   p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   switch(t.power){
@@ -190,14 +190,45 @@ function makeEngine(tops,parts,callbacks){
   p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
   callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0);return true;
  }
- function spinStop(r,p){if(!p.alive)return;sync(p);const pos=p.body.translation(),v=p.body.linvel();
+ // A floor manifold on the chassis/core, not tip contact or pose alone, is
+ // required. A small separation tolerance accommodates discrete solver steps.
+ function bodyOnFloor(r,p){
+  if(p.body.translation().y>.72)return false;
+  return p.supportColliders.some(c=>{let touching=false;r.physics.world.contactPair(c,r.physics.floor,m=>{
+   for(let i=0;i<m.numSolverContacts();i++)if(m.solverContactDist(i)<=.012)touching=true;
+  });return touching;});
+ }
+ function updatePosture(r,p){
+  const b=p.body,axis=quatAxis(b.rotation()),w=b.angvel(),axial=Math.abs(w.x*axis.x+w.y*axis.y+w.z*axis.z);
+  const contact=axis.y<.45&&bodyOnFloor(r,p);
+  p.bodyGrounded=contact;
+  if(axis.y>.45){p.groundedFall=0;p.groundGap=0;p.fallen=false;}
+  else if(contact&&axis.y<.12){p.groundedFall+=TICK;p.groundGap=0;}
+  else if(contact&&p.fallen){p.groundedFall+=TICK;p.groundGap=0;}
+  else{p.groundGap+=TICK;if(p.groundGap>.075)p.groundedFall=0;}
+  if(p.groundedFall>=.12&&!p.fallen){
+   p.fallen=true;
+   // An incapacitated top can still be hit and can physically recover, but
+   // cannot retain an active attack, parry, boost or powered lane.
+   p.chargeUntil=p.counterUntil=p.boostUntil=p.bladeUntil=p.fortressUntil=p.phaseUntil=r.age;
+   p.railTimer=0;
+  }
+  const braking=p.fallen&&contact;
+  if(braking!==p.fallDamping){b.setAngularDamping(braking?8:.055);p.fallDamping=braking;}
+  p.posture=p.fallen?'fallen':axis.y<.12?'tumbling':axis.y<.65?'leaning':'upright';
+  if(braking)p.spinEnergy=Math.min(p.spinEnergy,clamp(axial/p.initialSpin*100,0,100));
+  return {axis,axial,angular:Math.hypot(w.x,w.y,w.z),contact};
+ }
+ function spinStop(r,p){if(!p.alive)return;const pose=updatePosture(r,p);sync(p);const pos=p.body.translation(),v=p.body.linvel();
   if(pos.y<-.65||length(pos.x,pos.z)>8.25){callbacks.ko(r,p,'擊出場外');return;}
   if(p.spin<5.5){p.deadTime=(p.deadTime||0)+TICK;}else p.deadTime=0;
-  const lean=quatAxis(p.body.rotation()).y;
-  if(r.age>7&&(p.spin<5.5&&p.deadTime>.75 || (lean<.12&&p.spin<25&&pos.y<.35))){callbacks.ko(r,p,'停止轉動');return;}
+  if(p.fallen&&pose.contact&&p.groundedFall>=.55&&pose.axial<=p.initialSpin*.08&&pose.angular<=p.initialSpin*.12){
+   p.spinEnergy=p.spin=0;p.posture='stopped';callbacks.ko(r,p,'倒地停轉');return;
+  }
+  if(!p.fallen&&pose.axis.y>.12&&r.age>7&&p.spin<5.5&&p.deadTime>.75){callbacks.ko(r,p,'停止轉動');return;}
   if(Math.abs(v.x)+Math.abs(v.z)<.1&&p.spin<7.5){p.deadTime+=TICK;}
  }
- function enterLane(r,p){if(p.railTimer>0||p.railCooldown>0||!p.alive)return;
+ function enterLane(r,p){if(p.railTimer>0||p.railCooldown>0||!p.alive||p.fallen)return;
   const t=p.body.translation(),v=p.body.linvel(),dist=length(t.x,t.z);
   if(dist<5.85||Math.abs(t.z)>1.6||Math.abs(t.x)<5.3)return;
   // Real colliders still govern the top. Original arcade rail applies acceleration and steering impulses.
@@ -270,9 +301,10 @@ function makeEngine(tops,parts,callbacks){
    p.spinEnergy=clamp(p.spinEnergy-TICK*(.85+(p.bladeUntil>r.age?.15:0))*st.drain,0,100);
    const desired=p.initialSpin*(p.spinEnergy/100);
    const correction=clamp((desired-spinSpeed)*.20,-9,9);
-   b.applyTorqueImpulse(V(axis.x*correction*.045,axis.y*correction*.045,axis.z*correction*.045),true);
+   // Never motor an inverted or incapacitated body; recovery can resume normal assist.
+   if(!p.fallen&&axis.y>0)b.applyTorqueImpulse(V(axis.x*correction*.045,axis.y*correction*.045,axis.z*correction*.045),true);
    const lateral=length(v.x,v.z);const radius=length(pos.x,pos.z);
-   if(p.spinEnergy>10){
+   if(p.spinEnergy>10&&!p.fallen&&axis.y>0){
     const strength=(2.4+st.stability*2.0)*clamp(p.spinEnergy/100,.15,1);
     b.applyTorqueImpulse(V(-axis.z*strength*TICK,0,axis.x*strength*TICK),true);
     // Very light autonomous curvature from tip geometry, never player steering.
@@ -469,10 +501,11 @@ function makeEngine(tops,parts,callbacks){
    fighters:r.fighters.map(p=>{if(p.alive)sync(p);return {id:p.id,name:p.name,top:p.top,build:p.build,bot:p.bot,
     x:+p.x.toFixed(2),y:+p.y.toFixed(2),h:+(p.h||0).toFixed(2),q:p.q,spinPhase:+(p.visualPhase||0).toFixed(4),vx:Math.round(p.vx),vy:Math.round(p.vy),
     spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
+    posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen,
     chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
-    rpm:Math.round((p.physicalSpin||p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
+    rpm:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}
  return {create,tick,charge,counter,skill,snapshot,free,stats};
