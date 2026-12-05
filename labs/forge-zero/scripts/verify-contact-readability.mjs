@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/contact-readability',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.29',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.30',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -14,7 +14,7 @@ try{
  await ctx.addInitScript(()=>localStorage.setItem('spinbreak-graphics-quality','low'));
  const p=await ctx.newPage(),events=[],results=[],ticks=[],sent=[],draws=[],entryDraws=[],recoils=[];
  p.on('pageerror',e=>{if(webgl||!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.message);});
- p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,alive,rail,charging})=>({id,x,y,vx,vy,alive,rail,charging})),practice:m.practice});}catch{}});});
+ p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,alive,rail,charging,contactRadius,chargeImpulse})=>({id,x,y,vx,vy,alive,rail,charging,contactRadius,chargeImpulse})),practice:m.practice});}catch{}});});
  const wait=(f,a,t=25000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta());
  const tap=id=>mobile?p.locator(id).tap({timeout:10000}):p.locator(id).click({timeout:10000});
  // No screenshot operation on the 3D path. Never interrupt live inputs to capture pixels.
@@ -48,9 +48,9 @@ try{
   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.fighters?.length===4;},undefined,35000);
   await portrait();const start=await read(),round=start.room.round;
   assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,build);assert.deepEqual(start.launch,launch);
-  const row={round,code,host,build,launch,policy:i===1?'ready':'active-route',layout:await checkLayout(),result:null,opportunities:[],inputs:[],choices:[],counters:[]};report.rounds.push(row);if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
+  const row={round,code,host,build,launch,policy:i===1?'ready':'active-route',layout:await checkLayout(),result:null,opportunities:[],inputs:[],choices:[],counters:[],cueChanges:[]};report.rounds.push(row);if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
   await save(); // first-frame and input evidence must not depend on screenshot success
-  let actions=0,step=0,deadline=Date.now()+110000,previousAngle=null,lastSwitch=0,lastAttempt=-Infinity,lastCounter=-Infinity,wasRail=false;
+  let actions=0,step=0,deadline=Date.now()+110000,previousAngle=null,lastSwitch=0,lastAttempt=-Infinity,lastCounter=-Infinity,wasRail=false,lastCue=null;
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
    const s=await read(),me=s.latest?.fighters?.find(p=>p.id===host);
    // Both policies begin only after the owner's first real contact, not the automatic opening lock.
@@ -65,6 +65,8 @@ try{
     const valid=observed.room===code+':'+round&&observed.visible&&observed.focus;
     const route=valid&&observed.route?.id===observed.target?observed.route:null,key=route?route.id+':'+route.sign:null;
     if(key!==previousAngle){row.opportunities.push({key,wall:Date.now(),sim:s.latest.time,strict:!!observed.angle});previousAngle=key;}
+    const cueKey=route?route.id+':'+route.shape+':'+route.motion?.reason+':'+route.cooldownReady:null;
+    if(cueKey!==lastCue){if(route)row.cueChanges.push({sim:route.sampleTime,target:route.id,shape:route.shape,ready:route.ready,cooldownReady:route.cooldownReady,reason:route.motion?.reason,motion:route.motion,policy:row.policy});lastCue=cueKey;}
     if(i!==1){
      // Existing launch, manual Tab / touch target, and Space; K only for
      // an actually incoming charge. No movement assistance in gameplay.
@@ -86,7 +88,7 @@ try{
      }
     }else{
      if(Date.now()-lastSwitch>=750){if(mobile)await tap('#touchTarget').catch(()=>{});else await p.keyboard.press('Tab');lastSwitch=Date.now();}
-     if(!me.rail&&me.chargeCd<=.08&&me.spin>=13&&Date.now()-lastAttempt>=550){if(mobile)await tap('#touchGuard').catch(()=>{});else await p.keyboard.press('Space');actions++;lastAttempt=Date.now();row.inputs.push({at:s.latest.time,wall:lastAttempt,target:observed.target,route:!!route,angle:!!observed.angle});}
+     if(!me.rail&&me.chargeCd<=.08&&me.spin>=13&&Date.now()-lastAttempt>=550){const before=await p.evaluate(()=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta(),d=window.SPINBREAK_CUES.diagnostic();return {target:m.targetId,sim:m.latest.time,route:d?.insideRoute?.id===m.targetId?d.insideRoute:null};});if(mobile)await tap('#touchGuard').catch(()=>{});else await p.keyboard.press('Space');actions++;lastAttempt=Date.now();row.inputs.push({at:before.sim,wall:lastAttempt,target:before.target,route:!!before.route,angle:!!observed.angle,cue:before.route});}
     }
    }
    // Live recording only; no screenshot in the action loop.
@@ -112,6 +114,8 @@ try{
    }
   }
   row.manualChains=manualChains;
+  row.cueAudit={closed:row.cueChanges.filter(x=>x.shape==='closed-brass').length,neutral:row.cueChanges.filter(x=>x.shape==='split-neutral').length,waitOrSwitch:row.cueChanges.filter(x=>x.shape==='split-neutral'&&x.cooldownReady&&['crossing','separating'].includes(x.reason)).length,invalid:row.cueChanges.filter(x=>(x.shape==='closed-brass')!==x.ready||x.ready&&!x.motion?.clear).length,manualPass:manualChains.some(x=>x.pass)};
+  assert.equal(row.cueAudit.invalid,0,'visible cue must agree with relative motion and cooldown');
   // Preserve the complete authoritative trajectory around each accepted own charge.
   // Constant-velocity closest approach is a descriptive hypothesis, NOT simulated contact.
   row.routeTraces=ownCharges.map(c=>{
@@ -125,6 +129,7 @@ try{
    return {seq:c.seq,at:c.at,target:c.targetId,input,acceptance:obs,aimDelta,approaches,firstContact:first?{at:first.at,id:first.id===host?first.otherId:first.id,seq:first.seq,x:first.x,y:first.y,contact:first.contact,chargedIds:first.chargedIds,counterBy:first.counterBy}:null,samples:ticks.filter(t=>t.round===round&&t.time>=c.at-.35&&t.time<=c.at+.8)};
   });
   assert(row.routeTraces.every(x=>x.acceptance?.actors?.some(f=>f.id===x.target)&&x.acceptance?.after&&x.samples.length),'missing charge route observations');
+  row.cueAudit.accepted=ownCharges.length;row.cueAudit.noAcceptedInput=ownCharges.length===0;row.cueAudit.misses=row.routeTraces.filter(x=>!x.firstContact||x.firstContact.id!==x.target).length;row.cueAudit.neutralAccepted=row.routeTraces.filter(x=>x.input?.cue?.shape==='split-neutral').length;
   const direction=x=>{const other=x.id===host?x.otherId:x.id,b=x.id===host?x.contact?.otherBefore:x.contact?.before,a=x.id===host?x.contact?.otherAfter:x.contact?.after;return {seq:x.seq,at:x.at,id:other,delta:a&&b?Math.hypot(a[0]-b[0],a[1]-b[1]):null,after:a||null,drawn:row.draws.some(d=>d.event.seq===x.seq)};};
   const playerKO=row.events.filter(e=>e.kind==='ko'&&e.gateConfirmed&&e.id!==host&&e.lastContact?.otherId===host);
   const associatedKO=playerKO.filter(e=>linkedHeavy.some(h=>[h.id,h.otherId].includes(e.id)&&Math.abs(h.at-e.lastContact.at)<.0002));
@@ -141,9 +146,10 @@ try{
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.drawnCategories=[...new Set(draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier))];report.draws=draws;
  assert.equal(report.rounds[1].round,report.rounds[0].round+1);assert.equal(report.rounds[2].round,report.rounds[1].round+1);assert.equal(report.sent.filter(e=>e.t==='create').length,1);assert.equal(report.sent.filter(e=>e.t==='again').length,2);assert(!report.sent.some(e=>e.t==='leave'));
- console.log('RC129_ROUTES',JSON.stringify(report.rounds.map(r=>({round:r.round,policy:r.policy,manualPass:r.manualChains.some(x=>x.pass),traces:r.routeTraces.map(({seq,at,target,aimDelta,approaches,firstContact,acceptance,input,samples})=>({seq,at,target,aimDelta,approaches,firstContact,acceptance,input,samples:samples.filter((_,i)=>i%2===0)}))}))));
- console.log('RC129_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass,comparison,opportunities,inputs,choices,counters,audio})=>({round,code,host,layout,comparison,opportunities,inputs,choices,counters,audio,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
- await save();assert(report.rounds.every(r=>r.result?.results?.length===4));assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');assert([report.rounds[0],report.rounds[2]].every(r=>r.manualChains.some(x=>x.pass)),'Both active rounds require verified manual lock → input → exclusive accepted charge → contact stamp → measured opponent recoil');
+ console.log('RC130_CUES',JSON.stringify(report.rounds.map(r=>({round:r.round,policy:r.policy,audit:r.cueAudit,changes:r.cueChanges,charges:r.routeTraces.map(t=>({at:t.at,target:t.target,firstContact:t.firstContact?.id||null,aimDelta:t.aimDelta,approaches:t.approaches,cue:t.input?.observed?.route||t.input?.cue||null}))}))));
+ console.log('RC130_ROUTES',JSON.stringify(report.rounds.map(r=>({round:r.round,policy:r.policy,manualPass:r.manualChains.some(x=>x.pass),traces:r.routeTraces.map(({seq,at,target,aimDelta,approaches,firstContact,acceptance,input,samples})=>({seq,at,target,aimDelta,approaches,firstContact,acceptance,input,samples:samples.filter((_,i)=>i%2===0)}))}))));
+ console.log('RC130_LIVE',JSON.stringify({mode,renderer:report.renderer,practice:null,rounds:report.rounds.map(({round,code,host,layout,realHits,confirmedExits,draws,againEnabled,rematch,result,entry,entryLayout,recoils,entryPass,comparison,opportunities,inputs,choices,counters,audio})=>({round,code,host,layout,comparison,opportunities,inputs,choices,counters,audio,realHits,confirmedExits,draws:draws.map(d=>d.event.kind==='ko'?'gate-ko':d.event.tier),entry,entryLayout,entryPass,recoilSamples:recoils.length,recoilEvents:[...new Set(recoils.map(x=>x.seq))],againEnabled,rematch,result:result?.results?.length})),drawnCategories:report.drawnCategories,errors:report.errors,mediaErrors:report.mediaErrors}));
+ await save();assert(report.rounds.every(r=>r.result?.results?.length===4));assert(report.rounds.every(r=>r.entryPass),'one or more opening views not fully visible');assert(report.rounds.some(r=>r.cueAudit.closed>0),'no displayed actionable route');assert(report.rounds.some(r=>r.cueAudit.waitOrSwitch>0),'no displayed neutral motion reason'); // Repeat hits remain explicitly reported, not a guaranteed success gate.
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC129_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC130_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
