@@ -46,12 +46,15 @@ function makeEngine(tops,parts,callbacks){
  const chargeStrength=p=>(7.6+topBy[p.top].s*.33)*stats(p).drive;
  const contactRadius=p=>{const shape=topBy[p.top].blade||{reach:.39,tip:.13};return U*Math.max(.31,shape.reach+shape.tip);};
  function fixed(r,shape,x,y,z,restitution=.87,friction=.5){const c=r.physics.world.createCollider(shape.setTranslation(x,y,z).setRestitution(restitution).setFriction(friction));return c;}
- function makeArena(r){
+ function makeArena(r,members){
+  // Ordinary one-human/one-AI vortex only: one position coordinate, 0.20m inward.
+  const duel=!r.practice&&r.arena==='vortex'&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1;
+  const pillars=duel?PLACES.vortex.map(([x,z,rad],i)=>[x,i===3?-2.15:z,rad]):PLACES[r.arena]||PLACES.colosseum;
   const world=new R.World(V(0,-17.5,0));
   world.timestep=TICK;
   // Solver stabilization and accurate fast impact collision.
   world.numSolverIterations=10;
-  r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),pillarColliders:new Map(),pillarTimes:new Map(),rails:[],pillars:PLACES[r.arena]||PLACES.colosseum};
+  r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),pillarColliders:new Map(),pillarTimes:new Map(),rails:[],pillars};
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
@@ -75,7 +78,7 @@ function makeEngine(tops,parts,callbacks){
   }
  }
  function create(r,members){
-  if(r.physics?.world)r.physics.world.free();makeArena(r);
+  if(r.physics?.world)r.physics.world.free();makeArena(r,members);
   r.anomaly={phase:'idle',kind:null,x:0,z:0,until:0};r.nextAnomalyAt=7+Math.random()*3;r.lastAnomaly=null;
   const membersCount=members.length;
   // Ordinary central preset only: offset opposing starting lines across the
@@ -525,7 +528,7 @@ function makeEngine(tops,parts,callbacks){
   if(r.fighters.filter(p=>p.alive).length<=1)callbacks.finish(r);
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
-   geometry:{pillars:(PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
+   geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
      const p=d.body.translation();return {id:d.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:d.r};
    }),
