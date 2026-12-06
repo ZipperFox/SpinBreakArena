@@ -569,8 +569,15 @@
    for(const m of data.marks.filter(m=>!duel&&['rail','return'].includes(m.kind))){const sign=Math.sign(m.p.x),age=now-m.at,alpha=clamp(1-age/420,0,1);if(!sign)continue;ctx.globalAlpha=alpha*.8;for(const x of [5.42,5.96,6.50]){const tip=P({x:sign*(x-.25)*40,y:0}),a=P({x:sign*(x+.13)*40,y:-19.6}),b=P({x:sign*(x+.13)*40,y:19.6});if(tip&&a&&b){line(a,tip,'#9bd6d4',2.5);line(b,tip,'#9bd6d4',2.5);}}last.renderedEvents.push({seq:m.seq,kind:m.kind,outcome:'lane-return',sign});}
    // A queued direction appears only in the actual return-mouth inlay.
    // It is a hollow steel chevron, not the accepted impulse pressure print.
-   const prep=ordinary&&!duel&&state.room.status==='playing'&&me?.alive&&!me.actionBlocked?fighter(state.authoritative||s,state.ownId)?.railPrep:null;
-   if(prep&&me.rail&&finite(s?.time)&&now-lastSimProgress<=250&&Number.isInteger(prep.aim)&&prep.aim>=0&&prep.aim<8&&Math.abs(prep.side)===1&&s.time<=prep.expiresAt){const n={x:Math.cos(prep.aim*Math.PI/4),y:Math.sin(prep.aim*Math.PI/4)},side={x:-n.y,y:n.x},base={x:prep.side*174,y:0};let strokes=0;for(const k of [-1,1]){const tip=P(add(base,n,10)),a=P(add(add(base,n,-10),side,k*10));if(a&&tip&&inside(tip)){ctx.globalAlpha=.96;line(a,tip,'#142227',6);line(a,tip,'#a8d6d3',3);strokes++;}}if(strokes)last.railPrep={...prep,heading:n,strokes,shape:'queued-mouth-chevron'};}
+   const prep=ordinary&&state.room.status==='playing'&&me?.alive&&!me.actionBlocked?fighter(state.authoritative||s,state.ownId)?.railPrep:null;
+   if(prep&&me.rail&&finite(s?.time)&&now-lastSimProgress<=250&&Number.isInteger(prep.aim)&&prep.aim>=0&&prep.aim<8&&Math.abs(prep.side)===1&&s.time<=prep.expiresAt){const n={x:Math.cos(prep.aim*Math.PI/4),y:Math.sin(prep.aim*Math.PI/4)},side={x:-n.y,y:n.x},base={x:prep.side*174,y:0};let strokes=0;
+    if(duel){
+     // The inner metal bevel already occupies 4.86–5.27 m. The short
+     // asymmetric scratch stays in that footprint; no arrow or future path.
+     const lip={x:prep.side*202,y:0};
+     for(const k of [-1,1]){const root=add(lip,side,k*2.1),a=P(add(root,n,-3)),b=P(add(root,n,5)),c=P(add(root,n,1));if(a&&b&&c&&inside(b)){ctx.globalAlpha=.97;line(a,b,'#1b2628',4.1);line(a,c,'#586a6b',1.65);line(c,b,'#c5d2c6',2.65);strokes++;}}
+    }else for(const k of [-1,1]){const tip=P(add(base,n,10)),a=P(add(add(base,n,-10),side,k*10));if(a&&tip&&inside(tip)){ctx.globalAlpha=.96;line(a,tip,'#142227',6);line(a,tip,'#a8d6d3',3);strokes++;}}
+    if(strokes)last.railPrep={...prep,heading:n,strokes,shape:duel?'queued-lip-etch':'queued-mouth-chevron'};}
    // At the existing inner return lip, reflect a real guided return. The fixed
    // short bevel is local architecture, not an extrapolated trajectory. The
    // following scrape samples the last observed positions during the rail exit.

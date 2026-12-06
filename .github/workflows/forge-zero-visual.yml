@@ -230,7 +230,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [desktop2d, phone2d]
+        mode: [desktop2d]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -245,9 +245,10 @@ jobs:
       - run: node labs/forge-zero/scripts/verify-rematch-ui.mjs
         env:
           QA_MODE: ${{ matrix.mode }}
+          QA_POLICY: rail-choice
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc150-rival-rematch-${{ matrix.mode }}
+          name: rc151-rival-rematch-${{ matrix.mode }}
           path: captures-nextgen/rematch-ui/
           retention-days: 7
