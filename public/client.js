@@ -455,10 +455,13 @@ function drawTop(p,t,tm,dt){
  if(wind){const phi=Math.atan2(wind.nz,wind.nx);ctx.rotate(phi);ctx.scale(.82,1);ctx.rotate(-phi);}
  drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w);
  if(ordinary&&!room.practice&&p.bracing){ctx.save();ctx.rotate(ang);for(let i=0;i<3;i++){const a=i*TAU/3;ctx.beginPath();ctx.arc(0,0,19,a+.10,a+.10+TAU/3-.20);ctx.strokeStyle='#182023';ctx.lineWidth=5;ctx.stroke();ctx.strokeStyle=p.countering?'#d3e5df':'#75817e';ctx.lineWidth=2.8;ctx.stroke();}ctx.restore();braceRimsDrawn.push({id:p.id,until:p.braceUntil,active:!!p.countering,segments:3,x:p.x,y:p.y,ink:p.countering?'#d3e5df':'#75817e'});}
- if(wind){ctx.save();ctx.rotate(ang);ctx.beginPath();ctx.arc(0,0,22,0,TAU);ctx.strokeStyle='#251a15';ctx.lineWidth=5.4;ctx.stroke();ctx.strokeStyle='#d7a66a';ctx.lineWidth=3.1;ctx.stroke();ctx.restore();windRimsDrawn.push({id:p.id,at:wind.at,until:wind.until,shape:'compressed-copper-rim',scale:.82});}
+ 
  if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w});
  if(a[1]<0){ctx.fillStyle='#252c30';pathCircle(0,0,8);ctx.fill();ctx.fillStyle='#b9b7a3';pathCircle(0,0,3);ctx.fill();}
  ctx.restore();
+ // A fixed-world exertion face, drawn after the rotor's spinning/tilting transform.
+ // Only the committed side of the existing rim is accented; never a full halo.
+ if(wind){const phi=Math.atan2(wind.nz,wind.nx);ctx.save();ctx.translate(x,y);ctx.beginPath();ctx.arc(0,0,20.5,phi-.66,phi+.66);ctx.strokeStyle='#211b18';ctx.lineWidth=7;ctx.stroke();ctx.strokeStyle='#bc8e5f';ctx.lineWidth=4.1;ctx.stroke();ctx.strokeStyle='#e6c99d';ctx.lineWidth=1.35;ctx.stroke();ctx.restore();windRimsDrawn.push({id:p.id,at:wind.at,until:wind.until,shape:'committed-side-rim',scale:.82,heading:[Math.cos(phi),Math.sin(phi)],arcRadians:1.32});}
  // fighter callout
  ctx.fillStyle=p.id===ownId?'#fff1c9':'#dfebff';ctx.shadowColor='#000';ctx.shadowBlur=7;ctx.textAlign='center';ctx.font=`${p.id===ownId?'bold ':''}12px system-ui`;if(combatText&&(p.id===ownId||p.id===targetId))ctx.fillText((p.id===ownId?'★ ':'')+p.name,x,y-38);else if(p.id===ownId&&(room?.practice||room?.arena!=='colosseum')){ctx.fillStyle='#e4f1f0';ctx.beginPath();ctx.moveTo(x,y-29);ctx.lineTo(x-4,y-36);ctx.lineTo(x+4,y-36);ctx.closePath();ctx.fill();}ctx.shadowBlur=0;
  if(room?.arena==='colosseum')return;

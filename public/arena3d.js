@@ -693,9 +693,9 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
    const wind=stageName==='colosseum'&&!state.room?.practice&&p.alive&&p.windup;
    // Visual mechanical stroke only: the Rapier pose and collision shape remain unchanged.
    obj.group.scale.set(1,wind?.76:1,1);if(wind)obj.group.position.y-=.46*(1-.76)*Math.max(0,p.axis?.[1]??1);
-   if(wind&&!obj.windRim){obj.windRim=mesh(new THREE.TorusGeometry(.39,.024,6,48),new THREE.MeshStandardMaterial({color:0xd7a66a,metalness:.78,roughness:.32}),obj.group);obj.windRim.rotation.x=Math.PI/2;obj.windRim.position.y=.09;}
-   if(obj.windRim)obj.windRim.visible=!!wind;
-   if(wind&&obj.group.visible)windRimsDrawn.push({id:p.id,at:wind.at,until:wind.until,shape:'compressed-copper-rim',scale:.76});
+   if(wind&&!obj.windRim){obj.windRim=mesh(new THREE.TorusGeometry(.415,.032,6,24,1.32),new THREE.MeshStandardMaterial({color:0xbc8e5f,metalness:.78,roughness:.32}),obj.group);obj.windRim.position.y=.09;}
+   if(obj.windRim){obj.windRim.visible=!!wind;if(wind){const phi=Math.atan2(wind.nz,wind.nx),worldQ=new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI/2,0,0)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),phi-.66));obj.windRim.quaternion.copy(obj.group.quaternion).invert().multiply(worldQ);}}
+   if(wind&&obj.group.visible)windRimsDrawn.push({id:p.id,at:wind.at,until:wind.until,shape:'committed-side-rim',scale:.76,heading:[wind.nx,wind.nz],arcRadians:1.32});
    const witness=window.SPINBREAK_SYNC.spinWitness(p,s?.time,obj.spinWitness);obj.spinWitness=witness;obj.group.userData.setExposure?.(p.alive?(p.rpm||0):0,dt,time,witness);if(stageName==='colosseum'&&obj.group.visible)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:p.alive,...witness});
    if(obj.badge){obj.badge.visible=!!p.alive&&state.combatText===true&&(p.id===state.ownId||p.id===state.targetId);obj.badge.position.set(obj.group.position.x,obj.group.position.y+1.15,obj.group.position.z);}
    updateMotionLayer(obj,p,Number.isFinite(s?.time)?s.time:time);

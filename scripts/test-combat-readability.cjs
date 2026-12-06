@@ -224,3 +224,9 @@ emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
 for(const path of ['public/client.js','public/arena3d.js'])assert(fs.readFileSync(path,'utf8').includes('SPINBREAK_CUES?.draw'));
 console.log('COMBAT_READABILITY_PASS geometric-only=true real-events=true no-false-attribution=true round-reset=true shared-projection=true');
+// RC1.48: actual slow/stationary sampling expires without a TypeError or false scrape.
+{
+ const l=create(),w={...q,vx:0,vy:0,windup:{at:1,until:1.5,nx:0,nz:-1,targetId:'me'}},b={...me,vx:0,vy:0,bracing:true,countering:true,braceUntil:1.55};
+ for(let i=0;i<28;i++){const t=1+i/60,d=l.paint(ctx,600,400,project,{...state,latest:{...frame,time:t,fighters:[b,w]}},i*1000/60);assert.equal(d.windups[0]?.strokes,0);assert.equal(d.brace?.strokes,0);}
+ const p={...w,x:w.x+6};const d=l.paint(ctx,600,400,project,{...state,latest:{...frame,time:1.47,fighters:[b,p]}},470);assert.equal(d.windups[0].heading.y,-1);assert(d.windups[0].sideOffset>0);
+}

@@ -13,8 +13,8 @@ const {init,makeEngine}=require('./physics3d');
  assert.equal(r.fighters[0].body.isDynamic(),true);
  const initial=engine.snapshot(r);assert.equal(initial.physics,'rapier3d');
  assert(Array.isArray(initial.fighters[0].q));assert(Number.isFinite(initial.fighters[0].h));
- assert.equal(engine.charge(r,r.fighters[0],'B'),true,'charge should impart real 3D impulse');
- assert(r.fighters[0].body.linvel().x !== 0);
+ const v0=r.fighters[0].body.linvel();assert.equal(engine.charge(r,r.fighters[0],'B'),true,'charge should commit real 3D windup');
+ const v1=r.fighters[0].body.linvel();assert.deepEqual([v1.x,v1.y,v1.z],[v0.x,v0.y,v0.z]);assert(r.fighters[0].windup);
  assert.equal(engine.charge(r,r.fighters[0],'B'),false,'charge cooldown must be authoritative');
  for(let i=0;i<500;i++){engine.tick(r,1/30);if(i%150===149)console.log(`SIM t=${r.age.toFixed(1)}s events=${hits} alive=${r.fighters.filter(x=>x.alive).length} tops=${r.fighters.map(x=>`${x.id}[${Math.round(x.x)},${Math.round(x.y)},h${Math.round(x.h)},spin${Math.round(x.spin)}]`).join(' ')}`);if(r.status!=='playing')break;}
  const snap=engine.snapshot(r);
@@ -36,19 +36,20 @@ const {init,makeEngine}=require('./physics3d');
   a.body.setRotation({x:Math.sin(angle/2),y:0,z:0,w:Math.cos(angle/2)},true);
   a.body.setLinvel({x:0,y:0,z:0},true);
   a.body.setAngvel(mode==='airborne'?{x:-17,y:0,z:0}:{x:0,y:mode==='inverted'?-a.initialSpin:a.initialSpin,z:0},true);
-  let blocked=false;
+  let blocked=false,tumbleBlocked=false;
   const capture=()=>{const s=e.snapshot(rr).fighters[0];observations.push({time:rr.age,h:s.h,q:s.q,rpm:s.rpm,spin:s.spin,posture:s.posture,ground:s.bodyGrounded,groundedFall:s.groundedFall,blocked:s.actionBlocked,alive:s.alive,reason:s.reason});};
   capture();
   const steps=mode==='airborne'?8:mode==='normal'?30:120;
   for(let i=0;i<steps&&rr.status==='playing';i++){
    e.tick(rr,1/30);capture();
+   if(a.alive&&a.posture==='tumbling'&&!tumbleBlocked){assert.equal(e.charge(rr,a,b.id),false,'not yet recovered: charge refused');assert.equal(a.windup,null);tumbleBlocked=true;}
    if(a.fallen&&a.alive&&!blocked){
     assert.equal(e.charge(rr,a,b.id),false,'fallen charge blocked');assert.equal(e.counter(rr,a),false,'fallen counter blocked');assert.equal(e.skill(rr,a),false,'fallen skill blocked');blocked=true;
    }
   }
   const last=observations.at(-1),axisY=s=>1-2*(s.q[0]**2+s.q[2]**2);
   console.log('POSTURE_FIXTURE',JSON.stringify({mode,blocked,ko,observations}));
-  if(mode==='airborne'){assert(observations.some(s=>axisY(s)<0&&!s.ground),'initial airborne inversion');assert(observations.some(s=>axisY(s)>.45&&!s.blocked&&s.alive),'short flip physically recovered upright');assert(last.alive&&!blocked,'short airborne tumble cannot auto-KO');}
+  if(mode==='airborne'){assert(observations.some(s=>axisY(s)<0&&!s.ground),'initial airborne inversion');assert(observations.some(s=>axisY(s)>.45&&!s.blocked&&s.alive),'short flip physically recovered upright');assert(last.alive&&!blocked,'short airborne tumble cannot auto-KO');assert(tumbleBlocked,'in-flight unrecovered charge must be refused');}
   if(mode==='normal'){assert(last.alive&&!blocked&&last.rpm>300&&last.spin>75,'normal upright rotor maintains rotation');}
   if(mode==='inverted'){assert(observations.some(s=>s.ground&&s.posture==='fallen'&&s.alive&&s.blocked),'actual chassis contact and incapacitated decay');assert(blocked,'all authoritative skills rejected while down');assert.equal(last.reason,'倒地停轉');assert.equal(last.rpm,0);assert.equal(last.alive,false);}
   e.free(rr);
@@ -62,7 +63,7 @@ const {init,makeEngine}=require('./physics3d');
  // conditions, never forced during stepping. Sample every physics substep.
  function landingTrial(spec){
   const events=[],ko=[],milestones=[],trace=[];let firstFloor=null,stable=0,tipSteps=0,accepted=false,blockedEver=false,seenInverted=false,step=0;
-  const e=makeEngine(TOPS,PARTS,{event:(r,kind,msg,id,amount,extra)=>events.push({kind,id,at:r.age,targetId:extra?.targetId}),ko:(r,p,reason)=>{p.alive=false;p.koReason=reason;p.body.setEnabled(false);ko.push({id:p.id,reason,at:r.age});},finish:r=>{r.status='results';}});
+  const e=makeEngine(TOPS,PARTS,{event:(r,kind,msg,id,amount,extra)=>events.push({kind,id,at:r.age,targetId:extra?.targetId,windup:extra?.windup,dx:extra?.dx,dz:extra?.dz}),ko:(r,p,reason)=>{p.alive=false;p.koReason=reason;p.body.setEnabled(false);ko.push({id:p.id,reason,at:r.age});},finish:r=>{r.status='results';}});
   const rr={arena:'colosseum',age:0,status:'playing',fighters:[],players:members.slice(0,2),chaos:false};
   rr.fighters=e.create(rr,rr.players);const [a,b]=rr.fighters;
   b.body.setTranslation({x:3.5,y:.39,z:0},true);b.body.setLinvel({x:0,y:0,z:0},true);
@@ -82,10 +83,14 @@ const {init,makeEngine}=require('./physics3d');
    e.tick(rr,1/30);blockedEver ||= a.fallen;
    if(seenInverted&&firstFloor?.tip&&!firstFloor.chassis&&stable>=12&&tipSteps>=6&&pose().tip&&!blockedEver){
     const snap=e.snapshot(rr).fighters[0];milestones.push({kind:'supported-spin',...pose(),continuousSeconds:stable/90,actualTipContactSteps:tipSteps,posture:snap.posture});
-    const before=events.length;accepted=e.charge(rr,a,b.id);
+    const before=events.length,velocity=a.body.linvel();accepted=e.charge(rr,a,b.id);
+    const wind=events.slice(before).find(x=>x.kind==='charge_windup'&&x.id===a.id&&x.targetId===b.id),immediate=events.slice(before).some(x=>x.kind==='charge'&&x.id===a.id),v=a.body.linvel();
+    milestones.push({kind:'player-windup',accepted,serverEvent:wind||null,...pose()});
+    if(!accepted||!wind||immediate||[v.x,v.y,v.z].some((n,i)=>n!==[velocity.x,velocity.y,velocity.z][i])){accepted=false;break;}
+    for(let k=0;k<18&&rr.status==='playing'&&a.alive&&!events.slice(before).some(x=>['charge','charge_cancel'].includes(x.kind)&&x.id===a.id);k++){e.tick(rr,1/30);blockedEver ||= a.fallen;}
     const event=events.slice(before).find(x=>x.kind==='charge'&&x.id===a.id&&x.targetId===b.id);
-    milestones.push({kind:'player-charge',accepted,serverEvent:event||null,...pose()});
-    accepted=accepted&&!!event;break;
+    milestones.push({kind:'player-charge-release',serverEvent:event||null,...pose()});
+    accepted=!!event&&Math.abs(event.at-wind.at-.50)<.034&&event.dx===wind.windup.nx&&event.dz===wind.windup.nz;break;
    }
   }
   const pass=seenInverted&&firstFloor?.tip&&!firstFloor.chassis&&!blockedEver&&accepted;

@@ -4,17 +4,17 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',out=path.resolve('captures-nextgen/windup-choice',mode),url='http://127.0.0.1:31864',plans={central:{power:100,angle:35,lane:0},side:{power:100,angle:-30,lane:1}};
-await fs.mkdir(out,{recursive:true});const report={mode,rounds:[],errors:[],version:'11.0-rc1.47'},sleep=ms=>new Promise(r=>setTimeout(r,ms));
+await fs.mkdir(out,{recursive:true});const report={mode,rounds:[],errors:[],version:'11.0-rc1.48'},sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31864',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<120;i++){try{if((await(await fetch(url+'/health')).json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
  browser=await chromium.launch({headless:true,args:['--disable-webgl']});ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:800},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile,recordVideo:{dir:out,size:{width:1280,height:800}}});
  await ctx.addInitScript(()=>localStorage.setItem('spinbreak-graphics-quality','low'));
  const p=await ctx.newPage(),events=[],ticks=[],sent=[],results=[],acks=[];
- p.on('pageerror',e=>{if(!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.message);});
+ p.on('pageerror',e=>{if(!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.stack||e.message);});
  p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='tick')ticks.push(m);if(m.t==='result')results.push(m);if(m.t==='charge_ack')acks.push(m);}catch{}});});
  const wait=(f,a,t=35000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta()),tap=id=>mobile?p.locator(id).tap():p.locator(id).click();
- await p.goto(url,{waitUntil:'domcontentloaded'});await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&['ready','failed'].includes(window.SPINBREAK_BOOT?.state.renderer)&&!document.getElementById('btnCreate').disabled);await p.bringToFront();assert((await p.locator('.version').innerText()).includes('RC1.47'));
+ await p.goto(url,{waitUntil:'domcontentloaded'});await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&['ready','failed'].includes(window.SPINBREAK_BOOT?.state.renderer)&&!document.getElementById('btnCreate').disabled);await p.bringToFront();assert((await p.locator('.version').innerText()).includes('RC1.48'));
  await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
  await p.selectOption('#botCount','3');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');await p.selectOption('#cameraMode','arena');
  await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');await p.locator('.workshop-fold summary').click();
@@ -40,7 +40,7 @@ try{
   };
  });
  for(const policy of ['react-to-windup','no-defense']){
-  await p.selectOption('#launchRoute','central');await tap('#btnStart');await wait(()=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta();return m.room?.status==='playing'&&m.latest?.fighters?.length===4;});
+  await p.selectOption('#launchRoute','central');await tap('#btnStart');await wait(()=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta();return m.room?.status==='playing'&&m.latest?.fighters?.length===4;});if(mobile&&await p.locator('#continuePortrait').isVisible())await tap('#continuePortrait');
   const round=(await read()).room.round,deadline=Date.now()+95000;let guard=null,pressed=null,lastSwitch=-10,observed=[];
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
    const m=await read(),s=m.latest,me=s?.fighters?.find(f=>f.id===host);if(!me?.alive||m.room?.status!=='playing'){await sleep(35);continue;}
@@ -48,7 +48,7 @@ try{
    // React only to already-painted natural attack preparation; no fixed-time fallback.
    const frame=await p.evaluate(r=>window.qaBrace.filter(f=>f.round===r).at(-1),round);
    const visualMe=frame?.shownActors?.find(f=>f.id===host);
-   const threat=visualMe&&frame.windRims.map(r=>{const q=frame.shownActors.find(f=>f.id===r.id);if(!q?.windup||q.id===host||!q.alive)return null;const w=q.windup,dx=visualMe.x-q.x,dy=visualMe.y-q.y,along=dx*w.nx+dy*w.nz,side=Math.abs(dx*w.nz-dy*w.nx);return {id:q.id,at:w.at,until:w.until,shownAt:frame.at,rawAt:s.time,along,side,distance:Math.hypot(dx,dy),heading:[w.nx,w.nz],strokes:frame.windups.find(x=>x.id===q.id)?.strokes||0};}).filter(q=>q&&q.along>0&&q.distance<175&&q.side<48&&q.strokes>0&&s.time<q.until).sort((a,b)=>a.distance-b.distance)[0];
+   const threat=visualMe&&frame.windRims.map(r=>{const q=frame.shownActors.find(f=>f.id===r.id);if(!q?.windup||q.id===host||!q.alive||q.windup.targetId!==host||r.shape!=='committed-side-rim'||r.arcRadians>1.4)return null;const w=q.windup,dx=visualMe.x-q.x,dy=visualMe.y-q.y,along=dx*w.nx+dy*w.nz,side=Math.abs(dx*w.nz-dy*w.nx);return {id:q.id,at:w.at,until:w.until,shownAt:frame.at,rawAt:s.time,along,side,distance:Math.hypot(dx,dy),heading:[w.nx,w.nz],strokes:frame.windups.find(x=>x.id===q.id)?.strokes||0};}).filter(q=>q&&q.along>0&&q.distance<175&&q.side<48&&q.strokes>0&&s.time<=q.until-.20).sort((a,b)=>a.distance-b.distance)[0];
    if(threat&&!observed.some(x=>x.id===threat.id&&x.at===threat.at))observed.push(threat);
    const ready=events.find(e=>e.round===round&&e.kind==='counter_ready'&&e.id===host&&e.brace);
    if(!guard&&policy==='react-to-windup'&&threat&&!me.rail&&!me.actionBlocked&&!me.windup&&me.posture!=='tumbling'&&me.counterCd===0){
@@ -82,10 +82,11 @@ try{
   check(row.policy+': complete and subtitles off',()=>{assert.equal(row.result.length,4);assert(row.frames.length>0);assert(row.frames.every(f=>f.text===false&&f.overlayText===false));});
   for(const c of row.chains.filter(c=>c.release))check(row.policy+': fixed direction and full delay '+c.wind.seq,()=>{assert(Math.abs(c.release.at-c.wind.at-.5)<=.034);assert.equal(c.release.dx,c.wind.windup.nx);assert.equal(c.release.dz,c.wind.windup.nz);assert.equal(c.release.amount,Math.round(c.wind.windup.strength*40));});
  }
- check('natural windup visibly observed before K',()=>{assert(guard.guard?.threat&&guard.ready);assert(guard.guard.threat.strokes>0);assert(guard.guard.at<guard.guard.threat.until);assert(guard.ready.at>=guard.guard.at-.005);});
- check('observed attack resolved',()=>{const t=guard.guard?.threat;assert(t);const c=guard.chains.find(x=>x.wind.id===t.id&&x.wind.windup.at===t.at);assert(c?.release&&c.drawn>0&&c.abrasion>0);});
+ check('natural windup visibly observed before K',()=>{assert(guard.guard?.threat&&guard.ready);assert(guard.guard.threat.strokes>0);assert(guard.guard.at<=guard.guard.threat.until-.20);assert(guard.ready.at>=guard.guard.at-.005);});
+ check('observed attack resolved',()=>{const t=guard.guard?.threat;assert(t);const c=guard.chains.find(x=>x.wind.id===t.id&&x.wind.windup.at===t.at);assert(c?.release&&c.wind.targetId===host&&c.drawn>0&&c.abrasion>0);});
+ check('useful defensive contact, not incidental hit',()=>{const t=guard.guard?.threat;assert(t&&guard.ready);const c=guard.chains.find(x=>x.wind.id===t.id&&x.wind.windup.at===t.at);assert(c?.contact.some(h=>h.counterBy===host&&[h.id,h.otherId].includes(host)&&h.chargedIds?.includes(t.id)&&guard.frames.some(f=>f.events?.some(e=>e.seq===h.seq&&e.ownCounter&&e.sparks>0))),'no attributable successful defense; no deployment');});
  check('manual followup',()=>{assert(guard.pressed&&guard.charge?.windup);assert.equal(guard.charge.routeObservation?.aim,guard.pressed.aim);});
  check('direct contrast',()=>{assert(direct.observed.length&&direct.pressed&&direct.charge?.windup&&!direct.ready);});
  const summary={failures,errors:report.errors,rounds:rows.map(r=>({policy:r.policy,round:r.round,guard:r.guard,ready:r.ready,observed:r.observed,pressed:r.pressed,charge:r.charge,parry:r.parry,hits:r.hits,chains:r.chains.map(c=>({id:c.wind.id,seq:c.wind.seq,at:c.wind.at,until:c.wind.windup.until,heading:[c.wind.windup.nx,c.wind.windup.nz],target:c.wind.targetId,release:c.release?.at??null,cancel:c.cancel?.reason??null,drawn:c.drawn,abrasion:c.abrasion,visibleMs:c.visibleMs,contact:c.contact.map(e=>({seq:e.seq,at:e.at,id:e.id,otherId:e.otherId,chargedIds:e.chargedIds,counterBy:e.counterBy,point:[e.x,e.y],contact:e.contact,drawn:r.frames.some(f=>f.events?.some(x=>x.seq===e.seq&&x.sparks>0))}))})),frameCount:r.frames.length,resultCount:r.result.length}))};
- await fs.writeFile(path.join(out,'acceptance.json'),JSON.stringify(summary,null,2));console.log('RC147_ACCEPTANCE '+JSON.stringify(summary));assert.equal(failures.length,0,JSON.stringify(failures));
+ await fs.writeFile(path.join(out,'acceptance.json'),JSON.stringify(summary,null,2));console.log('RC148_ACCEPTANCE '+JSON.stringify(summary));assert.equal(failures.length,0,JSON.stringify(failures));
 }finally{await ctx?.close();await browser?.close();server.kill();}

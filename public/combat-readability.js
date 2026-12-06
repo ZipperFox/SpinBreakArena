@@ -328,16 +328,18 @@
     if(ordinary&&state.room.status==='playing'&&finite(s?.time)&&now-lastSimProgress<=250){
      const live=new Set();for(const f of s.fighters||[]){if(!f.alive||!f.windup)continue;live.add(f.id);const t=s.time,w=f.windup;let tr=windTraces.get(f.id);
       if(!tr||tr.at!==w.at||t<tr.last||t-tr.last>.16){tr={at:w.at,last:t,points:[{...point(f),t}]};windTraces.set(f.id,tr);}
-      else if(t>tr.last){const prev=tr.points.at(-1),dist=len(f.x-prev.x,f.y-prev.y);if(dist>1&&dist<55)tr.points.push({...point(f),t});tr.last=t;}
+      else if(t>tr.last){const prev=tr.points.at(-1),dist=prev?len(f.x-prev.x,f.y-prev.y):0;if(!prev||dist>55){tr.points=[{...point(f),t}];}else if(dist>1)tr.points.push({...point(f),t});tr.last=t;}
       tr.points=tr.points.filter(p=>t-p.t<=.12).slice(-5);let strokes=0;
-      for(let i=1;i<tr.points.length;i++){const u=tr.points[i-1],v=tr.points[i],d=norm(v.x-u.x,v.y-u.y);if(!d)continue;const side={x:-d.y,y:d.x};ctx.globalAlpha=.70*i/tr.points.length;for(const k of [-1,1]){const x=P(add(u,side,k*7)),y=P(add(v,side,k*7));if(x&&y){line(x,y,'#281e18',4.6);line(x,y,'#c5a37b',1.8);strokes++;}}}
-      last.windups.push({id:f.id,at:w.at,until:w.until,strokes,points:tr.points.map(p=>({...p}))});
+      const n=norm(w.nx,w.nz),radius=clamp((f.contactRadius||21)*.83,12,24);
+      // A short actual slide of the exertion-side edge, not a predicted path.
+      if(n)for(let i=1;i<tr.points.length;i++){const u=tr.points[i-1],v=tr.points[i];if(len(v.x-u.x,v.y-u.y)<.01)continue;ctx.globalAlpha=.75*i/tr.points.length;const x=P(add(u,n,radius)),y=P(add(v,n,radius));if(x&&y){line(x,y,'#281e18',5);line(x,y,'#c5a37b',2.1);strokes++;}}
+      last.windups.push({id:f.id,at:w.at,until:w.until,strokes,heading:n,sideOffset:radius,points:tr.points.map(p=>({...p}))});
      }for(const id of windTraces.keys())if(!live.has(id))windTraces.delete(id);
     }else windTraces.clear();
     // Short abrasion accent follows observed braking motion only.
     if(ordinary&&me?.alive&&me.bracing&&finite(s?.time)&&now-lastSimProgress<=250){
      const t=s.time;if(!braceTrace||braceTrace.until!==me.braceUntil||t<braceTrace.last||t-braceTrace.last>.16)braceTrace={until:me.braceUntil,last:t,points:[{...point(me),t}]};
-     else if(t>braceTrace.last){const prev=braceTrace.points.at(-1);if(len(me.x-prev.x,me.y-prev.y)>1&&len(me.x-prev.x,me.y-prev.y)<55)braceTrace.points.push({...point(me),t});braceTrace.last=t;}
+     else if(t>braceTrace.last){const prev=braceTrace.points.at(-1),dist=prev?len(me.x-prev.x,me.y-prev.y):0;if(!prev||dist>=55)braceTrace.points=[{...point(me),t}];else if(dist>1)braceTrace.points.push({...point(me),t});braceTrace.last=t;}
      braceTrace.points=braceTrace.points.filter(p=>t-p.t<=.14).slice(-6);let strokes=0;
      for(let i=1;i<braceTrace.points.length;i++){const a=braceTrace.points[i-1],b=braceTrace.points[i],d=norm(b.x-a.x,b.y-a.y);if(!d)continue;const n={x:-d.y,y:d.x};ctx.globalAlpha=.65*i/braceTrace.points.length;for(const k of [-1,1]){const u=P(add(a,n,6*k)),v=P(add(b,n,6*k));if(u&&v){line(u,v,'#172022',4.5);line(u,v,'#c0c8c1',1.8);strokes++;}}}
      last.brace={id:me.id,until:me.braceUntil,active:!!me.countering,strokes,points:braceTrace.points.map(p=>({...p})),shape:'steel-collar-and-brake-trace'};
