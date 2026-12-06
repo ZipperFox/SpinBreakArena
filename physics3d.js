@@ -16,7 +16,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const length=(x,z)=>Math.hypot(x,z);
 const norm=(x,z)=>{const v=Math.max(.0001,length(x,z));return [x/v,z/v]};
 const quatAxis=q=>({x:2*(q.x*q.y-q.z*q.w),y:1-2*(q.x*q.x+q.z*q.z),z:2*(q.y*q.z+q.x*q.w)});
-// RC1.65 experiment: rotate existing planar momentum, never accelerate it.
+// RC1.66 experiment: rotate existing planar momentum, never accelerate it.
  // The original charge strength is the maximum delta-v budget, not an added boost.
  // One command, one turn, no follow-up steering or target correction.
  function limitedCompassTurn(vx,vz,aim,strength){
@@ -59,9 +59,9 @@ function makeEngine(tops,parts,callbacks){
  const contactRadius=p=>{const shape=topBy[p.top].blade||{reach:.39,tip:.13};return U*Math.max(.31,shape.reach+shape.tip);};
  function fixed(r,shape,x,y,z,restitution=.87,friction=.5){const c=r.physics.world.createCollider(shape.setTranslation(x,y,z).setRestitution(restitution).setFriction(friction));return c;}
  function makeArena(r,members){
-  // Ordinary one-human/one-AI vortex only: one position coordinate, 0.20m inward.
+  // Ordinary vortex duel only: preserve northeast bank; shift southwest x outward 0.80m.
   const duel=!r.practice&&r.arena==='vortex'&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1;
-  const pillars=duel?PLACES.vortex.map(([x,z,rad],i)=>[x,i===3?-2.15:z,rad]):PLACES[r.arena]||PLACES.colosseum;
+  const pillars=duel?PLACES.vortex.map(([x,z,rad],i)=>[i===2?-3.6:x,i===3?-2.15:z,rad]):PLACES[r.arena]||PLACES.colosseum;
   const world=new R.World(V(0,-17.5,0));
   world.timestep=TICK;
   // Solver stabilization and accurate fast impact collision.

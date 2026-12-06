@@ -220,7 +220,7 @@ function vortexLaunchPlate(angle){
  const dx=Math.cos(h),dy=Math.sin(h),nx=-dy,ny=dx;
  const tick=[[-8,-8],[0,-8],[0,8],[-8,8]].map(([a,b])=>[x+a*dx+b*nx,y+a*dy+b*ny].join(',')).join(' ');
  const mark=[[-1,-3],[66,-3],[66,3],[-1,3]].map(([a,b])=>[x+a*dx+b*nx,y+a*dy+b*ny].join(',')).join(' ');
- return '<svg class="vortex-route-plate" viewBox="-246 -246 492 492" aria-hidden="true"><circle r="230" fill="#293438" stroke="#607075" stroke-width="5"/><path d="M225 44 A230 230 0 0 1 44 225 M-44 225 A230 230 0 0 1 -225 44 M-225 -44 A230 230 0 0 1 -44 -225 M44 -225 A230 230 0 0 1 225 -44" fill="none" stroke="#859395" stroke-width="15"/><path d="M-35 -225 H35 M-35 225 H35" stroke="#c1a16b" stroke-width="12" stroke-dasharray="10 7"/><path d="M-220 0 H-241 M220 0 H241" stroke="#8da7aa" stroke-width="24"/><g fill="#718084" stroke="#baa17c" stroke-width="4"><circle cx="-112" cy="-94" r="16.8"/><circle cx="112" cy="94" r="16.8"/><circle cx="-112" cy="94" r="15.2"/><circle cx="112" cy="-86" r="15.2"/></g><polygon points="'+tick+'" fill="#1a2225" stroke="#ead9b8" stroke-width="4"/><polygon points="'+mark+'" fill="#d8c49a"/><circle cx="'+x+'" cy="'+y+'" r="11" fill="#c16b49" stroke="#f0d7a6" stroke-width="4"/></svg>';
+ return '<svg class="vortex-route-plate" viewBox="-246 -246 492 492" aria-hidden="true"><circle r="230" fill="#293438" stroke="#607075" stroke-width="5"/><path d="M225 44 A230 230 0 0 1 44 225 M-44 225 A230 230 0 0 1 -225 44 M-225 -44 A230 230 0 0 1 -44 -225 M44 -225 A230 230 0 0 1 225 -44" fill="none" stroke="#859395" stroke-width="15"/><path d="M-35 -225 H35 M-35 225 H35" stroke="#c1a16b" stroke-width="12" stroke-dasharray="10 7"/><path d="M-220 0 H-241 M220 0 H241" stroke="#8da7aa" stroke-width="24"/><g fill="#718084" stroke="#baa17c" stroke-width="4"><circle cx="-112" cy="-94" r="16.8"/><circle cx="112" cy="94" r="16.8"/><circle cx="-144" cy="94" r="15.2"/><circle cx="112" cy="-86" r="15.2"/></g><polygon points="'+tick+'" fill="#1a2225" stroke="#ead9b8" stroke-width="4"/><polygon points="'+mark+'" fill="#d8c49a"/><circle cx="'+x+'" cy="'+y+'" r="11" fill="#c16b49" stroke="#f0d7a6" stroke-width="4"/></svg>';
 }
 function syncOpeningRoute(){
  const panel=$('launchRoutePanel'),select=$('launchRoute');if(!panel||!select)return;
@@ -420,7 +420,7 @@ function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const pal
   // Static machined plates: dark crossed lanes between the four physical
   // bumpers. No animated gravity illusion or decorative collision glow.
   for(const sign of [-1,1])for(const side of [-1,1]){
-   ctx.save();const y=sign===1&&side===-1&&rivalDuel()?-86:side*94;ctx.translate(sign*112,y);ctx.rotate(Math.atan2(y,sign*112));
+   ctx.save();const x=sign===-1&&side===1&&rivalDuel()?-144:sign*112,y=sign===1&&side===-1&&rivalDuel()?-86:side*94;ctx.translate(x,y);ctx.rotate(Math.atan2(y,x));
    ctx.fillStyle='#202932';ctx.fillRect(-34,-26,68,52);ctx.strokeStyle='#59656e';ctx.lineWidth=1;ctx.strokeRect(-34,-26,68,52);
    for(const z of [-22,22]){line(-29,z,29,z,'#87909655',1.1);for(const x of [-28,28]){ctx.fillStyle='#949997';pathCircle(x,z,1.5);ctx.fill();}}
    ctx.restore();
@@ -457,7 +457,7 @@ function drawGeometry(geometry,radius,t){
   }
  }
  }
- for(const ob of geometry?.pillars||(room?.arena==='vortex'?[{x:-112,y:-94,r:16.8},{x:112,y:94,r:16.8},{x:-112,y:94,r:15.2},{x:112,y:rivalDuel()?-86:-94,r:15.2}]:[{x:0,y:-125,r:16},{x:0,y:125,r:16}])){
+ for(const ob of geometry?.pillars||(room?.arena==='vortex'?[{x:-112,y:-94,r:16.8},{x:112,y:94,r:16.8},{x:rivalDuel()?-144:-112,y:94,r:15.2},{x:112,y:rivalDuel()?-86:-94,r:15.2}]:[{x:0,y:-125,r:16},{x:0,y:125,r:16}])){
   const pulse=.55+Math.sin(t*4+ob.x)*.13,quiet=room?.arena==='vortex'||(room?.arena||'colosseum')==='colosseum'&&['playing','results'].includes(room?.status);
   ctx.save();ctx.shadowColor='#e5a96c';ctx.shadowBlur=quiet?0:17;ctx.fillStyle=quiet?'#141d21':'#0b2234';pathCircle(ob.x,ob.y,ob.r+6);ctx.fill();ctx.lineWidth=quiet?3:5;ctx.strokeStyle=quiet?'#687476':`rgba(255,184,109,${pulse})`;pathCircle(ob.x,ob.y,ob.r+2);ctx.stroke();ctx.fillStyle=quiet?'#777261':'#f6c382';pathCircle(ob.x,ob.y,ob.r-4);ctx.fill();ctx.fillStyle=quiet?'#303b3f':'#334050';pathCircle(ob.x,ob.y,ob.r-9);ctx.fill();
   if(quiet){
