@@ -1,35 +1,132 @@
 'use strict';
 (() => {
 const $ = id => document.getElementById(id);
-const els = Object.fromEntries(['roster','profile','topType','bigTop','topName','topSkill','topStats','statTotal','typeFilters','netDot','netState','btnSound','soundText','bladeSelect','ratchetSelect','bitSelect','buildInfo','garage3d','paintSelect','paintReset','presetSelect','presetSave','presetLoad','launchPower','launchAngle','launchLane','launchPowerValue','launchAngleValue','stage','stageFrame','stageTitle','gameTimer','roundState','fightHud','centerOverlay','overlayPlay','impactBanner','eventToast','playerName','roomInput','btnCreate','btnJoin','roomMessage','lobbyHeading','lobbyStatus','roomCode','btnCopy','btnShare','participants','arenaSelect','arenaDescription','botCount','btnStart','btnAgain','btnLeave','scoreboard','combatLog','touchTarget','touchBurst','touchGuard','touchCounter','touchController','chaosSelect','anomalyStatus','arenaRosterStatus'].map(x=>[x,$(x)]));
+const perf=window.SPINBREAK_PERF,legacy=!!perf?.config.legacy;let lastHudUpdate=-Infinity;let hudPending=false;
+const els = Object.fromEntries(['roster','profile','topType','bigTop','topName','topSkill','topStats','statTotal','typeFilters','netDot','netState','btnSound','soundText','bladeSelect','ratchetSelect','bitSelect','coreSelect','buildInfo','garage3d','paintSelect','paintReset','presetSelect','presetSave','presetLoad','launchPower','launchAngle','launchLane','launchPowerValue','launchAngleValue','stage','stageFrame','stageTitle','gameTimer','roundState','fightHud','centerOverlay','overlayPlay','impactBanner','eventToast','playerName','roomInput','btnCreate','btnJoin','roomMessage','lobbyHeading','lobbyStatus','roomCode','btnCopy','btnShare','participants','arenaSelect','arenaDescription','botCount','btnStart','btnAgain','btnLeave','scoreboard','combatLog','touchTarget','touchBurst','touchGuard','touchCounter','touchController','chaosSelect','anomalyStatus','arenaRosterStatus'].map(x=>[x,$(x)]));
 const ctx=els.stage.getContext('2d',{alpha:false});
-const soundEngine=window.SPINBREAK_AUDIO?.create?.();
+window.SPINBREAK_CUES=window.SPINBREAK_COMBAT_READABILITY?.attach(window);
+let soundEngine=window.SPINBREAK_FORGE_AUDIO||window.SPINBREAK_AUDIO?.create?.();
+window.addEventListener('forge-audio-ready',()=>{if(!audioOn){soundEngine=window.SPINBREAK_FORGE_AUDIO;soundEngine.setVolume(Number(document.getElementById('effectsVolume')?.value??50)/100);soundEngine.setMusic(Number(document.getElementById('musicVolume')?.value??32)/100)}});document.getElementById('musicVolume')?.addEventListener('input',e=>soundEngine?.setMusic?.(+e.target.value/100));
 const effectsVolume=document.getElementById('effectsVolume');
 try{const volume=localStorage.getItem('spinbreak-effects-volume');if(volume!==null&&effectsVolume)effectsVolume.value=String(Math.min(100,Math.max(0,+volume)));}catch{}
 soundEngine?.setVolume?.(Number(effectsVolume?.value ?? 50)/100);
 effectsVolume?.addEventListener('input',()=>{soundEngine?.setVolume?.(Number(effectsVolume.value)/100);try{localStorage.setItem('spinbreak-effects-volume',effectsVolume.value);}catch{}});
-let ws,ownId=null,room=null,tops=[],arenas=[],parts={ratchets:[],bits:[]},selected='phoenix',build={ratchet:'wide7',bit:'taper',paint:null},launch={power:85,angle:0,lane:0},filter='全部',latest=null,vis={},particles=[],shockwaves=[],trails={},logEntries=[],lastEvent='',status='offline',audioOn=false;
+let ws,ownId=null,room=null,tops=[],arenas=[],parts={ratchets:[],bits:[],cores:[]},selected='phoenix',build={ratchet:'wide7',bit:'taper',core:'alloy',paint:null},launch={power:85,angle:0,lane:0},filter='全部',latest=null,vis={},particles=[],shockwaves=[],trails={},logEntries=[],lastEvent='',status='offline',audioOn=false;
 let playTime=0,flash=0,shake=0,bannerTimer=null,toastTimer=null,gameOverShown=false;
+let combatText=false;try{combatText=localStorage.getItem('spinbreak-combat-text')==='1';}catch{}
+const textToggle=$('combatText');function applyCombatText(){document.body.classList.toggle('combat-text-off',!combatText);if(textToggle)textToggle.checked=combatText;if(!combatText){els.impactBanner.classList.remove('show');els.eventToast.classList.remove('show');}}applyCombatText();textToggle?.addEventListener('change',()=>{combatText=textToggle.checked;try{localStorage.setItem('spinbreak-combat-text',combatText?'1':'0');}catch{}applyCombatText();});
 const timeline=new window.SPINBREAK_SYNC.Timeline(160);
 const pendingEvents=[];let resultTimer=null,shownRound=null;
+let practiceCatalog=null,practicePending=false,practicePendingTimer=null,rematchPending=false,rematchTimer=null,lastRail=false,railReadyAt=null,lessonAttempt=null;
+function clearRematch(){rematchPending=false;clearTimeout(rematchTimer);}
+const rivalDuel=()=>!!room&&!room.practice&&['colosseum','vortex'].includes(room.arena)&&room.players.length===1&&room.bots===1;
+function requestRematch(immediate=false,route=null){if(rematchPending||status!=='online'||room?.practice||room?.host!==ownId||room?.status!=='results')return;rematchPending=true;els.btnAgain.disabled=true;const action=$('dynamicOverlayBtn');if(action){action.disabled=true;action.textContent=immediate?'正在開始下一局':'正在返回大廳';}const alt=$('duelAlternate');if(alt)alt.disabled=true;send({t:'again',...(immediate===true&&rivalDuel()?{immediate:true,route}:{})});rematchTimer=setTimeout(()=>{clearRematch();renderLobby();if(room?.status==='results'){gameOverShown=false;showResults(room.results);}showMsg('尚未收到再戰確認，請重試。','error');},4000);}
+function practiceBusy(value){practicePending=value;clearTimeout(practicePendingTimer);if(value)practicePendingTimer=setTimeout(()=>{practicePending=false;renderPractice();},4000);}
+function requestPractice(mode){if(practicePending||waitForResume||status!=='online'||!practiceCatalog||room&&!room.practice)return;practiceBusy(true);send({t:'practice_start',mode,name:els.playerName.value});renderPractice();}
+function requestPracticeExit(){if(practicePending||!room?.practice||status!=='online')return;practiceBusy(true);send({t:'practice_exit'});renderPractice();}
+function reportPracticeTarget(id){if(room?.practice&&room.status==='playing')send({t:'practice_target',targetId:id});}
+function renderPractice(){const panel=$('practicePanel');if(!panel)return;const active=!!room?.practice,available=!!practiceCatalog&&status==='online';panel.hidden=!!room&&!active;
+ $('practiceRoutes').hidden=active&&room.status==='playing';$('practiceActions').hidden=!active;$('practiceIntro').hidden=active;
+ $('practiceCentral').disabled=!available||practicePending;$('practiceSide').disabled=!available||practicePending;$('practiceRetry').disabled=!available||practicePending;$('practiceExit').disabled=practicePending||status!=='online';
+ const p=(room?.status==='playing'&&latest?.round===room?.round&&latest?.practice?.progress)||room?.practice?.progress;
+ const cfg=active?room.practice.launch:practiceCatalog?.side,mode=room?.practice?.mode,compare=mode==='side-angle'||mode==='side-ready';
+ const line=active?(mode==='side-angle'?'側邊／等角度':mode==='side-ready'?'側邊／冷卻即撞':mode==='side'?'側邊弧線':'中央切入')+' · '+cfg.power+'% / '+cfg.angle+'°':practiceCatalog?'固定緋焰鳳凰 7-B／TA／AL，'+practiceCatalog.seconds+' 秒，導槽練習 '+practiceCatalog.rivalCount+' 位巡航對手，不記勝負。':'發射練習尚未就緒；一般對戰不受影響。';
+ $('practiceTitle').textContent=active?'發射練習 · '+line:'發射路線練習';
+ const duelLesson=active&&mode==='side'&&room.bots===1;
+ let message=duelLesson?(!p?'等待開場':room.status==='results'?(p.complete?'完成：回場後已與 A 實際接觸。':'尚未完成，可重試。'):p.complete?'已與 A 實際接觸。':targetId!==p.goalTarget?'TAB／點選 A 鎖定；灰色等待；青色短線準備；金色箭頭由內側指向 A 時衝鋒。':p.railExit==null?'沿導槽回場；灰色等待；青色短線準備；金色箭頭由內側指向 A 時衝鋒。':'已回場。灰色等待；青色短線準備；金色箭頭由內側指向 A 時衝鋒。'):active?(compare?(room.status==='results'?'本次對照已結束；不必出界。可重試或換另一種出手方式。':p?.railExit!=null?(mode==='side-angle'?'回場後，觀察自己、對手與缺口是否同向，再自行選擇衝鋒時機。':'回場後，選定對手，衝鋒可用就按。'):'先觀察自主巡航，兩種策略都在首次回場後開始衝鋒。'):(!p?'等待開場':p.complete?'完成：回場後，已與指定對手實際接觸。':room.status==='results'?'本次練習未完成，可重試或換路線。':p.railExit!==null?'已回場：等對手到缺口內側，從靠中央的一側衝鋒。':p.railEntry!==null?'已進入回場道，等待返回場內。':'沿導槽向內箭紋觀察回場；先不要衝鋒。')):line;
+ if(duelLesson&&p){
+  const attempt=lessonAttempt?.key===room.code+':'+room.round?lessonAttempt:null;
+  if(attempt){const charge=p.charges[attempt.acceptedBefore],settled=room.status==='results'||!!charge&&latest?.time>=charge.at+.76;
+   const phase=attempt.phase==='strike'?'金色時出手':attempt.phase==='prepare'?'準備時出手，偏早':attempt.phase==='wait'?(attempt.sawStrike?'金色已消失，偏晚':'尚未對線，偏早'):'未鎖定或未看見有效標記';
+   if(!p.complete&&(attempt.blocked||settled))message=phase+'；'+(attempt.blocked||(!charge?'未確認衝鋒被接受':charge.contact?'已接觸':'衝鋒已接受，未接觸 A'))+'。可重試。';
+  }
+ }
+ if($('practiceStatus').textContent!==message)$('practiceStatus').textContent=message;
+ if(active&&room.status==='results'&&p){
+  const rows=room.practice.comparison||{},a=rows['side-angle'],b=rows['side-ready'];
+  const describe=(label,x)=>label+'：'+x.afterReturn+' 次回場後衝鋒／'+x.paired+' 次指定對手接觸／'+x.heavy+' 次重擊／'+(x.chargeGateExits||0)+' 次衝鋒相關門口出界';
+  const equal=a&&b&&a.initial&&b.initial?JSON.stringify(a.initial)===JSON.stringify(b.initial):null;
+  $('practiceReport').textContent=compare?([a&&describe('等角度',a),b&&describe('冷卻即撞',b),equal===null?'完成兩種策略即可對照。':equal?'開局物理快照一致；接觸統計為衝鋒後 0.75 秒內同一對手的實際事件，不代表單次命中必然由衝鋒造成。':'初始快照不一致，不能直接比較。'].filter(Boolean).join(' ｜ ')):(p.complete?'已完成指定對手接觸。':'未完成指定對手接觸，可重試。')+' 回場後指定對手接觸 '+p.charges.filter(c=>c.afterReturn&&c.explicit&&c.contact&&(!p.goalTarget||c.id===p.goalTarget)).length+' 次；衝鋒相關門口出界 '+(p.chargeGateExits||0)+' 次。';
+ }else $('practiceReport').textContent='';
+ $('practiceAngle').disabled=!available||practicePending;$('practiceReady').disabled=!available||practicePending;
+ if(practiceCatalog){$('practiceCentral').textContent='中央切入 '+practiceCatalog.central.angle+'°';$('practiceSide').textContent='導槽回場練習';}
+ const locked=active;for(const id of ['bladeSelect','ratchetSelect','bitSelect','coreSelect','paintSelect','paintReset','presetSave','presetLoad','launchPower','launchAngle','launchLane'])els[id].disabled=locked;
+ if(!active&&status==='online'&&boot?.state.catalog==='ready'){els.btnCreate.disabled=false;els.btnJoin.disabled=false;}
+ if(active){for(const id of ['btnCreate','btnJoin','btnCopy','btnShare','arenaSelect','chaosSelect','botCount','btnStart','btnAgain'])els[id].disabled=true;els.btnAgain.classList.add('hidden');els.btnStart.classList.add('hidden');els.lobbyHeading.textContent='私人發射練習';els.participants.querySelectorAll('.participant .p-tag').forEach((e,i)=>{if(i>0)e.textContent='CRUISE';});}
+}
+function syncPracticeMember(){const mine=room?.players?.find(p=>p.id===ownId);if(!mine)return;selected=mine.top;build=mine.build;launch=mine.launch;syncGarageControls();renderBuildOptions();renderRoster();renderProfile();}
+for(const [id,fn] of [['practiceCentral',()=>requestPractice('central')],['practiceSide',()=>requestPractice('side')],['practiceAngle',()=>requestPractice('side-angle')],['practiceReady',()=>requestPractice('side-ready')],['practiceRetry',()=>requestPractice(room?.practice?.mode||'side')],['practiceExit',requestPracticeExit]])$(id)?.addEventListener('click',fn);
 function presentationState(){return timeline.sample()||latest;}
 function showSyncedEvents(){
  const now=Date.now(),visualTime=timeline.visualTime;
  for(let i=0;i<pendingEvents.length;){const x=pendingEvents[i];
-  if(x.round===timeline.round&&(visualTime+0.005>=x.at||now-x.receivedAt>850)){
+  if(x.round===timeline.round&&visualTime+0.005>=x.at){
    pendingEvents.splice(i,1);handleEvent(x);
-  }else if(now-x.receivedAt>1500||x.round!==timeline.round){pendingEvents.splice(i,1);}else i++;
+  }else if(timeline.round!==null&&x.round!==timeline.round&&now-x.receivedAt>1500){pendingEvents.splice(i,1);}else i++;
  }
 }
 const storageKey='spinbreak-session-v2';
-let reconnectTimer=null,everConnected=false,waitForResume=false,lastServerSeen=Date.now();
+let reconnectTimer=null,everConnected=false,waitForResume=false,lastServerSeen=Date.now(),helloTimer=null,connectTimer=null,helloSocket=null;
+const boot=window.SPINBREAK_BOOT;const bootUpdate=v=>boot?.update(v);
+const touchDevice=()=>navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches||matchMedia('(max-width: 720px)').matches||matchMedia('(max-width: 950px) and (max-height: 520px)').matches;
+// A suggestion is acknowledged only by an actual dismissal or rotation while visible.
+// A room transition must never silently record an acknowledgement.
+let portraitHintSeen=false,wasPlaying=false,hintRound=null,hintDecision='idle';
+const hintHistory=[];
+try{portraitHintSeen=localStorage.getItem('spinbreak-portrait-hint-v2')==='1'}catch{}
+function hintState(){return {round:room?.round??null,code:room?.code??null,status:room?.status??null,ownId,orientation:innerWidth>=innerHeight?'landscape':'portrait',seen:portraitHintSeen,decision:hintDecision,visible:!$('rotateHint').hidden,hintRound};}
+function traceHint(reason,extra={}){hintHistory.push({at:performance.now(),reason,...hintState(),...extra});if(hintHistory.length>64)hintHistory.shift();}
+window.SPINBREAK_ENTRY_DIAGNOSTICS=()=>({state:hintState(),history:hintHistory.map(x=>({...x}))});
+function setHint(show,reason){const el=$('rotateHint');if(el.hidden===!show)return;el.hidden=!show;traceHint(reason);}
+function acknowledgeHint(reason){portraitHintSeen=true;try{localStorage.setItem('spinbreak-portrait-hint-v2','1')}catch{}hintDecision=reason;setHint(false,reason);traceHint('acknowledged');}
+function applyOrientation(){
+ const touch=touchDevice(),landscape=innerWidth>=innerHeight;
+ document.body.classList.toggle('touch-device',touch);
+ if(!wasPlaying||room?.status!=='playing')return;
+ if(!$('rotateHint').hidden&&(!touch||landscape)){if(touch&&landscape)acknowledgeHint('rotated');else{hintDecision='not-touch';setHint(false,'not-touch');}}
+}
+// Entry layout is a synchronous DOM operation, independent of GPU/rAF cadence.
+// The desktop battle column is pinned by CSS; scrolling is only a fallback
+// for non-playing screens (results). Do not defer focus until a rendered frame.
+function bringBattleIntoView(){
+ const frame=els.stageFrame;
+ if(!touchDevice()&&room?.status!=='playing')document.querySelector('.stage-col').scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+ frame.focus({preventScroll:true});
+}
+function entryBounds(reason){
+ const r=els.stageFrame.getBoundingClientRect(),col=document.querySelector('.stage-col').getBoundingClientRect();
+ traceHint(reason,{stage:{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height},column:{top:col.top,bottom:col.bottom},viewport:[innerWidth,innerHeight],scrollY,full:r.top>=-1&&r.bottom<=innerHeight+1&&r.left>=-1&&r.right<=innerWidth+1&&r.height>0,renderer:!!window.SPIN3D_READY});
+}
+function updateBattleLayout(playing){
+ const roundKey=playing?room?.code+':'+room?.round:null,newRound=playing&&(!wasPlaying||hintRound!==roundKey);
+ document.body.classList.toggle('round-playing',playing);
+ if(newRound){
+   hintRound=roundKey;lastHudUpdate=-Infinity;
+   hintDecision=!touchDevice()?'not-touch':portraitHintSeen?'already-acknowledged':innerWidth>=innerHeight?'landscape-at-entry':'offered';
+   wasPlaying=true;applyOrientation();setHint(hintDecision==='offered','round-entry');traceHint('round-entry-decision');
+   bringBattleIntoView();entryBounds('entry-layout-sync');
+ }else if(!playing){
+   if(wasPlaying){hintDecision='round-ended';setHint(false,'round-ended');traceHint('round-ended');if(room?.status==='results')requestAnimationFrame(()=>{if(room?.status==='results')bringBattleIntoView();});}
+   wasPlaying=false;hintRound=null;
+ }else applyOrientation();
+}
+$('continuePortrait').addEventListener('click',e=>{
+ if(room?.status!=='playing'||$('rotateHint').hidden)return;
+ traceHint('dismiss-click',{trusted:e.isTrusted});acknowledgeHint('dismissed');els.stageFrame.focus({preventScroll:true});
+});
+window.addEventListener('resize',()=>{applyOrientation();traceHint('resize');},{passive:true});applyOrientation();
 const queryRoom=(new URLSearchParams(location.search).get('room')||'').slice(0,5).toUpperCase();
 const saveSession=(token,code)=>{try{sessionStorage.setItem(storageKey,JSON.stringify({token,code}));}catch{}};
 const readSession=()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)||'null');}catch{return null;}};
 const clearSession=()=>{try{sessionStorage.removeItem(storageKey);}catch{}};
-try{const previousName=localStorage.getItem('spinbreak-player-name');if(previousName)els.playerName.value=previousName;const b=JSON.parse(localStorage.getItem('spinbreak-build-v4')||'null');if(b?.top)selected=b.top;if(b?.ratchet)build.ratchet=b.ratchet;if(b?.bit)build.bit=b.bit;if(/^#[0-9a-f]{6}$/i.test(b?.paint||''))build.paint=b.paint;const l=JSON.parse(localStorage.getItem('spinbreak-launch-v9')||'null');if(l)launch={power:Math.max(55,Math.min(100,+l.power||85)),angle:Math.max(-40,Math.min(40,+l.angle||0)),lane:[-1,0,1].includes(+l.lane)?+l.lane:0};}catch{}
+try{const previousName=localStorage.getItem('spinbreak-player-name');if(previousName)els.playerName.value=previousName;const b=JSON.parse(localStorage.getItem('spinbreak-build-v4')||'null');if(b?.top)selected=b.top;if(b?.ratchet)build.ratchet=b.ratchet;if(b?.bit)build.bit=b.bit;if(b?.core)build.core=b.core;if(/^#[0-9a-f]{6}$/i.test(b?.paint||''))build.paint=b.paint;const l=JSON.parse(localStorage.getItem('spinbreak-launch-v9')||'null');if(l)launch={power:Math.max(55,Math.min(100,+l.power||85)),angle:Math.max(-40,Math.min(40,+l.angle||0)),lane:[-1,0,1].includes(+l.lane)?+l.lane:0};}catch{}
 const input={charge:false,burst:false};let targetId=null;
-window.SPINBREAK_3D_BRIDGE={getState:()=>{const visual=presentationState();showSyncedEvents();return {latest:visual,room,tops,parts,selected,build,launch,ownId,targetId};},setTarget:id=>{if(latest?.fighters?.some(p=>p.id===id&&p.alive&&id!==ownId)){targetId=id;notify('鎖定 '+latest.fighters.find(p=>p.id===id).name);updateChargeUI();}}};
+const aimKeys=new Set(),aimMap={arrowright:[1,0],d:[1,0],arrowleft:[-1,0],a:[-1,0],arrowup:[0,-1],w:[0,-1],arrowdown:[0,1],s:[0,1]};let aimTouch=null,chargeGesture=null,suppressChargeClick=0;
+const compass=(x,y)=>Math.hypot(x,y)>.1?(Math.round(Math.atan2(y,x)/(Math.PI/4))+8)%8:null;
+function aimSelection(){if(aimTouch!==null)return aimTouch;let x=0,y=0;for(const k of aimKeys){x+=aimMap[k][0];y+=aimMap[k][1];}return compass(x,y);}
+const clearAim=()=>{aimKeys.clear();aimTouch=null;chargeGesture=null;};
+window.addEventListener('blur',clearAim);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAim();});
+window.SPINBREAK_3D_BRIDGE={getMeta:()=>({latest,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection()}),getState:()=>{const visual=presentationState();showSyncedEvents();return {latest:visual,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection()};},setTarget:id=>{if(latest?.fighters?.some(p=>p.id===id&&p.alive&&id!==ownId)){targetId=id;reportPracticeTarget(id);notify('鎖定 '+latest.fighters.find(p=>p.id===id).name);updateChargeUI();}}};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const hypot=(x,y)=>Math.hypot(x,y);
 const escapeHTML = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -40,17 +137,19 @@ const send=obj=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(obj));};
 function network(){
  if(ws&&(ws.readyState===WebSocket.OPEN||ws.readyState===WebSocket.CONNECTING))return;
  const scheme=location.protocol==='https:'?'wss:':'ws:';
- status='connecting';netUI();clearTimeout(reconnectTimer);
- let sock;try{sock=new WebSocket(`${scheme}//${location.host}/ws`);}catch{status='offline';netUI();reconnectTimer=setTimeout(network,2300);return;}
+ status='connecting';netUI();clearTimeout(reconnectTimer);clearTimeout(helloTimer);clearTimeout(connectTimer);helloSocket=null;bootUpdate({network:'connecting',catalog:'waiting',detail:'正在連接多人伺服器。'});
+ let sock;try{sock=new WebSocket(`${scheme}//${location.host}/ws`);}catch{status='offline';netUI();bootUpdate({network:'offline',detail:'無法建立 WebSocket。請確認網路並重試。'});reconnectTimer=setTimeout(network,2300);return;}
  ws=sock;
- sock.onopen=()=>{if(ws!==sock)return;status='online';everConnected=true;lastServerSeen=Date.now();netUI();send({t:'ping',sentAt:Date.now()});};
- sock.onclose=()=>{if(ws!==sock)return;status='offline';netUI();if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
+ connectTimer=setTimeout(()=>{if(ws===sock&&sock.readyState===WebSocket.CONNECTING){bootUpdate({network:'offline',detail:'伺服器握手逾時，正在自動重試。'});sock.close();}},10000);
+ sock.onopen=()=>{if(ws!==sock)return;clearTimeout(connectTimer);status='online';everConnected=true;lastServerSeen=Date.now();netUI();bootUpdate({network:'socket',detail:'WebSocket 已連線，等待陀螺及零件資料。'});send({t:'ping',sentAt:Date.now()});helloTimer=setTimeout(()=>{if(ws!==sock||helloSocket===sock)return;bootUpdate({detail:'伺服器未送達陀螺資料，重新請求選單。'});send({t:'catalog'});helloTimer=setTimeout(()=>{if(ws===sock&&helloSocket!==sock){bootUpdate({detail:'陀螺資料仍未到達，正在重連。'});sock.close();}},5000);},3500);};
+ sock.onclose=()=>{if(ws!==sock)return;clearTimeout(helloTimer);clearTimeout(connectTimer);status='offline';clearRematch();renderLobby();netUI();bootUpdate({network:'offline',detail:'伺服器連線已中斷，正在重試。'});if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
  else if(!everConnected)showMsg('伺服器啟動中，正在自動重試…','error');
  reconnectTimer=setTimeout(network,2300);
  };
- sock.onerror=()=>{};
- sock.onmessage=e=>{if(ws!==sock)return;lastServerSeen=Date.now();try{onMessage(JSON.parse(e.data));}catch(err){console.error(err);}};
+ sock.onerror=()=>{if(ws===sock)bootUpdate({network:'offline',detail:'WebSocket 連線錯誤，將自動重試。'});};
+ sock.onmessage=e=>{if(ws!==sock)return;lastServerSeen=Date.now();let m;const begin=performance.now();try{m=JSON.parse(e.data);const parsed=performance.now();perf?.mark('networkJSON',parsed-begin);onMessage(m);perf?.mark(m.t==='tick'?'networkTickHandler':'networkEventHandler',performance.now()-parsed);}catch(err){console.error(err);if(m?.t==='hello')bootUpdate({catalog:'failed',detail:'陀螺選單初始化錯誤：'+String(err.message).slice(0,100),error:String(err.message)});}finally{perf?.mark('networkTotal',performance.now()-begin);}};
 }
+boot?.setRetry(()=>{clearTimeout(reconnectTimer);clearTimeout(helloTimer);clearTimeout(connectTimer);const old=ws;ws=null;try{old?.close()}catch{}network();});
 function inviteOverlay(){
  if(!queryRoom)return;
  els.roomInput.value=queryRoom;
@@ -59,19 +158,21 @@ function inviteOverlay(){
 }
 function netUI(){els.netState.textContent=({online:'伺服器已連線',offline:'伺服器未連線',connecting:'正在連線'})[status];els.netDot.className='live-dot '+(status==='online'?'online':status==='offline'?'offline':'');}
 function onMessage(m){switch(m.t){
- case 'hello':ownId=m.id;tops=m.tops;arenas=m.arenas;parts=m.parts||parts;if(!tops.some(t=>t.id===selected))selected='phoenix';renderBuildOptions();renderRoster();renderProfile();renderArenaOptions();{const old=readSession();if(old?.token&&(!queryRoom||old.code===queryRoom)){waitForResume=true;send({t:'resume',token:old.token});}else{waitForResume=false;inviteOverlay();}}return;
- case 'resume_failed':waitForResume=false;clearSession();timeline.reset();pendingEvents.length=0;room=null;latest=null;renderLobby();if(queryRoom)inviteOverlay();else showOverlay('準備進入戰場','點擊建立房間，即可與 AI 練習或邀請朋友','立即開始對戰',()=>els.btnCreate.click());return;
- case 'joined':ownId=m.id;room=m.room;waitForResume=false;{const mine=room.players.find(p=>p.id===ownId);if(mine){selected=mine.top;build=mine.build||build;launch=mine.launch||launch;syncGarageControls();renderBuildOptions();renderRoster();renderProfile();}}if(m.token)saveSession(m.token,room.code);if(m.resumed){timeline.reset();pendingEvents.length=0;}if(!m.resumed){timeline.reset();pendingEvents.length=0;latest=null;vis={};trails={};particles=[];logEntries=[];gameOverShown=false;targetId=null;}renderLobby();
- if(room.status==='lobby'){showOverlay(m.resumed?'歡迎回到競技場！':'集結！準備開戰','分享邀請連結給朋友，所有玩家選好陀螺後由房主開戰',room.host===ownId?'開始戰鬥':'等待房主開始',()=>room?.host===ownId?send({t:'start'}):notify('等待房主開始戰鬥'));}
- else if(room.status==='playing')hideOverlay();
+ case 'hello':if(helloSocket===ws&&boot?.state.catalog==='ready')return;helloSocket=ws;clearTimeout(helloTimer);bootUpdate({network:'ready',catalog:'loading',helloCount:(boot?.state.helloCount||0)+1,detail:'正在建立陀螺及零件選單。'});if(!Array.isArray(m.tops)||m.tops.length!==12||!Array.isArray(m.arenas)||!m.parts?.cores||!m.parts?.ratchets||!m.parts?.bits)throw Error('伺服器選單資料不完整');ownId=m.id;tops=m.tops;arenas=m.arenas;parts=m.parts||parts;practiceCatalog=m.practice||null;renderPractice();if(!tops.some(t=>t.id===selected))selected='phoenix';renderBuildOptions();renderRoster();renderProfile();renderArenaOptions();bootUpdate({catalog:'ready',topCount:tops.length,detail:''});{const old=readSession();if(old?.token&&(!queryRoom||old.code===queryRoom)){waitForResume=true;send({t:'resume',token:old.token});}else{waitForResume=false;inviteOverlay();}}return;
+ case 'resume_failed':clearRematch();waitForResume=false;clearSession();timeline.reset();pendingEvents.length=0;room=null;latest=null;renderLobby();if(queryRoom)inviteOverlay();else showOverlay('準備進入戰場','點擊建立房間，即可與 AI 練習或邀請朋友','立即開始對戰',()=>els.btnCreate.click());return;
+ case 'joined':ownId=m.id;room=m.room;clearRematch();practiceBusy(false);waitForResume=false;{const mine=room.players.find(p=>p.id===ownId);if(mine){selected=mine.top;build=mine.build||build;launch=mine.launch||launch;syncGarageControls();renderBuildOptions();renderRoster();renderProfile();}}if(m.token)saveSession(m.token,room.code);if(m.resumed){timeline.reset();pendingEvents.length=0;}if(!m.resumed){timeline.reset();pendingEvents.length=0;latest=null;vis={};trails={};particles=[];logEntries=[];gameOverShown=false;targetId=null;}renderLobby();
+ if(room.practice){hideOverlay();}else if(room.status==='lobby'){showOverlay(m.resumed?'歡迎回到競技場！':'集結！準備開戰','分享邀請連結給朋友，所有玩家選好陀螺後由房主開戰',room.host===ownId?'開始戰鬥':'等待房主開始',()=>room?.host===ownId?send({t:'start'}):notify('等待房主開始戰鬥'));}
+ else if(room.status==='playing')hideOverlay();else if(room.status==='results'){gameOverShown=false;showResults(room.results);}
  showMsg((m.resumed?'已恢復連線：':'已進入房間：')+room.code,'success');return;
- case 'room':{const oldStatus=room?.status,oldRound=room?.round;room=m.room;if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;}if(room.status==='playing'&&oldRound!==room.round){timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;}renderLobby();if(room.status==='playing')hideOverlay();return;}
- case 'tick':if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){renderAnomaly();els.gameTimer.textContent=formatTime(90-m.time);els.roundState.textContent='BATTLE LIVE';renderScores();renderHud();updateChargeUI();}return;
+ case 'room':{const oldStatus=room?.status,oldRound=room?.round,wasPractice=!!room?.practice;room=m.room;if(rematchPending&&room.status!=='results')clearRematch();if(wasPractice||room.practice){practiceBusy(false);syncPracticeMember();}if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}if(room.status==='playing'&&oldRound!==room.round){const mine=room.players.find(p=>p.id===ownId);if(mine?.launch){launch={...mine.launch};syncGarageControls();}clearAim();timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;targetId=null;lastRail=false;railReadyAt=null;lessonAttempt=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}renderLobby();if(room.status==='playing')hideOverlay();else if(wasPractice&&!room.practice)showOverlay('準備正式對戰','保留練習配裝與發射設定；三 AI、關閉異變。','開始戰鬥',()=>els.btnStart.click());else if(oldStatus==='results'&&room.status==='lobby'&&!room.practice){clearTimeout(resultTimer);gameOverShown=false;showOverlay('再戰準備','房間、配裝及發射設定已保留。','開始下一局',()=>els.btnStart.click());}return;}
+ case 'tick':if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){const first=lastHudUpdate===-Infinity;refreshBattleHUD();if(first)entryBounds('entry-first-tick-hud');}}}return;
+ case 'charge_ack':if(room?.code===m.code&&room?.round===m.round){if(railPrepRequest?.id===m.requestId){if(m.prepared)railPrepRequest.until=m.expiresAt;else railPrepRequest=null;}chargeStatus({...m,status:m.prepared?'prepared':m.cancelled?'cancelled':m.accepted?'accepted':'rejected'});}return;
  case 'event':if(m.kind==='start'){handleEvent(m);return;}if(Number.isFinite(m.at)&&Number.isFinite(m.round)){pendingEvents.push({...m,receivedAt:Date.now()});}else handleEvent(m);return;
- case 'result':clearTimeout(resultTimer);resultTimer=setTimeout(()=>showResults(m.results),Math.max(280,timeline.delayMs+140));return;
- case 'error':showMsg(m.msg,'error');notify(m.msg);if(queryRoom&&!room)inviteOverlay();return;
+ case 'result':clearTimeout(resultTimer);resultTimer=setTimeout(()=>{if(room?.round===m.round&&room.status==='results')showResults(m.results);},room?.arena==='colosseum'?Math.max(1100,timeline.delayMs+140):Math.max(280,timeline.delayMs+140));return;
+ case 'error':practiceBusy(false);if(rematchPending){clearRematch();renderLobby();if(room?.status==='results'){gameOverShown=false;showResults(room.results);}}renderPractice();showMsg(m.msg,'error');notify(m.msg);if(queryRoom&&!room)inviteOverlay();return;
  case 'pong':timeline.pong(m);return;
 }}
+function refreshBattleHUD(){const t=performance.now();lastHudUpdate=t;hudPending=false;renderAnomaly();const timer=formatTime((room?.practice?.seconds||90)-latest.time);if(els.gameTimer.textContent!==timer)els.gameTimer.textContent=timer;if(els.roundState.textContent!=='BATTLE LIVE')els.roundState.textContent='BATTLE LIVE';renderScores();renderHud();updateChargeUI();if(room?.practice)renderPractice();perf?.mark('battleHUD',performance.now()-t);}
 function renderAnomaly(){
  const a=latest?.anomaly;
  if(!els.anomalyStatus)return;
@@ -82,61 +183,90 @@ function renderAnomaly(){
 }
 function formatTime(secs){secs=Math.ceil(Math.max(0,secs));return `${String(Math.floor(secs/60)).padStart(2,'0')}:${String(secs%60).padStart(2,'0')}`;}
 function topMarkup(t){return `<div class="top-disc" style="--base:${t.color};--highlight:${t.accent};--glow:${t.color}"><div class="disc-shadow"></div><div class="disc-body"></div></div>`;}
-function renderRoster(){els.roster.innerHTML=tops.filter(t=>filter==='全部'||t.type===filter).map(t=>`<button class="top-card ${t.id===selected?'active':''}" data-top="${t.id}" title="${t.name} · ${t.skill}"><span class="card-type">${t.type}型</span>${topMarkup(t)}<div class="card-name">${t.name}</div><div class="card-detail">${t.skill}</div></button>`).join('');for(const card of els.roster.querySelectorAll('[data-top]'))card.addEventListener('click',()=>{if(room?.status==='playing'){notify('對戰中無法更換陀螺');return;}selected=card.dataset.top;els.bladeSelect.value=selected;syncGarageControls();renderRoster();renderProfile();saveBuild();if(room)send({t:'set',top:selected,build,launch,name:els.playerName.value});});}
+function renderRoster(){els.roster.innerHTML=tops.filter(t=>filter==='全部'||t.type===filter).map(t=>`<button class="top-card ${t.id===selected?'active':''}" data-top="${t.id}" title="${t.name} · ${t.skill}"><span class="card-type">${t.type}型</span>${topMarkup(t)}<div class="card-name">${t.name}</div><div class="card-detail">${t.skill}</div></button>`).join('');for(const card of els.roster.querySelectorAll('[data-top]'))card.addEventListener('click',()=>{if(room?.status==='playing'||room?.practice){notify('對戰或固定配裝練習中無法更換陀螺');return;}selected=card.dataset.top;els.bladeSelect.value=selected;syncGarageControls();renderRoster();renderProfile();saveBuild();if(room)send({t:'set',top:selected,build,launch,name:els.playerName.value});});}
 function saveBuild(){try{localStorage.setItem('spinbreak-build-v4',JSON.stringify({top:selected,...build}));}catch{}}
 function partName(group,id){return parts[group].find(p=>p.id===id)?.name||id;}
 function partCode(group,id){return parts[group].find(p=>p.id===id)?.code||id;}
 function renderBuildOptions(){
  els.bladeSelect.innerHTML=tops.map(t=>`<option value="${t.id}">${t.name} · ${t.type}</option>`).join('');
- for(const [el,group] of [[els.ratchetSelect,'ratchets'],[els.bitSelect,'bits']])el.innerHTML=parts[group].map(p=>`<option value="${p.id}">${p.code} · ${p.name}</option>`).join('');
+ for(const [el,group] of [[els.ratchetSelect,'ratchets'],[els.bitSelect,'bits'],[els.coreSelect,'cores']])el.innerHTML=(parts[group]||[]).map(p=>`<option value="${p.id}">${p.code} · ${p.name}</option>`).join('');
  if(!parts.ratchets.some(p=>p.id===build.ratchet))build.ratchet='wide7';
- if(!parts.bits.some(p=>p.id===build.bit))build.bit='taper';
- els.bladeSelect.value=selected;els.ratchetSelect.value=build.ratchet;els.bitSelect.value=build.bit;syncGarageControls();updateBuildInfo();
+ if(!parts.bits.some(p=>p.id===build.bit))build.bit='taper';if(!(parts.cores||[]).some(p=>p.id===build.core))build.core='alloy';
+ els.bladeSelect.value=selected;els.ratchetSelect.value=build.ratchet;els.bitSelect.value=build.bit;els.coreSelect.value=build.core;syncGarageControls();updateBuildInfo();
 }
 function updateBuildInfo(){
- const r=parts.ratchets.find(p=>p.id===build.ratchet),b=parts.bits.find(p=>p.id===build.bit);
- els.buildInfo.innerHTML=`<strong>${escapeHTML(getTop(selected)?.name||'')} · ${escapeHTML(r?.code||'')} / ${escapeHTML(b?.code||'')}</strong><span>${escapeHTML(r?.desc||'')}<br>${escapeHTML(b?.desc||'')}<br>發射 ${launch.power}%／${launch.angle}°，${launch.lane===0?'中央':launch.lane<0?'偏左':'偏右'}路線</span>`;window.dispatchEvent(new Event('spinbreak-garage-change'));
+ const r=parts.ratchets.find(p=>p.id===build.ratchet),b=parts.bits.find(p=>p.id===build.bit),core=(parts.cores||[]).find(p=>p.id===build.core);
+ els.buildInfo.innerHTML=`<strong>${escapeHTML(getTop(selected)?.name||'')} · ${escapeHTML(r?.code||'')} / ${escapeHTML(b?.code||'')} / ${escapeHTML(core?.code||'')}</strong><span>${escapeHTML(r?.desc||'')}<br>${escapeHTML(b?.desc||'')}<br>${escapeHTML(core?.desc||'')} · 核心質量 ${core?.mass??'—'}（設計值）<br>發射 ${launch.power}%／${launch.angle}°，${launch.lane===0?'中央':launch.lane<0?'偏左':'偏右'}路線</span>`;window.dispatchEvent(new Event('spinbreak-garage-change'));
 }
-for(const id of ['bladeSelect','ratchetSelect','bitSelect'])els[id].addEventListener('change',()=>{
- if(room?.status==='playing'){notify('戰鬥中無法修改零件');renderBuildOptions();return;}
- selected=els.bladeSelect.value;build={ratchet:els.ratchetSelect.value,bit:els.bitSelect.value,paint:build.paint};saveBuild();updateBuildInfo();renderRoster();renderProfile();
+for(const id of ['bladeSelect','ratchetSelect','bitSelect','coreSelect'])els[id].addEventListener('change',()=>{
+ if(room?.status==='playing'||room?.practice){notify('固定配裝練習或戰鬥中無法修改零件');renderBuildOptions();return;}
+ selected=els.bladeSelect.value;build={ratchet:els.ratchetSelect.value,bit:els.bitSelect.value,core:els.coreSelect.value,paint:build.paint};saveBuild();updateBuildInfo();renderRoster();renderProfile();
  if(room)send({t:'set',top:selected,build,launch,name:els.playerName.value});
 });
 function renderProfile(){const t=getTop(selected);if(!t)return;updateBuildInfo();els.topType.textContent=t.type+'型';els.bigTop.innerHTML=topMarkup(t);els.topName.textContent=t.name;els.topSkill.textContent='✦ 必殺技 · '+t.skill;els.topStats.innerHTML=[['攻擊','a'],['防禦','d'],['速度','s'],['續航','e']].map(([name,k])=>`<div class="stat"><span>${name}</span><div class="stat-track"><div class="stat-fill" style="width:${t[k]*12.5}%"></div></div><strong>${t[k]}</strong></div>`).join('');els.statTotal.textContent=`刀刃 ${t.a+t.d+t.s+t.e} 點 · ${partCode('ratchets',build.ratchet)} / ${partCode('bits',build.bit)}`;
 }
 // V8 / V9 launch configuration + offline garage presets.
+const OPENING_ROUTES=Object.freeze({central:{power:100,angle:35,lane:0},side:{power:100,angle:-30,lane:1}});
+const VORTEX_ROUTES=Object.freeze({bank:{power:100,angle:-35,lane:0},gap:{power:100,angle:0,lane:0}});
+const roomRoutes=()=>room?.arena==='vortex'?VORTEX_ROUTES:OPENING_ROUTES;
+const routeMode=()=>Object.keys(roomRoutes()).find(k=>Object.keys(roomRoutes()[k]).every(n=>launch[n]===roomRoutes()[k][n]))||'custom';
+const routeName=k=>({central:'中央 +35°',side:'側槽 −30°',bank:'借墩折返',gap:'穿過墩間'})[k]||'原發射';
+// True initial heading from physics3d.create, shown only as a short
+// engraving at the player's spawn. Never draw a predicted trajectory.
+function vortexLaunchPlate(angle){
+ const theta=-Math.PI/2+.48,x=1.92*Math.cos(theta)*40,y=1.92*Math.sin(theta)*40,h=.48+angle*Math.PI/180;
+ const dx=Math.cos(h),dy=Math.sin(h),nx=-dy,ny=dx;
+ const tick=[[-8,-8],[0,-8],[0,8],[-8,8]].map(([a,b])=>[x+a*dx+b*nx,y+a*dy+b*ny].join(',')).join(' ');
+ const mark=[[-1,-3],[66,-3],[66,3],[-1,3]].map(([a,b])=>[x+a*dx+b*nx,y+a*dy+b*ny].join(',')).join(' ');
+ return '<svg class="vortex-route-plate" viewBox="-246 -246 492 492" aria-hidden="true"><circle r="230" fill="#293438" stroke="#607075" stroke-width="5"/><path d="M225 44 A230 230 0 0 1 44 225 M-44 225 A230 230 0 0 1 -225 44 M-225 -44 A230 230 0 0 1 -44 -225 M44 -225 A230 230 0 0 1 225 -44" fill="none" stroke="#859395" stroke-width="15"/><path d="M-35 -225 H35 M-35 225 H35" stroke="#c1a16b" stroke-width="12" stroke-dasharray="10 7"/><path d="M-220 0 H-241 M220 0 H241" stroke="#8da7aa" stroke-width="24"/><g fill="#718084" stroke="#baa17c" stroke-width="4"><circle cx="-112" cy="-94" r="16.8"/><circle cx="112" cy="94" r="16.8"/><circle cx="-112" cy="94" r="15.2"/><circle cx="112" cy="-94" r="15.2"/></g><polygon points="'+tick+'" fill="#1a2225" stroke="#ead9b8" stroke-width="4"/><polygon points="'+mark+'" fill="#d8c49a"/><circle cx="'+x+'" cy="'+y+'" r="11" fill="#c16b49" stroke="#f0d7a6" stroke-width="4"/></svg>';
+}
+function syncOpeningRoute(){
+ const panel=$('launchRoutePanel'),select=$('launchRoute');if(!panel||!select)return;
+ const vortex=room?.arena==='vortex',visible=room?.status==='lobby'&&!room.practice&&(room.arena==='colosseum'||vortex&&rivalDuel());
+ panel.classList.toggle('hidden',!visible);select.disabled=!visible;
+ const mode=routeMode();
+ const choices=$('duelOpeningChoices'),kind=vortex?'vortex':'colosseum';
+ if(panel.dataset.arena!==kind){
+  panel.dataset.arena=kind;panel.querySelector('label').textContent=(vortex?'深淵漩渦':'王者競技場')+' · 起手路線';
+  select.innerHTML=vortex?'<option value="custom">自訂發射</option><option value="bank">借墩折返 · −35°</option><option value="gap">穿過墩間 · 0°</option>':'<option value="custom">自訂發射</option><option value="central">中央切入 · +35°</option><option value="side">側導槽迴旋 · −30°</option>';
+  choices.innerHTML=vortex?'<button type="button" data-route="bank" aria-pressed="false">'+vortexLaunchPlate(-35)+'<span><strong>借墩折返</strong><small>−35° · 朝東北墩</small></span></button><button type="button" data-route="gap" aria-pressed="false">'+vortexLaunchPlate(0)+'<span><strong>穿過墩間</strong><small>0° · 朝東側空隙</small></span></button>':'<button type="button" data-route="central" aria-pressed="false"><strong>中央切入</strong><small>+35° · 直接爭取接觸</small></button><button type="button" data-route="side" aria-pressed="false"><strong>側槽迴旋</strong><small>−30° · 外側回場角度</small></button>';
+ }
+ select.value=mode;if(choices){choices.classList.toggle('hidden',!visible||!rivalDuel());for(const b of choices.querySelectorAll('button')){b.classList.toggle('chosen',b.dataset.route===mode);b.setAttribute('aria-pressed',String(b.dataset.route===mode));}}select.classList.toggle('duel-native-hidden',visible&&rivalDuel());$('launchRouteHint').textContent=mode==='bank'?'100% · −35° · 中央道｜朝墩借力，可能較早折返，也可能被截。':mode==='gap'?'100% · 0° · 中央道｜朝兩墩空隙，保留外線；不保證避碰。':mode==='central'?'100% · +35° · 中央道｜向中央切入，爭取早期接觸。':mode==='side'?'100% · −30° · 右道｜向外側起步，嘗試入槽再回場。':'保留手動發射設定；兩條預設皆不保證路徑或命中。';
+}
 function syncGarageControls(){
  if(!els.launchPower)return;
  els.launchPower.value=String(launch.power);els.launchAngle.value=String(launch.angle);els.launchLane.value=String(launch.lane);
- els.launchPowerValue.textContent=launch.power+'%';els.launchAngleValue.textContent=launch.angle+'°';
+ els.launchPowerValue.textContent=launch.power+'%';els.launchAngleValue.textContent=launch.angle+'°';syncOpeningRoute();
  els.paintSelect.value=build.paint||getTop(selected)?.color||'#ff613f';
 }
 function applyGarage(){saveBuild();try{localStorage.setItem('spinbreak-launch-v9',JSON.stringify(launch));}catch{}
  syncGarageControls();updateBuildInfo();renderRoster();renderProfile();
  if(room?.status==='lobby')send({t:'set',top:selected,build,launch,name:els.playerName.value});
 }
-els.paintSelect.addEventListener('input',()=>{if(room?.status==='playing')return;build.paint=els.paintSelect.value;applyGarage();});
-els.paintReset.addEventListener('click',()=>{if(room?.status==='playing')return;build.paint=null;applyGarage();});
+els.paintSelect.addEventListener('input',()=>{if(room?.status==='playing'||room?.practice)return;build.paint=els.paintSelect.value;applyGarage();});
+els.paintReset.addEventListener('click',()=>{if(room?.status==='playing'||room?.practice)return;build.paint=null;applyGarage();});
 for(const id of ['launchPower','launchAngle','launchLane'])els[id].addEventListener('input',()=>{
- if(room?.status==='playing'){syncGarageControls();return;}
+ if(room?.status==='playing'||room?.practice){syncGarageControls();return;}
  launch={power:+els.launchPower.value,angle:+els.launchAngle.value,lane:+els.launchLane.value};applyGarage();
 });
+$('duelOpeningChoices').addEventListener('click',e=>{const b=e.target.closest('button[data-route]');if(!b||!rivalDuel()||room.status!=='lobby')return;$('launchRoute').value=b.dataset.route;$('launchRoute').dispatchEvent(new Event('change'));});
+$('launchRoute').addEventListener('change',()=>{if(room?.status!=='lobby'||room.practice||!(room.arena==='colosseum'||room.arena==='vortex'&&rivalDuel())){syncOpeningRoute();return;}const preset=roomRoutes()[$('launchRoute').value];if(preset){launch={...preset};applyGarage();}else syncOpeningRoute();});
 const presetStorage='spinbreak-presets-v9';
 function readPresets(){try{return JSON.parse(localStorage.getItem(presetStorage)||'{}')||{};}catch{return {};}}
 els.presetSave.addEventListener('click',()=>{const p=readPresets();p[els.presetSelect.value]={top:selected,build:{...build},launch:{...launch}};try{localStorage.setItem(presetStorage,JSON.stringify(p));notify('已儲存配裝 '+(+els.presetSelect.value+1));}catch{notify('瀏覽器無法儲存配裝');}});
-els.presetLoad.addEventListener('click',()=>{if(room?.status==='playing'){notify('請在下一回合換裝');return;}const p=readPresets()[els.presetSelect.value];if(!p){notify('這個欄位還沒有配裝');return;}if(tops.some(t=>t.id===p.top))selected=p.top;build={ratchet:p.build?.ratchet||'wide7',bit:p.build?.bit||'taper',paint:p.build?.paint||null};launch={power:+p.launch?.power||85,angle:+p.launch?.angle||0,lane:+p.launch?.lane||0};renderBuildOptions();applyGarage();notify('已套用配裝 '+(+els.presetSelect.value+1));});
+els.presetLoad.addEventListener('click',()=>{if(room?.status==='playing'||room?.practice){notify('請在一般房的下一回合換裝');return;}const p=readPresets()[els.presetSelect.value];if(!p){notify('這個欄位還沒有配裝');return;}if(tops.some(t=>t.id===p.top))selected=p.top;build={ratchet:p.build?.ratchet||'wide7',bit:p.build?.bit||'taper',core:p.build?.core||'alloy',paint:p.build?.paint||null};launch={power:+p.launch?.power||85,angle:+p.launch?.angle||0,lane:+p.launch?.lane||0};renderBuildOptions();applyGarage();notify('已套用配裝 '+(+els.presetSelect.value+1));});
 syncGarageControls();
 els.typeFilters.addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b)return;filter=b.dataset.filter;for(const x of els.typeFilters.querySelectorAll('[data-filter]'))x.classList.toggle('active',x===b);renderRoster();});
 function renderArenaOptions(){els.arenaSelect.innerHTML=arenas.map(a=>`<option value="${a.id}">${a.name}</option>`).join('');}
 function showMsg(s,type=''){els.roomMessage.textContent=s;els.roomMessage.className='room-message '+type;}
-function renderLobby(){els.stageFrame.classList.toggle('playing',room?.status==='playing');els.touchController?.classList.toggle('active',room?.status==='playing');const inRoom=!!room;const isHost=inRoom&&room.host===ownId;els.roomCode.textContent=room?.code||'-----';els.lobbyHeading.textContent=inRoom?(room.status==='lobby'?'挑戰者集結中':room.status==='playing'?'戰鬥進行中':'本局對戰結束'):'尚未加入房間';els.lobbyStatus.textContent=room?.status==='playing'?'FIGHT':room?.status==='results'?'RESULT':'WAITING';els.btnStart.disabled=!(isHost&&room.status==='lobby'&&room.players.length+room.bots>=2&&room.players.every(p=>p.connected!==false));els.btnStart.classList.toggle('hidden',!isHost||room.status!=='lobby');els.btnAgain.classList.toggle('hidden',!isHost||room.status!=='results');els.btnLeave.classList.toggle('hidden',!inRoom);els.arenaSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.value=room?.chaos===false?'off':'on';els.botCount.disabled=!isHost||room.status!=='lobby';els.btnCopy.disabled=!inRoom;els.btnShare.disabled=!inRoom;els.arenaSelect.value=room?.arena||'colosseum';els.arenaDescription.textContent=getArena(room?.arena)?.desc||'每座競技場都有不同的規則。';els.stageTitle.innerHTML=escapeHTML(getArena(room?.arena)?.name||'王者競技場')+' <span>· ARENA</span>';if(room){const maxBots=Math.max(0,4-room.players.length);els.botCount.innerHTML=Array.from({length:maxBots+1},(_,n)=>`<option value="${n}">${n} 位</option>`).join('');els.botCount.value=String(Math.min(room.bots,maxBots));}
+function renderLobby(){if(room?.status==='lobby'||!room){els.fightHud.innerHTML='';els.arenaRosterStatus.textContent='';}document.body.classList.toggle('pure-competition',room?.chaos===false);els.stageFrame.classList.toggle('playing',room?.status==='playing');els.touchController?.classList.toggle('active',room?.status==='playing');updateBattleLayout(room?.status==='playing');const inRoom=!!room;const isHost=inRoom&&room.host===ownId;els.roomCode.textContent=room?.code||'-----';els.lobbyHeading.textContent=inRoom?(room.status==='lobby'?'挑戰者集結中':room.status==='playing'?'戰鬥進行中':'本局對戰結束'):'尚未加入房間';els.lobbyStatus.textContent=room?.status==='playing'?'FIGHT':room?.status==='results'?'RESULT':'WAITING';els.btnStart.disabled=!(isHost&&room.status==='lobby'&&room.players.length+room.bots>=2&&room.players.every(p=>p.connected!==false));els.btnStart.classList.toggle('hidden',!isHost||room.status!=='lobby');els.btnAgain.disabled=!(isHost&&room.status==='results'&&!room.practice&&!rematchPending&&status==='online');els.btnAgain.classList.toggle('hidden',!isHost||room.status!=='results'||!!room.practice);els.btnLeave.classList.toggle('hidden',!inRoom);els.arenaSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.disabled=!isHost||room.status!=='lobby';els.chaosSelect.value=room?.chaos===false?'off':'on';els.botCount.disabled=!isHost||room.status!=='lobby';els.btnCopy.disabled=!inRoom;els.btnShare.disabled=!inRoom;els.arenaSelect.value=room?.arena||'colosseum';els.arenaDescription.textContent=getArena(room?.arena)?.desc||'每座競技場都有不同的規則。';els.stageTitle.innerHTML=escapeHTML(getArena(room?.arena)?.name||'王者競技場')+(rivalDuel()?' <span>· 宿敵對決 / 1V1</span>':' <span>· ARENA</span>');els.btnAgain.textContent=rivalDuel()?'返回大廳 · 調整對戰':'重新選角 / 再戰一場';if(room){const maxBots=Math.max(0,4-room.players.length);els.botCount.innerHTML=Array.from({length:maxBots+1},(_,n)=>`<option value="${n}">${n} 位</option>`).join('');els.botCount.value=String(Math.min(room.bots,maxBots));}
  els.participants.innerHTML=inRoom?room.players.map((p,i)=>{const t=getTop(p.top);return `<div class="participant"><span class="p-number">0${i+1}</span><div class="p-detail"><strong>${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</strong><small>${escapeHTML(t?.name||'未知陀螺')} · ${escapeHTML(partCode('ratchets',p.build?.ratchet))} / ${escapeHTML(partCode('bits',p.build?.bit))}${p.id===room.host?' · 房主':''}</small></div><span class="p-tag ${p.connected===false?'disconnected':''}">${p.connected===false?'重連中':'READY'}</span></div>`;}).join('')+Array.from({length:room.bots},(_,i)=>`<div class="participant"><span class="p-number">AI</span><div class="p-detail"><strong>AI 對手 #${i+1}</strong><small>自動選角 · 智慧對戰</small></div><span class="p-tag">CPU</span></div>`).join(''):'<div class="placeholder-person">◎ 建立房間，準備開戰</div>';
- if(room?.status==='lobby'){els.roundState.textContent='STANDBY';els.gameTimer.textContent='01:15';}if(room?.status==='results')els.roundState.textContent='FINISHED';updateRosterStatus();
+ if(room?.status==='lobby'){els.roundState.textContent='STANDBY';els.gameTimer.textContent='01:30';}if(room?.status==='results')els.roundState.textContent='FINISHED';updateRosterStatus();renderPractice();syncOpeningRoute();if(room?.status==='playing'&&hintRound===room.code+':'+room.round&&lastHudUpdate===-Infinity)entryBounds('entry-room-complete');
 }
-els.btnCreate.addEventListener('click',()=>{if(status!=='online'){showMsg('伺服器尚未連線','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'create',name:els.playerName.value,top:selected,build,launch});});
-els.btnJoin.addEventListener('click',()=>{const code=els.roomInput.value.toUpperCase().trim();if(code.length!==5){showMsg('請輸入五位房間代碼','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'join',code,name:els.playerName.value,top:selected,build,launch});});
+els.btnCreate.addEventListener('click',()=>{if(status!=='online'||boot?.state.catalog!=='ready'){showMsg('請先完成伺服器連線及陀螺選單載入','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'create',name:els.playerName.value,top:selected,build,launch});});
+els.btnJoin.addEventListener('click',()=>{if(status!=='online'||boot?.state.catalog!=='ready'){showMsg('請先完成伺服器連線及陀螺選單載入','error');return;}const code=els.roomInput.value.toUpperCase().trim();if(code.length!==5){showMsg('請輸入五位房間代碼','error');return;}try{localStorage.setItem('spinbreak-player-name',els.playerName.value);}catch{}send({t:'join',code,name:els.playerName.value,top:selected,build,launch});});
 els.roomInput.addEventListener('keydown',e=>{if(e.key==='Enter')els.btnJoin.click();});
-els.btnStart.addEventListener('click',()=>{if(!audioOn&&soundEngine){audioOn=soundEngine.enable();els.soundText.textContent=audioOn?'音效開':'音效關';}send({t:'start'});});els.btnAgain.addEventListener('click',()=>{send({t:'again'});gameOverShown=false;showOverlay('下一場，突破極限','重新選擇戰鬥陀螺與競技場，迎接下一場決戰','準備再戰',()=>send({t:'start'}));});els.btnLeave.addEventListener('click',()=>{send({t:'leave'});clearSession();room=null;latest=null;vis={};trails={};renderLobby();showOverlay('準備好燃燒鬥志了嗎？','建立房間即可與 AI 對戰，或邀請朋友加入 2～4 人競技','立即開始對戰',()=>els.btnCreate.click());});
+els.btnStart.addEventListener('click',()=>{els.btnStart.blur();if(!audioOn&&soundEngine){audioOn=soundEngine.enable();els.soundText.textContent=audioOn?'音效開':'音效關';}send({t:'start'});});els.btnAgain.addEventListener('click',()=>requestRematch());els.btnLeave.addEventListener('click',()=>{if(room?.practice){requestPracticeExit();return;}clearRematch();send({t:'leave'});clearSession();room=null;latest=null;vis={};trails={};renderLobby();showOverlay('準備好燃燒鬥志了嗎？','建立房間即可與 AI 對戰，或邀請朋友加入 2～4 人競技','立即開始對戰',()=>els.btnCreate.click());});
 els.arenaSelect.addEventListener('change',()=>send({t:'arena',id:els.arenaSelect.value}));els.chaosSelect.addEventListener('change',()=>send({t:'chaos',enabled:els.chaosSelect.value==='on'}));els.botCount.addEventListener('change',()=>send({t:'bots',count:+els.botCount.value}));els.playerName.addEventListener('change',()=>{if(room?.status==='lobby')send({t:'set',top:selected,build,launch,name:els.playerName.value});});
 function inviteLink(){const url=new URL(location.href);url.search='';url.hash='';url.searchParams.set('room',room.code);return url.toString();}
 async function copyInvite(){if(!room)return;const link=inviteLink();try{await navigator.clipboard.writeText(link);notify('邀請連結已複製，可傳給朋友');}catch{window.prompt('長按並複製這個邀請網址：',link);}}
@@ -147,14 +277,23 @@ els.btnShare.addEventListener('click',async()=>{
  await copyInvite();
 });
 if(queryRoom){els.roomInput.value=queryRoom;showMsg('已讀取朋友的邀請：'+queryRoom);}
-function showOverlay(title,subtitle,buttonText,action){els.centerOverlay.classList.remove('hidden');els.centerOverlay.innerHTML=`<div class="overlay-label">SPIN//BREAK ARENA</div><div class="overlay-heading">${title}</div><div class="overlay-sub">${subtitle}</div><button class="primary-btn big-btn" id="dynamicOverlayBtn">${buttonText} <span>↗</span></button>`;els.centerOverlay.querySelector('#dynamicOverlayBtn').onclick=action;}
+function showOverlay(title,subtitle,buttonText,action){els.centerOverlay.classList.remove('hidden');els.centerOverlay.classList.toggle('match-results',room?.status==='results');els.centerOverlay.classList.remove('duel-results');els.centerOverlay.innerHTML=`<div class="overlay-heading">${title}</div><div class="overlay-sub">${subtitle}</div><button class="primary-btn big-btn" id="dynamicOverlayBtn">${buttonText} <span>↗</span></button>`;els.centerOverlay.querySelector('#dynamicOverlayBtn').onclick=action;}
 function hideOverlay(){els.centerOverlay.classList.add('hidden');}
 els.overlayPlay.addEventListener('click',()=>els.btnCreate.click());
-function notify(s){els.eventToast.textContent=s;els.eventToast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>els.eventToast.classList.remove('show'),2300);}
-function banner(s){els.impactBanner.textContent=s;els.impactBanner.classList.remove('show');void els.impactBanner.offsetHeight;els.impactBanner.classList.add('show');clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>els.impactBanner.classList.remove('show'),900);}
+function notify(s){if(!combatText&&room?.status==='playing')return;els.eventToast.textContent=s;els.eventToast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>els.eventToast.classList.remove('show'),2300);}
+function banner(s){if(!combatText)return;els.impactBanner.textContent=s;els.impactBanner.classList.add('show');clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>els.impactBanner.classList.remove('show'),900);}
 function log(s){logEntries.unshift(s);logEntries=logEntries.slice(0,18);els.combatLog.innerHTML=logEntries.map(x=>`<div class="log-line">${escapeHTML(x)}</div>`).join('');}
-function handleEvent(m){window.dispatchEvent(new CustomEvent('spinbreak-impact',{detail:m}));log(m.msg);if(m.kind==='start'){gameOverShown=false;banner('LET IT RIP!');hideOverlay();playEffect('start',m);return;}const f=latest?.fighters?.find(x=>x.id===m.id);if(f||Number.isFinite(m.x)){const t=getTop(f?.top);const fx=m.x??f?.x,fy=m.y??f?.y;spawnBurst(fx,fy,t?.color||'#ff8749',m.kind==='skill'?45:m.kind==='charge'?42:m.kind==='hit'?34:20,m.kind==='hit'?Math.max(100,m.amount*.9):120);shockwaves.push({x:fx,y:fy,r:10,life:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,max:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,c:t?.color||'#ffaa55'});}if(m.kind==='anomaly_warning'){notify(m.msg);banner('ARENA WARNING!');playEffect('warning',m);return;}if(m.kind==='anomaly_start'){notify(m.msg);banner('ARENA CHAOS!');shake=8;playEffect('anomaly',m);return;}if(m.kind==='anomaly_end'){notify(m.msg);return;}if(m.kind==='counter_success'){banner('PERFECT COUNTER!');shake=12;playEffect('counter',m);}if(m.kind==='precision'){banner('PRECISION HIT!');shake=10;playEffect('hit',m);}if(m.kind==='skill'){notify(m.msg);banner('BURST!!');shake=6;flash=.2;playEffect('skill',m);}else if(m.kind==='charge'){banner('EXTREME CHARGE!');shake=10;flash=.2;playEffect('charge',m);}else if(m.kind==='ko'){if(m.id===ownId){notify(`你的陀螺已淘汰：${m.msg}`);banner('你已淘汰');}else{notify(m.msg);banner(m.msg.includes('場外')?'RING OUT!':'SPIN FINISH!');}shake=15;flash=.5;playEffect('ko',m);}else if(m.kind==='hit'){shake=Math.max(shake,clamp(m.amount/14,6,22));flash=Math.max(flash,Math.min(.25,m.amount/1800));if(m.amount>160)banner(m.critical?'CRITICAL IMPACT!':'CLASH!');playEffect('hit',m);}else if(m.kind==='wall'){shake=Math.max(shake,8);playEffect('wall',m);}else if(m.kind==='rail'){notify('外圈通道 · 加速準備！');shake=7;playEffect('skill');}else if(m.kind==='return'){banner('RAIL RETURN!');shake=9;playEffect('charge',m);}}
-function showResults(results){if(gameOverShown)return;gameOverShown=true;const win=results?.find(x=>x.rank===1);const iWon=win?.id===ownId;banner(iWon?'VICTORY!':'BATTLE OVER');playEffect(iWon?'win':'ko');const scoreboard=results?.map(p=>`<div style="display:flex;justify-content:space-between;gap:30px;padding:6px 0;border-bottom:1px solid #ffffff25;font-size:13px"><span>${p.rank}. ${escapeHTML(p.name)}</span><span>${p.spin} 轉速 · ${escapeHTML(p.reason||'')}</span></div>`).join('')||'';showOverlay(iWon?'你就是這場的王者！':`勝者：${escapeHTML(win?.name||'挑戰者')}`,`<div style="min-width:210px;margin:8px auto 0">${scoreboard}</div><div style="margin-top:12px">房主可以在右側大廳按「再戰一場」。</div>`,'再戰準備',()=>{if(room?.host===ownId)els.btnAgain.click();else notify('等待房主重開房間');});}
+function handleEvent(m){window.dispatchEvent(new CustomEvent('spinbreak-impact',{detail:m}));if(m.kind==='rail_exit'){if(m.id===ownId&&room?.arena==='colosseum'&&!room.practice&&m.railExit===true)playEffect('rail_exit',m);return;}log(m.msg);if(m.kind==='start'){gameOverShown=false;banner('LET IT RIP!');hideOverlay();playEffect('start',m);return;}const f=latest?.fighters?.find(x=>x.id===m.id);if((f||Number.isFinite(m.x))&&!['colosseum','vortex'].includes(room?.arena)){const t=getTop(f?.top);const fx=m.x??f?.x,fy=m.y??f?.y;spawnBurst(fx,fy,t?.color||'#ff8749',m.kind==='skill'?45:m.kind==='charge'?42:m.kind==='hit'?34:20,m.kind==='hit'?Math.max(100,m.amount*.9):120);shockwaves.push({x:fx,y:fy,r:10,life:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,max:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,c:t?.color||'#ffaa55'});}if(m.kind==='anomaly_warning'){notify(m.msg);banner('ARENA WARNING!');playEffect('warning',m);return;}if(m.kind==='anomaly_start'){notify(m.msg);banner('ARENA CHAOS!');shake=8;playEffect('anomaly',m);return;}if(m.kind==='anomaly_end'){notify(m.msg);return;}if(m.kind==='counter_success'){banner('PERFECT COUNTER!');if(!['colosseum','vortex'].includes(room?.arena))shake=12;playEffect('counter',m);}if(m.kind==='precision'){banner('強力碰撞');}if(m.kind==='skill'){notify(m.msg);banner('BURST!!');if(!['colosseum','vortex'].includes(room?.arena)){shake=6;flash=.2;}playEffect('skill',m);}else if(m.kind==='charge'){banner('EXTREME CHARGE!');if(!['colosseum','vortex'].includes(room?.arena)){shake=10;flash=.2;}playEffect('charge',m);}else if(m.kind==='ko'){if(m.id===ownId){notify(`你的陀螺已淘汰：${m.msg}`);banner('你已淘汰');}else{notify(m.msg);banner(m.msg.includes('場外')?'RING OUT!':'SPIN FINISH!');}if(!['colosseum','vortex'].includes(room?.arena)){shake=15;flash=.5;}playEffect('ko',m);}else if(m.kind==='hit'){if(m.impactTier==='heavy'){banner(m.critical?'強力碰撞！':'重擊！');}playEffect('hit',m);}else if(m.kind==='wall'){if(m.impactTier==='heavy'&&!['colosseum','vortex'].includes(room?.arena))shake=Math.max(shake,5);playEffect('wall',m);}else if(m.kind==='rail'){notify('外圈通道 · 加速準備！');if(!['colosseum','vortex'].includes(room?.arena)){shake=7;playEffect('skill');}else if(room.practice)playEffect('skill');}else if(m.kind==='return'){banner('RAIL RETURN!');if(!['colosseum','vortex'].includes(room?.arena))shake=9;playEffect('charge',m);}}
+function showResults(results){
+ if(gameOverShown)return;gameOverShown=true;if(room?.practice){renderPractice();hideOverlay();return;}
+ const win=results?.find(x=>x.rank===1),iWon=win?.id===ownId,duel=rivalDuel(),isHost=room?.host===ownId;
+ banner(iWon?'VICTORY!':'BATTLE OVER');playEffect(iWon?'win':'ko');
+ const scoreboard=results?.map(p=>`<div class="result-row ${p.id===ownId?'own-result':''}"><b>${p.rank}</b><span>${escapeHTML(p.name)}${p.id===ownId?'（你）':''}</span><small>${p.spin}% · ${escapeHTML(p.reason||'')}</small></div>`).join('')||'';
+ const mode=routeMode(),alternate=room.arena==='vortex'?(mode==='bank'?'gap':'bank'):(mode==='central'?'side':'central');
+ showOverlay(duel?(iWon?'宿敵對決 · 勝利':'宿敵對決 · 本局結束'):(iWon?'第 1 名 · 勝利':`第 ${results?.find(x=>x.id===ownId)?.rank??'—'} 名 · 本局結束`),`<div class="result-list">${scoreboard}</div>`,isHost?(duel?routeName(mode)+' · 立即再戰':'再戰準備'):'等待房主',()=>{if(isHost)requestRematch(duel);else notify('等待房主重開房間');});
+ if(!isHost)$('dynamicOverlayBtn').disabled=true;
+ if(duel&&isHost){els.centerOverlay.classList.add('duel-results');const b=document.createElement('button');b.type='button';b.id='duelAlternate';b.className='secondary-btn duel-alternate';b.textContent=routeName(alternate)+' · 換角再戰';b.onclick=()=>requestRematch(true,alternate);els.centerOverlay.append(b);}
+}
 function updateRosterStatus(){
  const el=els.arenaRosterStatus;if(!el)return;
  if(!room||!['playing','results'].includes(room.status)||!latest?.fighters){el.textContent='';el.classList.remove('warn');return;}
@@ -171,20 +310,32 @@ function updateRosterStatus(){
  }else{el.textContent=`★ 你的陀螺在場上 · ${alive}/${count} 顆仍在旋轉`;}
  el.classList.toggle('warn',warning);
 }
-function renderScores(){updateRosterStatus();if(!latest?.fighters)return;els.scoreboard.innerHTML=[...latest.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin).map(p=>{const t=getTop(p.top);return `<div class="score-item ${p.alive?'':'dead'}" style="--sc:${t?.color||'#fff'}"><span class="score-name">${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</span><span class="score-value">${p.alive?p.spin+'% SPIN':'OUT'}</span></div>`;}).join('');}
-function renderHud(){if(!latest?.fighters)return;els.fightHud.innerHTML=latest.fighters.map(p=>{const t=getTop(p.top);return `<div class="hud-card ${p.id===ownId?'me':''} ${p.alive?'':'dead'}" style="--pcolor:${t?.color||'#fff'}"><div class="hud-name">${p.id===ownId?'★ ':''}${escapeHTML(p.name)}</div><div class="hud-meters"><div class="hud-meter spin"><i style="width:${p.spin}%"></i></div></div><div class="hud-nums"><span>轉速 ${p.spin}%</span><span>${p.alive?(p.wobble>45?'不穩定':'旋轉中'):(p.reason||'淘汰')}</span></div></div>`;}).join('');}
+function renderScores(){updateRosterStatus();if(!latest?.fighters)return;const markup=[...latest.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin).map(p=>{const t=getTop(p.top);return `<div class="score-item ${p.alive?'':'dead'}" style="--sc:${t?.color||'#fff'}"><span class="score-name">${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</span><span class="score-value">${p.alive?p.spin+'% SPIN':'OUT'}</span></div>`;}).join('');if(legacy||els.scoreboard.dataset.lastMarkup!==markup){els.scoreboard.innerHTML=markup;els.scoreboard.dataset.lastMarkup=markup;}}
+function renderHud(){if(!latest?.fighters)return;const live=latest.fighters.filter(p=>p.alive);soundEngine?.speed?.(live.reduce((n,p)=>n+(p.rpm||0),0)/Math.max(1,live.length));els.fightHud.innerHTML=latest.fighters.map(p=>{const t=getTop(p.top);return `<div class="hud-card ${p.id===ownId?'me':''} ${p.alive?'':'dead'}" style="--pcolor:${t?.color||'#fff'}"><div class="hud-name">${p.id===ownId?'★ ':''}${escapeHTML(p.name)}</div><div class="hud-meters"><div class="hud-meter spin"><i style="width:${p.spin}%"></i></div></div><div class="hud-nums"><span>${Number.isFinite(p.rpm)?Math.round(p.rpm)+' RPM':'轉速 '+p.spin+'%'}</span><span>${p.alive?(p.wobble>45?'不穩定':'旋轉中'):(p.reason||'淘汰')}</span></div></div>`;}).join('');}
 // V5: no movement controls. Each command is a one-shot, server-authoritative skill.
 function selectNextTarget(){
  const alive=latest?.fighters?.filter(p=>p.alive&&p.id!==ownId&&!p.rail)||[];
  if(!alive.length){targetId=null;return;}
  const i=alive.findIndex(p=>p.id===targetId);
- targetId=alive[(i+1)%alive.length].id;
- notify('鎖定 '+alive.find(p=>p.id===targetId).name);
+ targetId=alive[(i+1)%alive.length].id;reportPracticeTarget(targetId);
+ notify('鎖定 '+alive.find(p=>p.id===targetId).name);updateChargeUI();
 }
-function sendAction(type){
+let chargeRequestSeq=0,railPrepRequest=null;
+function chargeStatus(d){window.SPINBREAK_CUES?.action?.(d);}
+function sendAction(type,selectedAim=aimSelection()){
  if(room?.status!=='playing')return;
  const me=latest?.fighters?.find(p=>p.id===ownId);
- if(!me?.alive)return;
+ if(type==='charge'&&room.arena==='colosseum'&&!room.practice){const requestId=String(room.round)+':'+(++chargeRequestSeq),base={code:room.code,round:room.round,requestId,requested:targetId,at:latest?.time};
+  const prepare=me?.rail&&me.railPrepAvailable===true&&Number.isInteger(selectedAim)&&selectedAim>=0&&selectedAim<8;
+  if(me?.railPrep||railPrepRequest?.key===room.code+':'+room.round&&latest?.time<=railPrepRequest.until)return;
+  const reason=!me?.alive?'not-alive':me.actionBlocked?'blocked':me.rail&&!prepare?'rail':!prepare&&me.chargeAvailable!==true?'not-ready':ws?.readyState!==1?'offline':null;
+  if(reason){chargeStatus({...base,status:'rejected',reason,local:true});return;}
+  if(prepare)railPrepRequest={id:requestId,key:room.code+':'+room.round,until:latest.time+1.3};
+  chargeStatus({...base,status:'pending'});send({t:'input',charge:true,targetId,requestId,chargeAim:selectedAim,prepareRail:!!prepare});return;
+ }
+ if(!me?.alive||me.actionBlocked)return;
+ if(type==='charge'&&room.practice?.mode==='side'&&room.bots===1){const d=window.SPINBREAK_CUES?.diagnostic?.()?.lesson;const cue=d&&d.id===targetId&&performance.now()-d.wall<=250?d:null;lessonAttempt={key:room.code+':'+room.round,phase:cue?.phase||null,sawStrike:!!cue?.sawStrike,acceptedBefore:latest.practice?.progress?.charges?.length||0,blocked:me.rail?'仍在導槽，未送出':me.chargeCd>.08?'衝鋒冷卻中，未送出':null};}
+ if(type==='charge'&&me.rail)return;
  if(type==='charge'&&me.chargeCd>.08){notify(`衝鋒冷卻 ${me.chargeCd.toFixed(1)} 秒`);return;}
  if(type==='burst'&&me.cool>.08){notify(`必殺冷卻 ${me.cool.toFixed(1)} 秒`);return;}
  send({t:'input',charge:type==='charge',burst:type==='burst',counter:type==='counter',targetId});
@@ -192,18 +343,33 @@ function sendAction(type){
 function updateChargeUI(){
  const me=latest?.fighters?.find(p=>p.id===ownId);
  if(!me)return;
+ for(const [el,cd] of [[els.touchGuard,me.chargeCd],[els.touchCounter,me.counterCd],[els.touchBurst,me.cool]]){el.classList.toggle('cooling',cd>.08);el.disabled=!me.alive||me.actionBlocked;}
  els.touchCounter.innerHTML=me.counterCd>0?`反擊 <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':'反擊 <small>PARRY</small>';
- els.touchGuard.innerHTML=me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:'衝鋒 <small>CHARGE</small>';
+ if(lastRail&&!me.rail)railReadyAt=latest.time;lastRail=me.rail;
+ const duelLesson=room?.practice?.mode==='side'&&room.bots===1;
+ const returnReady=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
+ els.touchGuard.disabled=!me.alive||me.actionBlocked||!!me.railPrep||me.rail&&!me.railPrepAvailable;els.touchGuard.classList.toggle('return-ready',returnReady);
+ els.touchGuard.innerHTML=me.railPrep?'衝鋒 <small>已預備</small>':me.rail&&me.railPrepAvailable?'衝鋒 <small>拖曳預備</small>':me.rail?'衝鋒 <small>軌道中</small>':me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:returnReady?'衝鋒 <small>回場可出手</small>':'衝鋒 <small>SPACE</small>';
+ const key=$('chargeKeyText');if(key)key.textContent=me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';
  els.touchBurst.innerHTML=me.cool>0?`必殺 <small>${me.cool.toFixed(1)}s</small>`:'必殺 <small>SKILL</small>';
- els.touchTarget.textContent='◎ '+(latest?.fighters?.find(p=>p.id===targetId)?.name||'自動鎖定最近目標');
+ const lock=latest?.fighters?.find(p=>p.id===targetId&&p.alive);const ready=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.spin>=13&&me.chargeCd<=.08&&latest.fighters.some(p=>p.alive&&p.id!==ownId);
+ els.touchTarget.textContent='◎ '+(lock?.name||'最近對手');els.touchTarget.classList.toggle('lock-ready',!!lock&&ready);const keyTarget=$('targetKeyText');if(keyTarget){keyTarget.textContent=lock?.name||'最近對手';keyTarget.classList.toggle('lock-ready',!!lock&&ready);}
 }
 window.addEventListener('keydown',e=>{
  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
  const k=e.key.toLowerCase();
- if([' ','j','k','tab'].includes(k)){e.preventDefault();if(e.repeat)return;
+ if(room?.status==='playing'&&room.arena==='colosseum'&&!room.practice&&aimMap[k]){e.preventDefault();aimKeys.add(k);return;}
+ if(room?.status==='playing'&&[' ','j','k','tab'].includes(k)){e.preventDefault();if(e.repeat)return;
  if(k===' ')sendAction('charge');else if(k==='tab')selectNextTarget();else if(k==='k')sendAction('counter');else sendAction('burst');}
 });
-els.touchGuard.addEventListener('click',()=>sendAction('charge'));els.touchCounter.addEventListener('click',()=>sendAction('counter'));
+window.addEventListener('keyup',e=>aimKeys.delete(e.key.toLowerCase()));
+// Touch uses the existing charge control: tap direct, drag and release a compass cut.
+const guard=els.touchGuard;
+guard.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||room?.status!=='playing'||room.arena!=='colosseum'||room.practice||guard.disabled)return;chargeGesture={id:e.pointerId,x:e.clientX,y:e.clientY};aimTouch=null;guard.setPointerCapture?.(e.pointerId);});
+guard.addEventListener('pointermove',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y;aimTouch=Math.hypot(x,y)>=14?compass(x,y):null;});
+guard.addEventListener('pointerup',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y,choice=Math.hypot(x,y)>=14?compass(x,y):null;chargeGesture=null;aimTouch=null;suppressChargeClick=performance.now()+500;sendAction('charge',choice);});
+for(const ev of ['pointercancel','lostpointercapture'])guard.addEventListener(ev,e=>{if(chargeGesture?.id===e.pointerId){chargeGesture=null;aimTouch=null;}});
+guard.addEventListener('click',()=>{if(performance.now()>=suppressChargeClick)sendAction('charge');});els.touchCounter.addEventListener('click',()=>sendAction('counter'));
 els.touchBurst.addEventListener('click',()=>sendAction('burst'));
 els.touchTarget.addEventListener('click',selectNextTarget);
 els.stage.addEventListener('pointerdown',e=>{
@@ -211,12 +377,15 @@ els.stage.addEventListener('pointerdown',e=>{
  const rect=els.stage.getBoundingClientRect();
  const x=(e.clientX-rect.left)*W/rect.width-CX;
  const y=(e.clientY-rect.top)*H/rect.height-CY;
- const hit=latest.fighters.filter(p=>p.alive&&p.id!==ownId).find(p=>dist(p.x-x,p.y-y)<36);
- if(hit){targetId=hit.id;notify('鎖定 '+hit.name);updateChargeUI();}
+ const hit=latest.fighters.filter(p=>p.alive&&p.id!==ownId).find(p=>Math.hypot(p.x-x,p.y-y)<36);
+ if(hit){targetId=hit.id;reportPracticeTarget(targetId);notify('鎖定 '+hit.name);updateChargeUI();}
 });
 // Event-driven metal impacts. Music/percussion loop removed: the old 117ms beep rhythm
 // masked collisions, and sounded distorted on some mobile devices.
-function playEffect(kind,detail){if(audioOn&&soundEngine)soundEngine.play(kind,detail||{});}
+function playEffect(kind,detail){if(audioOn&&soundEngine){const d=detail||{},ordinary=room?.arena==='colosseum'&&!room.practice,feedback=window.SPINBREAK_CUES?.feedback?.(d.seq);
+ if(ordinary&&kind==='charge'&&d.kind==='charge'){if(d.id!==ownId)return;return soundEngine.play('charge',{...d,industrialCharge:true,amount:25});}
+ if(ordinary&&kind==='hit'){const ownPair=d.id===ownId||d.otherId===ownId;return soundEngine.play(kind,{...d,industrial:true,ownPair,ownHeavy:feedback?.ownHeavy===true,impactTier:feedback?.ownHeavy?'heavy':'light',amount:feedback?.ownHeavy?d.amount:ownPair?70:30});}
+ return soundEngine.play(kind,d);}}
 els.btnSound.addEventListener('click',()=>{
  if(!soundEngine)return;
  if(audioOn){soundEngine.disable();audioOn=false;}
@@ -236,21 +405,30 @@ function bg(t){const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#0710
  ctx.save();ctx.strokeStyle='rgba(118,159,199,.055)';ctx.lineWidth=1;let spacing=42;for(let x=0;x<W;x+=spacing)line(x,0,x,H,'rgba(110,160,190,.04)');for(let y=0;y<H;y+=spacing)line(0,y,W,y,'rgba(110,160,190,.04)');ctx.restore();
  for(let i=0;i<60;i++){const x=(i*173.7+43)%W,y=(i*132.7+17)%H;ctx.fillStyle=`rgba(153,197,247,${.08+Math.sin(t*1.4+i)*.06})`;ctx.fillRect(x,y,1.4,1.4);}
 }
-function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const palette=({colosseum:['#1a273b','#27344a','#ffb66f'],vortex:['#101d38','#193055','#5c8fff'],tempest:['#101e30','#223851','#5fe3f2'],volcano:['#2b1c24','#49262b','#ff7552'],eclipse:['#18162e','#2c2443','#d792ff']})[arena]||['#1a273b','#28354a','#ffb66f'];
+function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const palette=({colosseum:['#263138','#303a3f','#86765a'],vortex:['#232b38','#343d4b','#79848d'],tempest:['#101e30','#223851','#5fe3f2'],volcano:['#2b1c24','#49262b','#ff7552'],eclipse:['#18162e','#2c2443','#d792ff']})[arena]||['#1a273b','#28354a','#ffb66f'];
  ctx.shadowColor='#000';ctx.shadowBlur=38;ctx.shadowOffsetY=30;ctx.fillStyle='#030710';pathCircle(0,0,radius+20);ctx.fill();ctx.shadowBlur=0;ctx.shadowOffsetY=0;
  ctx.fillStyle='#060e1c';pathCircle(0,0,radius+19);ctx.fill();ctx.lineWidth=8;ctx.strokeStyle='#354560';ctx.stroke();ctx.lineWidth=5;ctx.strokeStyle=palette[2];pathCircle(0,0,radius+10);ctx.stroke();
  const gradient=ctx.createRadialGradient(0,0,20,0,0,radius);gradient.addColorStop(0,palette[1]);gradient.addColorStop(.75,palette[0]);gradient.addColorStop(1,'#101728');ctx.fillStyle=gradient;pathCircle(0,0,radius);ctx.fill();ctx.save();pathCircle(0,0,radius-3);ctx.clip();
  // Mechanical radial floor markings
- for(let i=0;i<28;i++){const ang=i*TAU/28+t*.012;line(Math.cos(ang)*118,Math.sin(ang)*118,Math.cos(ang)*radius,Math.sin(ang)*radius,i%2?'#ffffff08':'#ffffff12',1.1);}
- for(const rr of [64,119,184,238]){ctx.strokeStyle='rgba(156,183,217,.14)';ctx.lineWidth=1;pathCircle(0,0,rr);ctx.stroke();}
- rotRing(0,0,221,16,t*.05,color(palette[2],.32),5);rotRing(0,0,98,12,-t*.11,color(palette[2],.36),3);rotRing(0,0,radius-22,28,0,color(palette[2],.4),9);
- for(let i=0;i<8;i++){const a=i*TAU/8;ctx.save();ctx.translate(Math.cos(a)*148,Math.sin(a)*148);ctx.rotate(a);ctx.fillStyle=color(palette[2],.18);ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(15,0);ctx.lineTo(0,9);ctx.lineTo(-15,0);ctx.closePath();ctx.fill();ctx.restore();}
- if(arena==='vortex'){const v=ctx.createRadialGradient(0,0,8,0,0,130);v.addColorStop(0,'rgba(6,3,25,.98)');v.addColorStop(.6,'rgba(74,88,216,.27)');v.addColorStop(1,'transparent');ctx.fillStyle=v;pathCircle(0,0,145);ctx.fill();for(let i=0;i<5;i++){ctx.strokeStyle=`rgba(125,174,255,${.2+i*.05})`;ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,30+i*17,t*(i%2?-.6:.8)+i,t*(i%2?-.6:.8)+i+3.4);ctx.stroke();}}
+ for(let i=0;i<28;i++){const ang=i*TAU/28+(['colosseum','vortex'].includes(arena)?0:t*.012);line(Math.cos(ang)*118,Math.sin(ang)*118,Math.cos(ang)*radius,Math.sin(ang)*radius,i%2?'#ffffff08':'#ffffff12',1.1);}
+ for(const rr of [64,119,184,238]){ctx.strokeStyle=arena==='colosseum'?'rgba(156,183,190,.065)':'rgba(156,183,217,.14)';ctx.lineWidth=1;pathCircle(0,0,rr);ctx.stroke();}
+ if(!['colosseum','vortex'].includes(arena)){rotRing(0,0,221,16,t*.05,color(palette[2],.32),5);rotRing(0,0,98,12,-t*.11,color(palette[2],.36),3);rotRing(0,0,radius-22,28,0,color(palette[2],.4),9);}
+ for(let i=0;i<8;i++){const a=i*TAU/8;ctx.save();ctx.translate(Math.cos(a)*148,Math.sin(a)*148);ctx.rotate(a);ctx.fillStyle=color(palette[2],arena==='colosseum'?.06:.18);ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(15,0);ctx.lineTo(0,9);ctx.lineTo(-15,0);ctx.closePath();ctx.fill();ctx.restore();}
+ if(arena==='vortex'){
+  // Static machined plates: dark crossed lanes between the four physical
+  // bumpers. No animated gravity illusion or decorative collision glow.
+  for(const sign of [-1,1])for(const side of [-1,1]){
+   ctx.save();ctx.translate(sign*112,side*94);ctx.rotate(Math.atan2(side*94,sign*112));
+   ctx.fillStyle='#202932';ctx.fillRect(-34,-26,68,52);ctx.strokeStyle='#59656e';ctx.lineWidth=1;ctx.strokeRect(-34,-26,68,52);
+   for(const z of [-22,22]){line(-29,z,29,z,'#87909655',1.1);for(const x of [-28,28]){ctx.fillStyle='#949997';pathCircle(x,z,1.5);ctx.fill();}}
+   ctx.restore();
+  }
+ }
  if(arena==='tempest'){for(let i=0;i<8;i++){const a=t*.43+i*TAU/8;ctx.strokeStyle='#6fe1f236';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,155+i%2*24,a,a+.75);ctx.stroke();line(Math.cos(a)*190,Math.sin(a)*190,Math.cos(a+.15)*225,Math.sin(a+.15)*225,'#75eaf251',2);}}
  if(arena==='volcano'){const wave=age%9,hot=wave>5.8&&wave<7.8,warn=wave>4.6;for(const x of [-128,128]){const grd=ctx.createRadialGradient(x,0,0,x,0,69);grd.addColorStop(0,hot?'#ff4c456f':warn?'#ffa14665':'#e94e2d22');grd.addColorStop(1,'transparent');ctx.fillStyle=grd;pathCircle(x,0,69);ctx.fill();ctx.strokeStyle=hot?'#ffcf73':warn?'#ff9b54':'#8c3d4d';ctx.lineWidth=hot?4:2;ctx.setLineDash([7,7]);pathCircle(x,0,57);ctx.stroke();ctx.setLineDash([]);if(hot)for(let j=0;j<7;j++){const a=j*TAU/7+t*3;glowCircle(x+Math.cos(a)*rnd(8,42),Math.sin(a)*rnd(8,40),2+Math.random()*2,'#ffba4e',10);}}}
  if(arena==='eclipse'){for(let i=0;i<12;i++){const a=i*TAU/12-t*.12;ctx.strokeStyle='#c090ff39';ctx.lineWidth=4;ctx.beginPath();ctx.arc(0,0,radius+13,a,a+.27);ctx.stroke();}const gr=ctx.createRadialGradient(0,0,radius-30,0,0,radius+50);gr.addColorStop(0,'transparent');gr.addColorStop(.5,'#db59f81c');gr.addColorStop(1,'#dc5af84a');ctx.fillStyle=gr;pathCircle(0,0,radius+42);ctx.fill();}
  // Central insignia
- ctx.save();ctx.rotate(t*.065);ctx.strokeStyle=color(palette[2],.23);ctx.lineWidth=2;for(let i=0;i<4;i++){const a=i*PI/2;line(Math.cos(a)*16,Math.sin(a)*16,Math.cos(a)*51,Math.sin(a)*51,color(palette[2],.35),3);}ctx.restore();glowCircle(0,0,8,color(palette[2],.9),18);
+ ctx.save();ctx.rotate(['colosseum','vortex'].includes(arena)?0:t*.065);ctx.strokeStyle=color(palette[2],arena==='colosseum'?.085:.23);ctx.lineWidth=2;for(let i=0;i<4;i++){const a=i*PI/2;line(Math.cos(a)*16,Math.sin(a)*16,Math.cos(a)*51,Math.sin(a)*51,color(palette[2],arena==='colosseum'?.10:.35),3);}ctx.restore();if(!['colosseum','vortex'].includes(arena))glowCircle(0,0,8,color(palette[2],.9),18);
  ctx.restore();ctx.strokeStyle=palette[2];ctx.lineWidth=3;pathCircle(0,0,radius-7);ctx.stroke();ctx.restore();
  // perimeter field warning markers
  ctx.save();ctx.translate(CX,CY);for(let i=0;i<12;i++){const a=i*TAU/12;ctx.save();ctx.translate(Math.cos(a)*(radius+31),Math.sin(a)*(radius+31));ctx.rotate(a+PI/2);ctx.fillStyle=color(palette[2],.7);ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(0,-8);ctx.lineTo(6,0);ctx.closePath();ctx.fill();ctx.restore();}ctx.restore();
@@ -258,6 +436,7 @@ function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const pal
 function drawGeometry(geometry,radius,t){
  // Physical guard segments, recessed exit pockets, outside acceleration lanes and contact bumpers.
  ctx.save();ctx.translate(CX,CY);
+ if(['colosseum','vortex'].includes(room?.arena||'colosseum')&&window.SPINBREAK_COLOSSEUM_LAYOUT){window.SPINBREAK_COLOSSEUM_LAYOUT.draw2D(ctx);}else{
  for(let i=0;i<4;i++){
   const start=-Math.PI+i*Math.PI/2+.26,end=-Math.PI+(i+1)*Math.PI/2-.26;
   ctx.beginPath();ctx.strokeStyle='#8ce7ff55';ctx.lineWidth=15;ctx.arc(0,0,radius+11,start,end);ctx.stroke();
@@ -275,45 +454,101 @@ function drawGeometry(geometry,radius,t){
    ctx.fillStyle='#7fffff';ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.fillText('RETURN',Math.cos(a)*(radius+57),Math.sin(a)*(radius+57));
   }
  }
- for(const ob of geometry?.pillars||[{x:0,y:-125,r:16},{x:0,y:125,r:16}]){
-  const pulse=.55+Math.sin(t*4+ob.x)*.13;
-  ctx.save();ctx.shadowColor='#e5a96c';ctx.shadowBlur=17;ctx.fillStyle='#0b2234';pathCircle(ob.x,ob.y,ob.r+6);ctx.fill();ctx.lineWidth=5;ctx.strokeStyle=`rgba(255,184,109,${pulse})`;pathCircle(ob.x,ob.y,ob.r+2);ctx.stroke();ctx.fillStyle='#f6c382';pathCircle(ob.x,ob.y,ob.r-4);ctx.fill();ctx.fillStyle='#334050';pathCircle(ob.x,ob.y,ob.r-9);ctx.fill();ctx.restore();
+ }
+ for(const ob of geometry?.pillars||(room?.arena==='vortex'?[{x:-112,y:-94,r:16.8},{x:112,y:94,r:16.8},{x:-112,y:94,r:15.2},{x:112,y:-94,r:15.2}]:[{x:0,y:-125,r:16},{x:0,y:125,r:16}])){
+  const pulse=.55+Math.sin(t*4+ob.x)*.13,quiet=room?.arena==='vortex'||(room?.arena||'colosseum')==='colosseum'&&['playing','results'].includes(room?.status);
+  ctx.save();ctx.shadowColor='#e5a96c';ctx.shadowBlur=quiet?0:17;ctx.fillStyle=quiet?'#141d21':'#0b2234';pathCircle(ob.x,ob.y,ob.r+6);ctx.fill();ctx.lineWidth=quiet?3:5;ctx.strokeStyle=quiet?'#687476':`rgba(255,184,109,${pulse})`;pathCircle(ob.x,ob.y,ob.r+2);ctx.stroke();ctx.fillStyle=quiet?'#777261':'#f6c382';pathCircle(ob.x,ob.y,ob.r-4);ctx.fill();ctx.fillStyle=quiet?'#303b3f':'#334050';pathCircle(ob.x,ob.y,ob.r-9);ctx.fill();
+  if(quiet){
+   // Cast-steel bumper: recessed base, bevel and dense machined face.
+   // Plan-view silhouette stays at the actual pillar radius; no glow.
+   const x=ob.x,y=ob.y,r=ob.r;
+   ctx.fillStyle='#10181b';pathCircle(x,y,r+3);ctx.fill();
+   const bevel=ctx.createLinearGradient(x-r,y-r,x+r,y+r);bevel.addColorStop(0,'#788587');bevel.addColorStop(.38,'#465458');bevel.addColorStop(1,'#222c30');ctx.fillStyle=bevel;pathCircle(x,y,r);ctx.fill();
+   const face=ctx.createRadialGradient(x-r*.30,y-r*.32,1,x,y,r*.80);face.addColorStop(0,'#697577');face.addColorStop(.66,'#4c585b');face.addColorStop(1,'#344145');ctx.fillStyle=face;pathCircle(x,y,r-3.5);ctx.fill();
+   ctx.strokeStyle='#1c2629';ctx.lineWidth=1.4;pathCircle(x,y,r-4);ctx.stroke();
+   ctx.strokeStyle='#879191';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,r-1.8,Math.PI*1.10,Math.PI*1.70);ctx.stroke();
+   ctx.fillStyle='#273235';pathCircle(x,y,r*.26);ctx.fill();
+   for(let i=0;i<3;i++){const a=i*TAU/3+.38;ctx.fillStyle='#253034';pathCircle(x+Math.cos(a)*r*.58,y+Math.sin(a)*r*.58,1.5);ctx.fill();}
+  }
+  if(room?.arena==='vortex'){const x=ob.x,y=ob.y,r=ob.r;ctx.strokeStyle='#b9a27d';ctx.lineWidth=2.2;pathCircle(x,y,r-1.5);ctx.stroke();ctx.strokeStyle='#2a3031';ctx.lineWidth=1;pathCircle(x,y,r-4.5);ctx.stroke();}
+  ctx.restore();
  }
  ctx.restore();
 }
 function spawnBurst(x,y,c,n=30,strength=140){for(let i=0;i<n;i++){const a=Math.random()*TAU,s=(.2+Math.random())*strength;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.35+Math.random()*.5,max:.85,size:Math.random()*3+1,c});}if(particles.length>420)particles.splice(0,particles.length-420);}
 function drawParticles(dt){for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.98;p.vy*=.98;if(p.life<=0){particles.splice(i,1);continue;}ctx.save();ctx.globalAlpha=clamp(p.life/.55,0,1);glowCircle(CX+p.x,CY+p.y,p.size,p.c,8);ctx.restore();}}
 function drawWaves(dt){for(let i=shockwaves.length-1;i>=0;i--){const p=shockwaves[i];p.life-=dt;p.r+=dt*230;if(p.life<=0){shockwaves.splice(i,1);continue;}ctx.globalAlpha=clamp(p.life/p.max,0,1);ctx.strokeStyle=p.c;ctx.lineWidth=3;pathCircle(CX+p.x,CY+p.y,p.r);ctx.stroke();ctx.globalAlpha=1;}}
-function drawTop(p,t,tm,dt){if(!p.alive){
-  const x=CX+p.x+(p.reason==='擊出場外'?(p.vx||0)*.06:0),y=CY+p.y+(p.reason==='擊出場外'?(p.vy||0)*.06:0);
-  ctx.save();ctx.globalAlpha=p.reason==='擊出場外'?.25:.42;ctx.translate(x,y);
-  if(p.reason!=='擊出場外')ctx.scale(1,.36);
-  drawTopBody(0,0,22,t.color,t.accent,0);ctx.restore();return;
- }let x=CX+p.x,y=CY+p.y;const col=t.color,acc=t.accent,ang=tm*12*(.30+p.spin/85)+(p.id.length*1.9),r=22;const wobble=(p.wobble||0)/100; x+=Math.sin(tm*23)*wobble*3; y+=Math.cos(tm*27)*wobble*3;let tr=trails[p.id]||(trails[p.id]=[]);tr.push({x,y,alpha:1});if(tr.length>15)tr.shift();if(tr.length>1){ctx.save();ctx.lineCap='round';for(let i=1;i<tr.length;i++){ctx.strokeStyle=color(col,i/tr.length*.35);ctx.lineWidth=2+i/tr.length*7;ctx.beginPath();ctx.moveTo(tr[i-1].x,tr[i-1].y);ctx.lineTo(tr[i].x,tr[i].y);ctx.stroke();}ctx.restore();}
- if(p.boost&&Math.random()<.28)spawnBurst(p.x,p.y,col,2,40);
- if(p.phase){ctx.save();ctx.globalAlpha=.33;drawTopBody(x-17,y+10,r,col,acc,ang-.4);drawTopBody(x+18,y-8,r,col,acc,ang+.4);ctx.restore();}
+const spinSamples=new Map();let spinRound=null,spinDrawn=[];
+function witnessFor(p,sim){const key=room?.code+':'+room?.round;if(key!==spinRound){spinSamples.clear();spinRound=key;}const w=window.SPINBREAK_SYNC.spinWitness(p,sim,spinSamples.get(p.id));spinSamples.set(p.id,w);return w;}
+function drawTop(p,t,tm,dt){
+ const ordinary=['colosseum','vortex'].includes(room?.arena),w=ordinary?witnessFor(p,presentationState()?.time):null;
+ if(!p.alive){
+  if(['colosseum','vortex'].includes(room?.arena)&&p.reason==='擊出場外')return;
+  const x=CX+p.x,y=CY+p.y;
+  ctx.save();ctx.globalAlpha=ordinary?.82:p.reason==='擊出場外'?.25:.42;ctx.translate(x,y);
+  if(ordinary&&w){const a=w.axis,lean=Math.atan2(a[2],a[0]);ctx.rotate(lean);ctx.scale(Math.max(.22,Math.min(1,Math.abs(a[1]))),1);ctx.rotate(-lean);}else if(p.reason!=='擊出場外')ctx.scale(1,p.posture==='stopped'?.65:.36);
+  drawTopBody(0,0,22,ordinary?(p.build?.paint||t.color):p.posture==='stopped'?'#485159':t.color,ordinary?t.accent:p.posture==='stopped'?'#b9b7a3':t.accent,p.spinPhase||0,p.build,t.id,w);ctx.restore();if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:false,...w});return;
+ }let x=CX+p.x,y=CY+p.y;const col=p.build?.paint||t.color,acc=t.accent,ang=Number.isFinite(p.spinPhase)?p.spinPhase:0,r=22;const wobble=(p.wobble||0)/100; if(!['colosseum','vortex'].includes(room?.arena)){x+=Math.sin(tm*23)*wobble*3;y+=Math.cos(tm*27)*wobble*3;}let tr=trails[p.id]||(trails[p.id]=[]);const poseTime=presentationState()?.time;if(['colosseum','vortex'].includes(room?.arena)){const prev=tr.at(-1);if(prev&&(!Number.isFinite(poseTime)||poseTime<prev.t||poseTime-prev.t>.28||Math.hypot(p.x-prev.px,p.y-prev.py)>112))tr.length=0;if(Number.isFinite(poseTime)&&(!tr.length||poseTime-tr.at(-1).t>.035)&&(!tr.length||Math.hypot(p.x-tr.at(-1).px,p.y-tr.at(-1).py)>1.8))tr.push({x:CX+p.x,y:CY+p.y,px:p.x,py:p.y,t:poseTime});while(tr.length&&poseTime-tr[0].t>.28)tr.shift();}else tr.push({x,y,alpha:1});if(tr.length>15)tr.shift();if(tr.length>1){ctx.save();ctx.lineCap='round';for(let i=1;i<tr.length;i++){ctx.strokeStyle=color(col,i/tr.length*(['colosseum','vortex'].includes(room?.arena)?.25:.35));ctx.lineWidth=['colosseum','vortex'].includes(room?.arena)?1+i/tr.length*3:2+i/tr.length*7;ctx.beginPath();ctx.moveTo(tr[i-1].x,tr[i-1].y);ctx.lineTo(tr[i].x,tr[i].y);ctx.stroke();}ctx.restore();}
+ if(!['colosseum','vortex'].includes(room?.arena)&&p.boost&&Math.random()<.28)spawnBurst(p.x,p.y,col,2,40);
+ if(p.phase&&!['colosseum','vortex'].includes(room?.arena)){ctx.save();ctx.globalAlpha=.33;drawTopBody(x-17,y+10,r,col,acc,ang-.4);drawTopBody(x+18,y-8,r,col,acc,ang+.4);ctx.restore();}
  ctx.save();ctx.translate(x,y);ctx.fillStyle='#0009';ctx.beginPath();ctx.ellipse(3,15,27,10,0,0,TAU);ctx.fill();ctx.restore();
- if(p.id===targetId){ctx.save();ctx.setLineDash([5,5]);ctx.strokeStyle='#ffec73';ctx.lineWidth=3;pathCircle(x,y,34);ctx.stroke();ctx.restore();}
- if(p.charging){ctx.save();ctx.strokeStyle='#ffe0a0';ctx.lineWidth=4;ctx.shadowColor='#ffc44b';ctx.shadowBlur=26;pathCircle(x,y,32);ctx.stroke();ctx.restore();}
- if(p.shield){ctx.save();ctx.strokeStyle='#b6eafd';ctx.lineWidth=2;ctx.shadowColor='#71d6ff';ctx.shadowBlur=15;ctx.setLineDash([8,5]);ctx.lineDashOffset=-tm*28;pathCircle(x,y,30);ctx.stroke();ctx.restore();}
- if(p.blade){rotRing(x,y,34,4,-tm*3,color(acc,.75),4);}
- if(p.impact)glowCircle(x,y,27,'rgba(255,243,220,.62)',20);if(p.rail){glowCircle(x,y,32,'rgba(72,233,255,.28)',25);rotRing(x,y,34,5,tm*8,'#7df8ff',3);}
- drawTopBody(x,y,r,col,acc,ang,p.build);
+ if(p.id===targetId&&!['colosseum','vortex'].includes(room?.arena)){ctx.save();ctx.setLineDash([5,5]);ctx.strokeStyle='#ffec73';ctx.lineWidth=3;pathCircle(x,y,34);ctx.stroke();ctx.restore();}
+ if(p.charging&&!['colosseum','vortex'].includes(room?.arena)){ctx.save();ctx.strokeStyle='#ffe0a0';ctx.lineWidth=2;ctx.shadowBlur=0;pathCircle(x,y,32);ctx.stroke();ctx.restore();}
+ if(p.shield){ctx.save();ctx.strokeStyle='#b6eafd';ctx.lineWidth=2;ctx.shadowColor='#71d6ff';ctx.shadowBlur=['colosseum','vortex'].includes(room?.arena)?0:15;ctx.setLineDash([8,5]);ctx.lineDashOffset=-tm*28;pathCircle(x,y,30);ctx.stroke();ctx.restore();}
+ if(p.blade){rotRing(x,y,['colosseum','vortex'].includes(room?.arena)?29:34,4,-tm*3,color(acc,.65),['colosseum','vortex'].includes(room?.arena)?1.5:4);}
+ if(p.impact&&!['colosseum','vortex'].includes(room?.arena))glowCircle(x,y,27,'rgba(255,243,220,.62)',20);if(p.rail&&!['colosseum','vortex'].includes(room?.arena)){rotRing(x,y,31,3,tm*8,'#9bc8cd',2);}
+ // Use the authoritative spin phase and tilt; show the underside when inverted.
+ const a=p.axis||(Array.isArray(p.q)?[2*(p.q[0]*p.q[1]-p.q[2]*p.q[3]),1-2*(p.q[0]**2+p.q[2]**2),2*(p.q[1]*p.q[2]+p.q[0]*p.q[3])]:[0,1,0]);
+ const lean=Math.atan2(a[2],a[0]),flat=Math.max(.22,Math.min(1,Math.abs(a[1])));
+ ctx.save();ctx.translate(x,y);
+ // The visible thickness follows the measured axis, not a cosmetic wobble oscillator.
+ if(ordinary&&Math.hypot(a[0],a[2])>.20){const sx=-a[0]*8,sy=-a[2]*8;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#303c43','#9da9a9',ang,p.build,t.id);ctx.restore();}
+ ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);
+ drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w);
+ if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w});
+ if(a[1]<0){ctx.fillStyle='#252c30';pathCircle(0,0,8);ctx.fill();ctx.fillStyle='#b9b7a3';pathCircle(0,0,3);ctx.fill();}
+ ctx.restore();
  // fighter callout
- ctx.fillStyle=p.id===ownId?'#fff1c9':'#dfebff';ctx.shadowColor='#000';ctx.shadowBlur=7;ctx.textAlign='center';ctx.font=`${p.id===ownId?'bold ':''}12px system-ui`;ctx.fillText((p.id===ownId?'★ ':'')+p.name,x,y-38);ctx.shadowBlur=0;
+ ctx.fillStyle=p.id===ownId?'#fff1c9':'#dfebff';ctx.shadowColor='#000';ctx.shadowBlur=7;ctx.textAlign='center';ctx.font=`${p.id===ownId?'bold ':''}12px system-ui`;if(combatText&&(p.id===ownId||p.id===targetId))ctx.fillText((p.id===ownId?'★ ':'')+p.name,x,y-38);else if(p.id===ownId&&(room?.practice||!['colosseum','vortex'].includes(room?.arena))){ctx.fillStyle='#e4f1f0';ctx.beginPath();ctx.moveTo(x,y-29);ctx.lineTo(x-4,y-36);ctx.lineTo(x+4,y-36);ctx.closePath();ctx.fill();}ctx.shadowBlur=0;
+ if(['colosseum','vortex'].includes(room?.arena))return;
  if(p.cool===0){ctx.fillStyle=color(acc,.8);ctx.fillRect(x-13,y+30,26,3);}else{ctx.fillStyle='#101a2b';ctx.fillRect(x-13,y+30,26,3);ctx.fillStyle=color(col,.8);ctx.fillRect(x-13,y+30,26*clamp(1-p.cool/(t.cd||10),0,1),3);}
 }
-function drawTopBody(x,y,r,col,acc,ang,build){ctx.save();ctx.translate(x,y);ctx.rotate(ang);ctx.shadowColor=col;ctx.shadowBlur=17;ctx.fillStyle='#15213a';pathCircle(0,3,r+3);ctx.fill();ctx.shadowBlur=0;
+// Four representative attack-ring silhouettes, independent of ratchet teeth.
+function drawColosseumRotor(x,y,r,col,acc,ang,build,id,w){
+ const styles={phoenix:{lobes:3,root:.70,tip:1.27,land:.72,segments:3},solar:{lobes:5,root:1.01,tip:1.11,land:.83,segments:0},glacier:{lobes:8,root:1.03,tip:1.14,land:.89,segments:0},leviathan:{lobes:6,root:.79,tip:1.20,land:.68,segments:6}};
+ const s=styles[id];if(!s)return false;
+ ctx.save();ctx.translate(x,y);ctx.rotate(ang);
+ const contour=(factor=1)=>{ctx.beginPath();for(let i=0;i<=144;i++){const a=i*TAU/144,u=(a*s.lobes/TAU)%1;let p=id==='phoenix'?(u<.72?u/.72:(1-u)/.28):id==='glacier'?Math.pow(Math.sin(Math.PI*u),.45):Math.sin(Math.PI*u)**(id==='leviathan'?.72:1.8);p=Math.max(0,p);const rr=r*factor*(s.root+(s.tip-s.root)*p);if(i)ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);else ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);}ctx.closePath();};
+ contour();ctx.fillStyle='#11191e';ctx.fill();ctx.strokeStyle='#10171a';ctx.lineWidth=3;ctx.stroke();
+ contour(.94);ctx.fillStyle='#a5b0b1';ctx.fill();contour(.83);ctx.fillStyle=col;ctx.fill();
+ // Distinct radial masses remain recognizable even when rotational phase blurs.
+ pathCircle(0,0,r*s.land);ctx.fillStyle='#202a30';ctx.fill();
+ if(id==='solar'){pathCircle(0,0,r*.76);ctx.strokeStyle=acc;ctx.lineWidth=r*.23;ctx.stroke();pathCircle(0,0,r*.38);ctx.fillStyle=col;ctx.fill();}
+ else if(id==='glacier'){pathCircle(0,0,r*.89);ctx.strokeStyle='#c7d0ce';ctx.lineWidth=r*.18;ctx.stroke();pathCircle(0,0,r*.53);ctx.strokeStyle='#64787c';ctx.lineWidth=r*.15;ctx.stroke();}
+ else {for(let i=0;i<s.segments;i++){const a=i*TAU/s.segments;ctx.beginPath();ctx.arc(0,0,r*(id==='phoenix'?.82:.91),a+.13,a+TAU/s.segments-(id==='phoenix'?.47:.29));ctx.strokeStyle=id==='phoenix'?acc:'#bccdca';ctx.lineWidth=r*(id==='phoenix'?.19:.15);ctx.stroke();}pathCircle(0,0,r*.43);ctx.strokeStyle=id==='leviathan'?col:acc;ctx.lineWidth=r*.13;ctx.stroke();}
+ drawSpinEtch(r,id,w);pathCircle(0,0,r*.20);ctx.fillStyle='#10181b';ctx.fill();pathCircle(0,0,r*.105);ctx.fillStyle='#c3c9c4';ctx.fill();
+ ctx.restore();return true;
+}
+// Off-centre machined notch, attached to the same transform as the rotor.
+function drawSpinEtch(r,id,w){
+ if(!w)return;
+ const band=({solar:.76,glacier:.89,phoenix:.82,leviathan:.91})[id]||.80,rad=r*band,start=.21,width=.36;
+ const sweep=Math.min(w.exposure,TAU-width),from=start-(w.direction>0?sweep:w.direction===0?sweep*.5:0),to=start+width+(w.direction<0?sweep:w.direction===0?sweep*.5:0);
+ ctx.save();ctx.lineCap='butt';ctx.globalAlpha*=Math.max(.27,width/(width+sweep));
+ ctx.beginPath();ctx.arc(0,0,rad,from,to);ctx.strokeStyle='#10191f';ctx.lineWidth=r*.23;ctx.stroke();
+ ctx.beginPath();ctx.arc(0,0,rad+r*.066,from,to);ctx.strokeStyle='#d4d9cf';ctx.lineWidth=r*.085;ctx.stroke();ctx.restore();
+}
+function drawTopBody(x,y,r,col,acc,ang,build,id,w){if((room?.arena||'colosseum')==='colosseum'&&drawColosseumRotor(x,y,r,col,acc,ang,build,id,w))return;ctx.save();ctx.translate(x,y);ctx.rotate(ang);ctx.shadowColor='#000';ctx.shadowBlur=3;ctx.fillStyle='#202a30';pathCircle(0,3,r+3);ctx.fill();ctx.shadowBlur=0;
  // Cutting teeth and outer chassis
  const teeth=Math.max(2,Math.min(9,+(parts.ratchets.find(x=>x.id===build?.ratchet)?.gear||5)));for(let i=0;i<teeth;i++){const a=i*TAU/teeth;ctx.save();ctx.rotate(a);ctx.fillStyle=i%2?col:acc;ctx.beginPath();ctx.moveTo(r-2,-6);ctx.lineTo(r+7,-5);ctx.lineTo(r+5,5);ctx.lineTo(r-2,6);ctx.closePath();ctx.fill();ctx.restore();}
  const g=ctx.createRadialGradient(-6,-7,1,0,0,r);g.addColorStop(0,acc);g.addColorStop(.32,col);g.addColorStop(.55,'#1b2741');g.addColorStop(.82,col);g.addColorStop(1,'#0d1528');ctx.fillStyle=g;pathCircle(0,0,r);ctx.fill();ctx.strokeStyle=acc;ctx.lineWidth=2;pathCircle(0,0,r-2);ctx.stroke();ctx.strokeStyle='#dceef0aa';ctx.lineWidth=1;pathCircle(0,0,r-8);ctx.stroke();
  for(let i=0;i<5;i++){const a=i*TAU/5;ctx.save();ctx.rotate(a);ctx.fillStyle=acc;ctx.beginPath();ctx.moveTo(-3,-8);ctx.lineTo(0,-17);ctx.lineTo(5,-8);ctx.closePath();ctx.fill();ctx.restore();}
- ctx.fillStyle='#16253a';pathCircle(0,0,8);ctx.fill();const bitId=build?.bit||'taper';ctx.fillStyle=bitId==='gear'?'#8ef5ff':bitId==='rubber'?'#ffbb66':acc;if(bitId==='needle'){ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(8,5);ctx.lineTo(-8,5);ctx.closePath();ctx.fill();}else if(bitId==='flat'||bitId==='rush'){ctx.fillRect(-6,-6,12,12);}else{pathCircle(0,0,bitId==='ball'?6.6:5.3);ctx.fill();}glowCircle(0,0,2.3,'#fff8e8',5);ctx.restore();}
-function introDuel(t){const c1={id:'intro1',name:'緋焰鳳凰',x:Math.cos(t*.6)*112,y:Math.sin(t*.6)*98,spin:90,cool:3,alive:true,shield:false,boost:true};const c2={id:'intro2',name:'雷霆迅鷹',x:Math.cos(t*.67+PI)*120,y:Math.sin(t*.67+PI)*95,spin:75,cool:2,alive:true,shield:false,boost:false};drawTop(c1,getTop('phoenix')||{color:'#f65c46',accent:'#ffd16a',cd:10},t,0);drawTop(c2,getTop('raptor')||{color:'#ffdf61',accent:'#aceefa',cd:10},t,0);}
+ ctx.fillStyle='#16253a';pathCircle(0,0,8);ctx.fill();const bitId=build?.bit||'taper';ctx.fillStyle=bitId==='gear'?'#8ef5ff':bitId==='rubber'?'#ffbb66':acc;if(bitId==='needle'){ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(8,5);ctx.lineTo(-8,5);ctx.closePath();ctx.fill();}else if(bitId==='flat'||bitId==='rush'){ctx.fillRect(-6,-6,12,12);}else{pathCircle(0,0,bitId==='ball'?6.6:5.3);ctx.fill();}glowCircle(0,0,2.3,'#fff8e8',5);drawSpinEtch(r,id,w);ctx.restore();}
+function introDuel(t){const top=getTop(selected)||getTop('phoenix'),rival=tops.find(p=>p.id==='raptor'&&p.id!==top?.id)||tops.find(p=>p.id!==top?.id);if(!top||!rival)return;drawTopBody(CX-74,CY+40,22,build.paint||top.color,top.accent,.35,build,top.id);drawTopBody(CX+74,CY-22,22,rival.color,rival.accent,1.1,{ratchet:'wide7',bit:'taper',core:'alloy'},rival.id);}
 function frame(now){if(window.SPIN3D_READY){requestAnimationFrame(frame);return;}showSyncedEvents();const dt=clamp((now-renderLast)/1000,0,.055);renderLast=now;playTime+=dt;canvasResize();ctx.save();ctx.setTransform(scale,0,0,scale,0,0);ctx.clearRect(0,0,W,H);const offs=shake>0?(Math.random()-.5)*shake:0;ctx.translate(offs,offs*.7);shake=Math.max(0,shake-dt*24);bg(playTime);drawArena(playTime,room?.arena||'colosseum',presentationState()?.radius||235,presentationState()?.time||0);drawGeometry(presentationState()?.geometry||null,presentationState()?.radius||235,playTime);
- const visual=presentationState();if(visual?.fighters&&(room?.status==='playing'||room?.status==='results')){const ids=new Set();for(const p of visual.fighters){ids.add(p.id);let v=vis[p.id];if(!v){v=vis[p.id]={x:p.x,y:p.y};}v.x=p.x;v.y=p.y;const t=getTop(p.top);if(t)drawTop({...p,x:v.x,y:v.y},t,playTime,dt);}
+ const visual=presentationState();spinDrawn=[];if(visual?.fighters&&(room?.status==='playing'||room?.status==='results')){const ids=new Set();for(const p of visual.fighters){ids.add(p.id);let v=vis[p.id];if(!v){v=vis[p.id]={x:p.x,y:p.y};}v.x=p.x;v.y=p.y;const t=getTop(p.top);if(t)drawTop({...p,x:v.x,y:v.y},t,playTime,dt);}
  for(const id of Object.keys(trails))if(!ids.has(id))delete trails[id];}else if(tops.length)introDuel(playTime);
- drawWaves(dt);drawParticles(dt);ctx.restore();if(flash>0){flash-=dt;ctx.save();ctx.fillStyle=`rgba(255,246,227,${flash*.4})`;ctx.fillRect(0,0,W,H);ctx.restore();}requestAnimationFrame(frame);}
-window.addEventListener('visibilitychange',()=>{if(!document.hidden&&ws?.readyState===WebSocket.OPEN)send({t:'ping',sentAt:Date.now()});});
+ window.SPINBREAK_SPIN_DIAGNOSTICS={renderer:'2d',time:visual?.time,round:room?.round,actors:spinDrawn};drawWaves(dt);drawParticles(dt);ctx.restore();const cueW=els.stage.clientWidth,cueH=els.stage.clientHeight;window.SPINBREAK_CUES?.draw({latest:visual,room,ownId,targetId,combatText},p=>({x:(CX+p.x+offs)*cueW/W,y:(CY+p.y+offs*.7)*cueH/H}),cueW,cueH);if(flash>0){flash-=dt;ctx.save();ctx.fillStyle=`rgba(255,246,227,${flash*.4})`;ctx.fillRect(0,0,W,H);ctx.restore();}requestAnimationFrame(frame);}
+window.addEventListener('visibilitychange',()=>{if(!document.hidden&&ws?.readyState===WebSocket.OPEN){send({t:'ping',sentAt:Date.now()});if(hudPending&&room?.status==='playing'&&latest)refreshBattleHUD();}});
 network();setInterval(()=>{if(ws?.readyState===WebSocket.OPEN){if(Date.now()-lastServerSeen>50000)ws.close();else send({t:'ping',sentAt:Date.now()});}},8000);requestAnimationFrame(frame);
 })();

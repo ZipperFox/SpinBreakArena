@@ -22,7 +22,8 @@
       spinPhase:Number.isFinite(a.spinPhase)&&Number.isFinite(b.spinPhase)?interpolate(a.spinPhase,b.spinPhase,t):undefined,
       // Interpolate the tilt axis, never the aliased high-frequency yaw quaternion.
       axis:axis(a.q).map((v,i)=>interpolate(v,axis(b.q)[i],t)),
-      q:a.q
+      q:base.q,
+      rpm:Number.isFinite(a.rpm)&&Number.isFinite(b.rpm)?interpolate(a.rpm,b.rpm,t):base.rpm
     };
   }
   function mixFrame(a,b,t){
@@ -73,5 +74,21 @@
       return frames[frames.length-1]; // never simulate future motion without authoritative state
     }
   }
-  return {Timeline,mixFrame};
+  // The material witness is a finite exposure of measured axial motion.
+  // No wall-clock spin, minimum animation rate or prediction.
+  function spinWitness(actor,simTime,previous){
+    const phase=Number.isFinite(actor?.spinPhase)?actor.spinPhase:0;
+    const stopped=!actor?.alive||actor.posture==='stopped';
+    const rpm=stopped?0:Math.max(0,Number(actor.rpm)||0);
+    const axis=actor.axis||axisFromPose(actor.q);
+    const valid=previous&&Number.isFinite(simTime)&&simTime>previous.time&&simTime-previous.time<=.20;
+    const delta=!stopped&&valid?phase-previous.phase:0;
+    // Fixed 25 ms material exposure from measured axial speed, not RAF interval.
+    // Phase itself is still never advanced locally. Unknown direction is symmetric.
+    const direction=stopped?0:Math.sign(delta)||(previous&&simTime>=previous.time&&simTime-previous.time<=.20?previous.direction||0:0);
+    const exposure=stopped?0:clamp(rpm*Math.PI/30*.025,0,Math.PI*2);
+    return {phase,time:simTime,rpm,stopped,axis,delta,direction,exposure,exposureSeconds:.025,contrast:stopped?1:clamp(1-exposure/2.6,.12,1)};
+  }
+  const axisFromPose=axis;
+  return {Timeline,mixFrame,spinWitness};
 });
