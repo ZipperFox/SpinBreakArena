@@ -21,7 +21,7 @@ try{
  await p.goto(url,{waitUntil:'domcontentloaded'});await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&['ready','failed'].includes(window.SPINBREAK_BOOT?.state.renderer));
  await p.bringToFront();report.renderer=await p.evaluate(()=>({webgl:!!window.SPIN3D_READY,boot:window.SPINBREAK_BOOT.state.renderer,device:window.SPINBREAK_PERF?.diagnostic?.().device}));
  assert.equal(report.renderer.webgl,webgl);
- await wait(()=>!document.getElementById('practiceSide').disabled);
+ await wait(()=>!document.getElementById('btnCreate').disabled);
  if(webgl)await wait(()=>window.SPINBREAK_PERF.diagnostic().submitted>=2,undefined,30000);
  await capture('01-opening');
  // Capture evidence only after the production layer has actually drawn the event.
