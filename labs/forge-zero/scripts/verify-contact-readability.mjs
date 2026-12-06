@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/contact-readability',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.51',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.52',mode,practice:null,rounds:[],screens:[],mediaErrors:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -21,7 +21,7 @@ try{
  async function capture(name){if(webgl)return;try{await p.screenshot({path:path.join(out,name+'.png'),timeout:2500});report.screens.push(name);}catch(e){report.mediaErrors.push({name,error:String(e)});}await save();}
  await p.goto(url,{waitUntil:'domcontentloaded'});await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&['ready','failed'].includes(window.SPINBREAK_BOOT?.state.renderer));
  // Validate release HTML, scripts, hello/health consistency on a fresh load and refresh.
- async function checkRelease(page){const h=await (await page.request.get(url+'/health')).json();const v=await page.evaluate(()=>({badge:document.querySelector('.version')?.textContent,scripts:[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')),css:document.querySelector('link[rel=stylesheet]')?.getAttribute('href')}));assert.equal(h.version,report.version);assert(v.badge.includes('RC1.51'));assert(v.scripts.filter(s=>s.startsWith('/')).every(s=>s.includes('v='+report.version)));assert(v.css.includes('v='+report.version));return v;}
+ async function checkRelease(page){const h=await (await page.request.get(url+'/health')).json();const v=await page.evaluate(()=>({badge:document.querySelector('.version')?.textContent,scripts:[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')),css:document.querySelector('link[rel=stylesheet]')?.getAttribute('href')}));assert.equal(h.version,report.version);assert(v.badge.includes('RC1.52'));assert(v.scripts.filter(s=>s.startsWith('/')).every(s=>s.includes('v='+report.version)));assert(v.css.includes('v='+report.version));return v;}
  report.release={fresh:await checkRelease(p)};await p.reload({waitUntil:'domcontentloaded'});await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&['ready','failed'].includes(window.SPINBREAK_BOOT?.state.renderer));report.release.refresh=await checkRelease(p);
  await p.bringToFront();report.renderer=await p.evaluate(()=>({webgl:!!window.SPIN3D_READY,boot:window.SPINBREAK_BOOT.state.renderer,device:window.SPINBREAK_PERF?.diagnostic?.().device}));
  assert.equal(report.renderer.webgl,webgl);

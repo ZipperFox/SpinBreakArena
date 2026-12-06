@@ -430,7 +430,18 @@ function drawGeometry(geometry,radius,t){
  for(const ob of geometry?.pillars||[{x:0,y:-125,r:16},{x:0,y:125,r:16}]){
   const pulse=.55+Math.sin(t*4+ob.x)*.13,quiet=(room?.arena||'colosseum')==='colosseum'&&['playing','results'].includes(room?.status);
   ctx.save();ctx.shadowColor='#e5a96c';ctx.shadowBlur=quiet?0:17;ctx.fillStyle=quiet?'#141d21':'#0b2234';pathCircle(ob.x,ob.y,ob.r+6);ctx.fill();ctx.lineWidth=quiet?3:5;ctx.strokeStyle=quiet?'#687476':`rgba(255,184,109,${pulse})`;pathCircle(ob.x,ob.y,ob.r+2);ctx.stroke();ctx.fillStyle=quiet?'#777261':'#f6c382';pathCircle(ob.x,ob.y,ob.r-4);ctx.fill();ctx.fillStyle=quiet?'#303b3f':'#334050';pathCircle(ob.x,ob.y,ob.r-9);ctx.fill();
-  if(quiet){ctx.strokeStyle='#192226';ctx.lineWidth=1.6;pathCircle(ob.x,ob.y,ob.r-1);ctx.stroke();}
+  if(quiet){
+   // Cast-steel bumper: recessed base, bevel and dense machined face.
+   // Plan-view silhouette stays at the actual pillar radius; no glow.
+   const x=ob.x,y=ob.y,r=ob.r;
+   ctx.fillStyle='#10181b';pathCircle(x,y,r+3);ctx.fill();
+   const bevel=ctx.createLinearGradient(x-r,y-r,x+r,y+r);bevel.addColorStop(0,'#788587');bevel.addColorStop(.38,'#465458');bevel.addColorStop(1,'#222c30');ctx.fillStyle=bevel;pathCircle(x,y,r);ctx.fill();
+   const face=ctx.createRadialGradient(x-r*.30,y-r*.32,1,x,y,r*.80);face.addColorStop(0,'#697577');face.addColorStop(.66,'#4c585b');face.addColorStop(1,'#344145');ctx.fillStyle=face;pathCircle(x,y,r-3.5);ctx.fill();
+   ctx.strokeStyle='#1c2629';ctx.lineWidth=1.4;pathCircle(x,y,r-4);ctx.stroke();
+   ctx.strokeStyle='#879191';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,r-1.8,Math.PI*1.10,Math.PI*1.70);ctx.stroke();
+   ctx.fillStyle='#273235';pathCircle(x,y,r*.26);ctx.fill();
+   for(let i=0;i<3;i++){const a=i*TAU/3+.38;ctx.fillStyle='#253034';pathCircle(x+Math.cos(a)*r*.58,y+Math.sin(a)*r*.58,1.5);ctx.fill();}
+  }
   ctx.restore();
  }
  ctx.restore();

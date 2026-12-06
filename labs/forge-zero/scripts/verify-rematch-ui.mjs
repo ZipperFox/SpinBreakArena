@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
-const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
+const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',centralChoice=process.env.QA_POLICY==='central-choice',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.51',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.52',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -14,7 +14,7 @@ try{
  await ctx.addInitScript(()=>localStorage.setItem('spinbreak-graphics-quality','low'));
  const p=await ctx.newPage(),events=[],results=[],ticks=[],sent=[],draws=[],recoils=[],acks=[],prepDraws=[],visibleSamples=[];
  p.on('pageerror',e=>{if(webgl||!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.stack||e.message);});
- p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='charge_ack')acks.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,rail,alive,chargeAvailable,railPrepAvailable,railPrep,actionBlocked,charging,posture})=>({id,x,y,vx,vy,rail,alive,chargeAvailable,railPrepAvailable,railPrep,actionBlocked,charging,posture}))});}catch{}});});
+ p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='charge_ack')acks.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,rail,alive,chargeAvailable,railPrepAvailable,railPrep,actionBlocked,charging,posture,contactRadius,chargeImpulse})=>({id,x,y,vx,vy,rail,alive,chargeAvailable,railPrepAvailable,railPrep,actionBlocked,charging,posture,contactRadius,chargeImpulse}))});}catch{}});});
  const wait=(f,a,t=25000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta());
  const tap=id=>mobile?p.locator(id).tap({timeout:10000}):p.locator(id).click({timeout:10000});
  async function capture(name){await p.screenshot({path:path.join(out,name+'.png'),timeout:12000});report.screens.push(name);await save();}
@@ -36,20 +36,52 @@ try{
  await tap(railChoice?'#duelOpeningChoices button[data-route="side"]':'#duelOpeningChoices button[data-route="central"]');await wait(angle=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.bots===1&&s.room.chaos===false&&s.room.players[0].launch?.angle===angle;},railChoice?-30:35);
  await capture('02-duel-lobby');
  const lobby=await read(),code=lobby.room.code,host=lobby.ownId,build=lobby.build,plans=[{power:100,angle:35,lane:0},{power:100,angle:-30,lane:1}];let rival=null;
- for(let i=0;i<(mobile?1:3);i++){
-  const count=railChoice?2:i===2?4:2;
-  if(i===0||(!railChoice&&i===2))await tap('#btnStart');
+ for(let i=0;i<(centralChoice?2:mobile?1:3);i++){
+  const count=railChoice||centralChoice?2:i===2?4:2;
+  if(i===0||(!railChoice&&!centralChoice&&i===2))await tap('#btnStart');
   await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.fighters?.length===n;},count,35000);
   await portrait();const start=await read(),round=start.room.round;
   assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,build);assert.equal(start.room.practice,null);assert.equal(start.combatText,false);
-  if(railChoice||i<2)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,plans[railChoice?1:i]);
+  if(railChoice||i<2)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,plans[railChoice?1:centralChoice?0:i]);
   if(railChoice||i<2){const q=start.latest.fighters.find(f=>f.id==='bot0'),v={top:q.top,build:q.build,launch:q.launch};if(rival)assert.deepEqual(v,rival);else rival=v;}
   const row={round,code,host,build,launch:start.launch,layout:await checkLayout(),roster:start.latest.fighters.map(f=>({id:f.id,top:f.top,launch:f.launch})),result:null};report.rounds.push(row);
   assert.equal(row.layout.camera,'arena');if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
-  await capture('03-battle-'+i);if(railChoice)await p.locator('#stage').click({position:{x:4,y:4}});
-  let actions=0,lastAttempt=-10,deadline=Date.now()+105000,sideAction=null;const keys=[['ArrowRight'],['ArrowRight','ArrowDown'],['ArrowDown'],['ArrowDown','ArrowLeft'],['ArrowLeft'],['ArrowLeft','ArrowUp'],['ArrowUp'],['ArrowUp','ArrowRight']];
+  await capture('03-battle-'+i);if(railChoice||centralChoice)await p.locator('#stage').click({position:{x:4,y:4}});
+  let actions=0,lastAttempt=-10,deadline=Date.now()+105000,sideAction=null,centralAction=null,holdStart=null,blockedAt=null,flankStart=null,flankAim=null,centralNotes=[];const keys=[['ArrowRight'],['ArrowRight','ArrowDown'],['ArrowDown'],['ArrowDown','ArrowLeft'],['ArrowLeft'],['ArrowLeft','ArrowUp'],['ArrowUp'],['ArrowUp','ArrowRight']];
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
    const s=await read(),me=s.latest?.fighters?.find(f=>f.id===host);
+   if(centralChoice){
+    const raw=s.latest;
+    if(!centralAction&&s.room?.status==='playing'&&me?.alive&&me.chargeAvailable&&!me.rail&&!me.actionBlocked&&raw.time<6){
+     const v=await p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getState().latest),a=v?.fighters?.find(f=>f.id===host),b=v?.fighters?.find(f=>f.id==='bot0'&&f.alive);
+     if(a&&b&&!a.rail&&!b.rail&&[a.x,a.y,b.x,b.y,a.vx,a.vy,b.vx,b.vy].every(Number.isFinite)){
+      const pillars=v.geometry?.pillars||raw.geometry?.pillars||[],dist=Math.hypot(b.x-a.x,b.y-a.y),speed=me.chargeImpulse||390.864,ar=me.contactRadius||20,br=raw.fighters.find(f=>f.id==='bot0')?.contactRadius||20;
+      // Short straight-line estimate from the visible positions/velocities.
+      // A human must make the same rough choice; no future samples are read.
+      const inspect=(dx,dy)=>{const z=Math.hypot(dx,dy);if(z<.1)return null;dx/=z;dy/=z;
+       const vx=a.vx+dx*speed,vy=a.vy+dy*speed,rx=b.x-a.x,ry=b.y-a.y,dvx=b.vx-vx,dvy=b.vy-vy,den=dvx*dvx+dvy*dvy;
+       const t=Math.max(0,Math.min(.55,den>1?-((rx*dvx+ry*dvy)/den):0)),miss=Math.hypot(rx+dvx*t,ry+dvy*t),obstacles=pillars.map(p=>{const d=vx*vx+vy*vy,T=Math.max(0,Math.min(Math.max(.14,t),d>1?((p.x-a.x)*vx+(p.y-a.y)*vy)/d:0));return {x:p.x,y:p.y,t:T,clearance:Math.hypot(a.x+vx*T-p.x,a.y+vy*T-p.y)-(p.r+ar)};}).sort((u,w)=>u.clearance-w.clearance);
+       return {dx,dy,t,miss,obstacle:obstacles[0]||null,clear:!obstacles.some(o=>o.clearance<2)};};
+      const direct=inspect(b.x+b.vx*.12-a.x,b.y+b.vy*.12-a.y);
+      const alternatives=keys.map((_,aim)=>({...inspect(Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)),aim})).filter(c=>c.clear&&c.t>=.12&&c.t<=.52&&c.miss<ar+br-3&&Math.abs(c.dx*direct.dy-c.dy*direct.dx)>.24).sort((x,y)=>x.miss-y.miss);
+      const best=alternatives[0]||null,blocked=!!direct&&!direct.clear,poor=blocked||direct?.miss>ar+br+12;
+      const note={seenAt:v.time,rawAt:raw.time,a:[a.x,a.y,a.vx,a.vy],b:[b.x,b.y,b.vx,b.vy],dist,direct,best,blocked,poor};
+      if(centralNotes.length===0||v.time-centralNotes.at(-1).seenAt>=.09)centralNotes.push(note);
+      if(raw.time>=.65&&dist<220&&poor){if(holdStart===null)holdStart=v.time;if(blocked&&blockedAt===null)blockedAt=v.time;}else holdStart=null;
+      const early=i===0&&raw.time>=1.1&&dist<220&&((poor&&holdStart!==null&&v.time-holdStart>=.10)||raw.time>=1.55);
+      const flank=i===1&&blockedAt!==null&&best&&dist>=55&&dist<=190&&v.time>blockedAt+.20;
+      if(flank){if(flankAim!==best.aim){flankAim=best.aim;flankStart=v.time;}}else{flankAim=null;flankStart=null;}
+      const waitCut=flank&&flankStart!==null&&v.time-flankStart>=.17;
+      if(early||waitCut){const aim=early?null:best.aim;centralAction={policy:early?'early-direct':'wait-flank',...note,blockedAt,flankStart,aim,pressAt:raw.time};
+       if(aim!==null)for(const k of keys[aim])await p.keyboard.down(k);await p.keyboard.press('Space');if(aim!==null)for(const k of keys[aim])await p.keyboard.up(k);lastAttempt=raw.time;actions++;
+      }
+     }
+    }
+    // Preserve the decision sample; subsequent attacks only finish the match.
+    // No fake cut if the opening never offers one.
+    if(s.room?.status==='playing'&&me?.alive&&!me.rail&&me.chargeAvailable&&!me.actionBlocked&&raw.time-lastAttempt>.4&&(centralAction?raw.time>centralAction.pressAt+2:raw.time>6)){lastAttempt=raw.time;await p.keyboard.press('Space');actions++;}
+    await sleep(35);continue;
+   }
    if(railChoice){
     // Only the first natural guided entry per round. No seed, replay, AI
     // modification, future contact oracle, or fixed-time fallback to queue.
@@ -87,9 +119,20 @@ try{
   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='results'&&!document.getElementById('centerOverlay').classList.contains('hidden')&&document.getElementById('centerOverlay').classList.contains('match-results');});
   assert(await p.locator('#dynamicOverlayBtn').isEnabled());row.result=result;row.actions=actions;row.events=events.filter(e=>e.round===round);row.draws=draws.filter(e=>e.round===round);
   row.accepted=row.events.filter(e=>e.kind==='charge'&&e.id===host).length;row.realHits=row.events.filter(e=>e.kind==='hit').length;row.ownHits=row.events.filter(e=>e.kind==='hit'&&[e.id,e.otherId].includes(host)&&e.chargedIds?.length===1&&e.chargedIds[0]===host&&!e.counterBy).map(e=>({seq:e.seq,at:e.at,point:[e.x,e.y],tier:e.impactTier,contact:e.contact,drawn:row.draws.some(d=>d.event.seq===e.seq&&d.event.sparks>0)}));row.paintedHits=row.draws.filter(d=>d.event.kind==='hit'&&d.event.sparks>0).length;
-  row.sideAction=sideAction;row.prepDraws=prepDraws.filter(r=>r.round===round);row.visibleSamples=visibleSamples.filter(r=>r.round===round);row.recoils=recoils.filter(r=>r.round===round);row.ticks=ticks.filter(r=>r.round===round);row.acks=acks.filter(r=>r.round===round);
+  row.sideAction=sideAction;row.centralAction=centralAction;row.centralNotes=centralNotes;row.prepDraws=prepDraws.filter(r=>r.round===round);row.visibleSamples=visibleSamples.filter(r=>r.round===round);row.recoils=recoils.filter(r=>r.round===round);row.ticks=ticks.filter(r=>r.round===round);row.acks=acks.filter(r=>r.round===round);
   row.chains=row.events.filter(e=>e.kind==='charge'&&e.id===host).map(e=>{const hits=row.events.filter(h=>h.kind==='hit'&&[h.id,h.otherId].includes(host)&&h.at>=e.at&&h.at-e.at<=.7501),owned=hits.filter(h=>h.chargedIds?.length===1&&h.chargedIds[0]===host&&!h.counterBy);return {seq:e.seq,at:e.at,mode:e.routeObservation?.mode,aim:e.routeObservation?.aim,heading:[e.dx,e.dz],wake:row.draws.some(d=>d.event.seq===e.seq&&d.event.kind==='charge'&&d.event.sparks===0),hits:hits.map(h=>({seq:h.seq,at:h.at,tier:h.impactTier,chargedIds:h.chargedIds,own:owned.includes(h),point:[h.x,h.y],recoil:row.recoils.filter(r=>r.seq===h.seq).at(-1)||null,drawn:row.draws.find(d=>d.event.seq===h.seq&&d.event.kind==='hit')?.event||null}))};});
   row.exits=row.events.filter(e=>e.id===host&&e.kind==='rail_exit').map(e=>({at:e.at,side:e.side,point:[e.x,e.y],velocity:[e.vx,e.vy],drawn:row.draws.some(d=>d.event.seq===e.seq&&d.event.kind==='rail_exit')}));row.gates=row.events.filter(e=>e.kind==='ko'&&e.gateConfirmed).map(e=>({at:e.at,id:e.id,lastContact:e.lastContact,point:[e.x,e.y],drawn:row.draws.find(d=>d.event.seq===e.seq&&d.event.kind==='ko')?.event||null}));
+  if(centralChoice){
+   const e=centralAction&&row.events.find(x=>x.id===host&&x.kind==='charge'&&x.at>=centralAction.pressAt-.04&&x.at<=centralAction.pressAt+.45&&x.routeObservation?.aim===centralAction.aim);
+   const hits=e?row.events.filter(x=>x.kind==='hit'&&[x.id,x.otherId].includes(host)&&x.at>=e.at&&x.at<=e.at+.7501):[];
+   const samples=e?row.ticks.filter(t=>t.time>=e.at-.14&&t.time<=e.at+.83).map(t=>({t:t.time,me:t.fighters.find(f=>f.id===host),q:t.fighters.find(f=>f.id==='bot0')})):row.ticks.filter(t=>t.time<=6).filter((_,j)=>j%5===0).map(t=>({t:t.time,me:t.fighters.find(f=>f.id===host),q:t.fighters.find(f=>f.id==='bot0')}));
+   const actual=samples.map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],v:t.me&&[t.me.vx,t.me.vy],q:t.q&&[t.q.x,t.q.y],qv:t.q&&[t.q.vx,t.q.vy]}));
+   const contacts=hits.map(h=>({at:h.at,seq:h.seq,point:[h.x,h.y],tier:h.impactTier,chargedIds:h.chargedIds,counterBy:h.counterBy,contact:h.contact,drawn:row.draws.find(d=>d.event.seq===h.seq&&d.event.kind==='hit')?.event||null,recoil:row.recoils.filter(r=>r.seq===h.seq).at(-1)||null}));
+   const firstHit=row.events.find(x=>x.kind==='hit'&&[x.id,x.otherId].includes(host));
+   const observed=centralNotes.filter(n=>n.blocked||n.best).map(n=>({at:n.seenAt,blocked:n.blocked,best:n.best?.aim??null,dist:Math.round(n.dist)}));
+   row.centralDecision={policy:i===0?'early-direct':'wait-flank',choice:centralAction,charge:e||null,firstHit:firstHit||null,contacts,actual,observed,blockedAt,wake:!!e&&row.draws.some(d=>d.event.seq===e.seq&&d.event.kind==='charge'&&d.event.sparks===0)};
+   console.log('RC152_CENTRAL '+JSON.stringify({...row.centralDecision,resultCount:result.results.length}));
+  }
   if(railChoice){
    const e=row.events.find(x=>x.kind==='rail_exit'&&x.id===host),acks=row.acks.filter(x=>x.prepared||x.reason==='rail-executed'||x.cancelled),release=acks.find(x=>x.reason==='rail-executed'),c=release&&row.events.find(x=>x.kind==='charge'&&x.id===host&&Math.abs(x.at-release.at)<.0002),before=c?.routeObservation?.actors?.find(x=>x.id===host),after=c?.routeObservation?.after,cut=sideAction?.aim,angle=(v)=>v&&Math.atan2(v.vy,v.vx)*180/Math.PI,delta=before&&after?[after.vx-before.vx,after.vy-before.vy]:null;
    const actual=e?row.ticks.filter(t=>t.time>=e.at-.04&&t.time<=e.at+.55).map(t=>({t:t.time,me:t.fighters.find(f=>f.id===host),q:t.fighters.find(f=>f.id==='bot0')})):[];
@@ -99,16 +142,16 @@ try{
    row.railDecision={policy:['prepare','hold','wrong'][i],choice:sideAction,acks,prepDraws:row.prepDraws,entry:row.events.find(x=>x.kind==='rail'&&x.id===host&&Math.abs(x.x)>=180&&Math.abs(x.y)<=85)||null,exit:e||null,charge:c||null,before,after,delta,angleBefore:angle(before),angleAfter:angle(after),contacts,walls,actual,trail};
    const end=actual.at(-1),begin=actual[0];console.log('RC151_DECISION '+JSON.stringify({...row.railDecision,actual:actual.map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],v:t.me&&[t.me.vx,t.me.vy],q:t.q&&[t.q.x,t.q.y]})),trail:trail.filter((_,j)=>j%3===0).map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],q:t.q&&[t.q.x,t.q.y]})),resultCount:result.results.length}));
   }
-  console.log('RC151_ROUND '+JSON.stringify({round,code,count,actions,accepted:row.accepted,realHits:row.realHits,paintedHits:row.paintedHits,ownHits:row.ownHits,sideAction:row.sideAction,exits:row.exits,gates:row.gates,chains:row.chains,layout:row.layout,launch:row.launch,resultCount:result.results.length}));
+  console.log('RC152_ROUND '+JSON.stringify({round,code,count,actions,accepted:row.accepted,realHits:row.realHits,paintedHits:row.paintedHits,ownHits:row.ownHits,sideAction:row.sideAction,exits:row.exits,gates:row.gates,chains:row.chains,layout:row.layout,launch:row.launch,resultCount:result.results.length}));
   await capture('04-result-'+i);
-  if(railChoice&&i<2){const before=sent.length;await tap('#dynamicOverlayBtn');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);assert.equal((await read()).room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true).length,1);row.rematch={code,round:round+1,oneClick:true};}
-  if(!railChoice&&!mobile&&i===0){const before=sent.length;await tap('#duelAlternate');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);const next=await read();assert.equal(next.room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true&&x.route==='side').length,1);assert(!sent.slice(before).some(x=>['leave','create','start'].includes(x.t)));row.rematch={code,round:next.room.round,launch:next.launch,oneClick:true};console.log('RC151_REMATCH '+JSON.stringify(row.rematch));}
-  if(!railChoice&&!mobile&&i===1){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');await p.selectOption('#botCount','3');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.bots===3);}
+  if((railChoice&&i<2)||(centralChoice&&i===0)){const before=sent.length;await tap('#dynamicOverlayBtn');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);assert.equal((await read()).room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true).length,1);row.rematch={code,round:round+1,oneClick:true};}
+  if(!railChoice&&!centralChoice&&!mobile&&i===0){const before=sent.length;await tap('#duelAlternate');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);const next=await read();assert.equal(next.room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true&&x.route==='side').length,1);assert(!sent.slice(before).some(x=>['leave','create','start'].includes(x.t)));row.rematch={code,round:next.room.round,launch:next.launch,oneClick:true};console.log('RC152_REMATCH '+JSON.stringify(row.rematch));}
+  if(!railChoice&&!centralChoice&&!mobile&&i===1){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');await p.selectOption('#botCount','3');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.bots===3);}
   await save();
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.draws=draws;
- if(railChoice){assert.equal(report.rounds.length,3);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds.slice(0,2).every(r=>r.rematch?.oneClick));}else assert(report.rounds.every(r=>r.result?.results?.length===r.roster.length&&r.accepted>0&&r.realHits>0&&r.paintedHits>0));assert.equal(report.errors.length,0);if(!mobile)assert(report.rounds[0].rematch?.oneClick);
- console.log('RC151_PLAYABLE '+JSON.stringify({mode,code,rounds:report.rounds.map(r=>({round:r.round,count:r.roster.length,accepted:r.accepted,realHits:r.realHits,paintedHits:r.paintedHits,ownHits:r.ownHits.length,resultCount:r.result.results.length,rematch:r.rematch||null})),errors:report.errors}));
+ if(centralChoice){assert.equal(report.rounds.length,2);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds[0].rematch?.oneClick);}else if(railChoice){assert.equal(report.rounds.length,3);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds.slice(0,2).every(r=>r.rematch?.oneClick));}else assert(report.rounds.every(r=>r.result?.results?.length===r.roster.length&&r.accepted>0&&r.realHits>0&&r.paintedHits>0));assert.equal(report.errors.length,0);if(!mobile)assert(report.rounds[0].rematch?.oneClick);
+ console.log('RC152_PLAYABLE '+JSON.stringify({mode,code,rounds:report.rounds.map(r=>({round:r.round,count:r.roster.length,accepted:r.accepted,realHits:r.realHits,paintedHits:r.paintedHits,ownHits:r.ownHits.length,resultCount:r.result.results.length,rematch:r.rematch||null})),errors:report.errors}));
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC151_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC152_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
