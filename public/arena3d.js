@@ -662,7 +662,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);
  const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height)),layoutChanged=w!==baseline?.w||h!==baseline?.h;if(layoutChanged){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  const sceneStart=performance.now();updateAnomaly3D(s,dt);
- const active=new Set(),spinDrawn=[];const fighters=s?.fighters||[];updateLobbyDisplay(state);
+ const active=new Set(),spinDrawn=[],braceRimsDrawn=[];const fighters=s?.fighters||[];updateLobbyDisplay(state);
  for(const [index,p] of fighters.entries()){active.add(p.id);let obj=models.get(p.id);
    // Never silently lose a competitor merely because a top definition arrives late.
    const top=state.tops?.find(t=>t.id===p.top)||state.tops?.[0]||{id:p.top,color:'#72d9ed',accent:'#ffffff',blade:{lobes:5,shape:'wave'}};
@@ -695,7 +695,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
    updateMotionLayer(obj,p,Number.isFinite(s?.time)?s.time:time);
    // Body-mounted steel collar, not a shield or extra collision shape.
    if(stageName==='colosseum'&&!state.room?.practice&&p.bracing&&!obj.braceRim){obj.braceRim=new THREE.Group();obj.group.add(obj.braceRim);const m=new THREE.MeshStandardMaterial({color:0xd3e5df,metalness:.65,roughness:.32});for(let i=0;i<3;i++){const rim=mesh(new THREE.TorusGeometry(.375,.026,6,24,Math.PI*2/3-.20),m,obj.braceRim);rim.rotation.set(Math.PI/2,0,i*Math.PI*2/3);rim.position.y=.13;}}
-   if(obj.braceRim){obj.braceRim.visible=stageName==='colosseum'&&p.alive&&!!p.bracing;for(const rim of obj.braceRim.children)rim.material.color.set(p.countering?0xd3e5df:0x75817e);}
+   if(obj.braceRim){obj.braceRim.visible=stageName==='colosseum'&&p.alive&&!!p.bracing;for(const rim of obj.braceRim.children)rim.material.color.set(p.countering?0xd3e5df:0x75817e);if(obj.braceRim.visible&&obj.group.visible)braceRimsDrawn.push({id:p.id,until:p.braceUntil,active:!!p.countering,segments:obj.braceRim.children.length,x:p.x,y:p.y});}
    const tail=obj.group.userData.tail;if(!tail){const line=mesh(new THREE.TorusGeometry(.53,.020,6,30),mat(top?.color||'#5be2ef',.1,.7,top?.color||'#5be2ef',.8),obj.group);line.position.y=-.02;line.rotation.x=Math.PI/2;obj.group.userData.tail=line;line.visible=stageName!=='colosseum'&&(!!p.charging||!!p.boost||!!p.countering);}else tail.visible=stageName!=='colosseum'&&(!!p.charging||!!p.boost||!!p.countering);
  }
  for(const [id,obj] of models)if(!active.has(id)){releaseFighter(obj);models.delete(id);}
@@ -706,7 +706,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
 myHalo.visible=stageName!=='colosseum';myArrow.visible=stageName!=='colosseum';myTopSilhouette.visible=myMarker.visible&&stageName!=='colosseum';myTopSilhouette.children.forEach(o=>{if(o.material)o.material.opacity=o===silhouetteRim?(stageName==='colosseum'?.18:.36):stageName==='colosseum'?.025:.07});
 if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position);myTopSilhouette.rotation.set(0,Number.isFinite(myActor?.spinPhase)?myActor.spinPhase:time*16,0);}
  forgeFx.update(dt,fighters.map(p=>({x:p.x/40,z:p.y/40,alive:p.alive,charge:stageName==='colosseum'?0:p.charging?1:0,boost:stageName==='colosseum'?0:p.boost?1:0,guard:p.countering?(stageName==='colosseum'?.12:1):0,color:state.tops?.find(t=>t.id===p.top)?.accent||0xe5a456})));
- window.SPINBREAK_SPIN_DIAGNOSTICS={renderer:'3d',time:s?.time,round:state.room?.round,actors:spinDrawn};
+ window.SPINBREAK_SPIN_DIAGNOSTICS={renderer:'3d',time:s?.time,round:state.room?.round,actors:spinDrawn,braceRims:braceRimsDrawn};
  window.SPINBREAK_RENDER_DIAGNOSTICS={visualPipeline:'FORGE_SHARED_V11',theme:stageName,postprocessing:graphics.level==='high',effects:forgeFx.diagnostics,accretion:anomalyOverlay.children.some(o=>o.userData.accretion),serverFighters:fighters.length,models:models.size,
   activeModels:[...models.entries()].filter(([id,o])=>o.group.visible&&active.has(id)).map(([id])=>id),
   missingModels:fighters.filter(p=>p.alive&&!models.has(p.id)).map(p=>p.id),
