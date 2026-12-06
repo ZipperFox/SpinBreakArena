@@ -190,7 +190,29 @@ function broadcastFrame(r){
  broadcast(r,state);
 }
 // RC1.43: one explicit, expiring command bound to this guided lane entry.
-function railPrepValid(r,p){return r.status==='playing'&&r.arena==='colosseum'&&!r.practice&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.spin>=13&&p.chargeCd<=0&&p.stunUntil<=r.age;}
+function railPrepBlockers(r,p){
+ const reasons=[];
+ if(r.status!=='playing')reasons.push('not-playing');
+ if(r.arena!=='colosseum'||r.practice||p.bot)reasons.push('not-normal-human-colosseum');
+ if(!p.alive)reasons.push('not-alive');
+ if(p.fallen)reasons.push('fallen');
+ if(p.posture==='tumbling')reasons.push('tumbling');
+ if(!(p.spin>=13))reasons.push('spin');
+ if(!(p.chargeCd<=0))reasons.push('cooldown');
+ if(!(p.stunUntil<=r.age))reasons.push('stunned');
+ return reasons;
+}
+function railPrepValid(r,p){return railPrepBlockers(r,p).length===0;}
+function railPrepDiagnostic(r,p,q,staleLock){
+ const blockers=railPrepBlockers(r,p);
+ if(p.railTimer<=0)blockers.push('rail-timer-ended');
+ if(!p.railExitObservation)blockers.push('missing-lane');
+ if(p.railPrep)blockers.push('already-prepared');
+ if(q.aim===null)blockers.push('missing-aim');
+ if(staleLock)blockers.push('target-unavailable');
+ if(!r.fighters.some(x=>x.id!==p.id&&x.alive&&(!q.requested||x.id===q.requested)))blockers.push('no-valid-rival');
+ return {blockers,posture:p.posture,fallen:p.fallen,grounded:p.bodyGrounded,spin:p.spin,chargeCd:p.chargeCd,stunRemaining:Math.max(0,p.stunUntil-r.age),railTimer:p.railTimer,lane:p.railExitObservation?{...p.railExitObservation}:null};
+}
 function railPrepReply(r,p,q,status,reason,extra={}){const member=r.players.find(x=>x.id===p.id&&x.connected&&x.ws);if(member)send(member.ws,{t:'charge_ack',code:r.code,round:r.round,requestId:q.requestId,requested:q.requested,aim:q.aim,accepted:status==='accepted',prepared:status==='prepared',cancelled:status==='cancelled',at:+r.age.toFixed(4),reason,...extra});}
 function prepareRail(r,p,q){const lane=p.railExitObservation;
  if(!railPrepValid(r,p)||p.railTimer<=0||!lane||p.railPrep||q.aim===null)return false;
@@ -258,7 +280,7 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
   case 'bots':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby')return;r.bots=clamp(Math.floor(Number(msg.count)||0),0,MAX_PLAYERS-r.players.filter(p=>!p.bot).length);return updateLobby(r);
   case 'start':if(!r||r.host!==ws.id){startTrace(r,'rejected',{reason:!r?'no-room':'not-host',requester:ws.id});return;}return start(r);
   case 'again':if(!r||r.practice||r.host!==ws.id||r.status!=='results')return error(ws,'目前不能再戰：必須由一般房房主在結算後操作');engine.free(r);r.status='lobby';r.fighters=[];r.results=null;return updateLobby(r);
-  case 'input':if(!r||r.status!=='playing')return;{const p=r.fighters.find(p=>p.id===ws.id);if(!p||!p.alive){if(r.arena==='colosseum'&&!r.practice&&msg.charge&&typeof msg.requestId==='string'&&msg.requestId.length<=64)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,accepted:false,at:+r.age.toFixed(4),reason:'not-alive'});return;}p.input.guard=false;if(typeof msg.targetId==='string')p.input.targetId=msg.targetId.slice(0,64);if(msg.charge){const tracked=r.arena==='colosseum'&&!r.practice&&typeof msg.requestId==='string'&&msg.requestId.length<=64;const requested=typeof msg.targetId==='string'?msg.targetId.slice(0,64):null;const staleLock=tracked&&requested&&!r.fighters.some(q=>q.id===requested&&q.id!==p.id&&q.alive);const aim=Number.isInteger(msg.chargeAim)&&msg.chargeAim>=0&&msg.chargeAim<8?msg.chargeAim:null;if(tracked&&msg.prepareRail===true){if(!staleLock&&prepareRail(r,p,{requestId:msg.requestId,requested,aim}))return;send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:false,at:+r.age.toFixed(4),reason:'rail-prep-unavailable'});return;}const accepted=!p.railPrep&&!staleLock&&charge(r,p,p.input.targetId,aim);if(tracked)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:!!accepted,at:+r.age.toFixed(4),reason:staleLock?'target-unavailable':accepted?'accepted':'blocked'});}if(msg.burst)skill(r,p);if(msg.counter)engine.counter(r,p);}return;
+  case 'input':if(!r||r.status!=='playing')return;{const p=r.fighters.find(p=>p.id===ws.id);if(!p||!p.alive){if(r.arena==='colosseum'&&!r.practice&&msg.charge&&typeof msg.requestId==='string'&&msg.requestId.length<=64)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,accepted:false,at:+r.age.toFixed(4),reason:'not-alive'});return;}p.input.guard=false;if(typeof msg.targetId==='string')p.input.targetId=msg.targetId.slice(0,64);if(msg.charge){const tracked=r.arena==='colosseum'&&!r.practice&&typeof msg.requestId==='string'&&msg.requestId.length<=64;const requested=typeof msg.targetId==='string'?msg.targetId.slice(0,64):null;const staleLock=tracked&&requested&&!r.fighters.some(q=>q.id===requested&&q.id!==p.id&&q.alive);const aim=Number.isInteger(msg.chargeAim)&&msg.chargeAim>=0&&msg.chargeAim<8?msg.chargeAim:null;if(tracked&&msg.prepareRail===true){if(!staleLock&&prepareRail(r,p,{requestId:msg.requestId,requested,aim}))return;send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:false,at:+r.age.toFixed(4),reason:'rail-prep-unavailable',diagnostic:railPrepDiagnostic(r,p,{aim,requested},staleLock)});return;}const accepted=!p.railPrep&&!staleLock&&charge(r,p,p.input.targetId,aim);if(tracked)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:!!accepted,at:+r.age.toFixed(4),reason:staleLock?'target-unavailable':accepted?'accepted':'blocked'});}if(msg.burst)skill(r,p);if(msg.counter)engine.counter(r,p);}return;
  }
 }
 // RFC 6455 WebSocket framing (masked client frames, fragmented frame support omitted intentionally).
