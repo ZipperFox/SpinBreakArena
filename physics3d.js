@@ -44,9 +44,6 @@ function makeEngine(tops,parts,callbacks){
  const getParts=p=>({rat:rats[p.build?.ratchet]||rats.wide7,bit:bits[p.build?.bit]||bits.taper,core:cores[p.build?.core]||cores.alloy});
  const stats=p=>{const t=topBy[p.top],{rat,bit,core}=getParts(p);return {mass:clamp((1+(t.d-5)*.073+(t.type==='防禦'?.09:0))*(1+rat.mass),.7,1.6),grip:bit.grip,drive:bit.drive*core.drive,rail:bit.rail,drain:bit.spinDrain*core.drain,stability:rat.stability+(core.stability-1)*.3,core,damage:(t.a-4)*.13,stamina:t.e};};
  const chargeStrength=p=>(7.6+topBy[p.top].s*.33)*stats(p).drive;
- const OFFSET_ANGLE=24*Math.PI/180,OFFSET_CD=2.4,OFFSET_COST=1.4;
- const offsetRoom=r=>r.duelOffset===true&&!r.practice&&r.arena==='colosseum'&&r.players?.length===1&&r.bots===1&&r.fighters?.length===2;
- const offsetReady=(r,p)=>offsetRoom(r)&&r.status==='playing'&&p.alive&&!p.fallen&&p.posture==='upright'&&p.railTimer<=0&&!p.railPrep&&p.stunUntil<=r.age&&p.chargeUntil<=r.age&&p.counterUntil<=r.age&&p.spin>=15&&p.spinEnergy>=OFFSET_COST+13&&(p.offsetCd||0)<=0&&Math.hypot(p.body.linvel().x,p.body.linvel().z)>=.75;
  const contactRadius=p=>{const shape=topBy[p.top].blade||{reach:.39,tip:.13};return U*Math.max(.31,shape.reach+shape.tip);};
  function fixed(r,shape,x,y,z,restitution=.87,friction=.5){const c=r.physics.world.createCollider(shape.setTranslation(x,y,z).setRestitution(restitution).setFriction(friction));return c;}
  function makeArena(r){
@@ -136,7 +133,7 @@ function makeEngine(tops,parts,callbacks){
    contacts.push(tip);
    for(const c of contacts)r.physics.byCollider.set(c.handle,p.id);
    return {...p,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
-      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,offsetCd:0,
+      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
@@ -171,31 +168,6 @@ function makeEngine(tops,parts,callbacks){
   p.chargeCd=4.0;p.chargeUntil=r.age+.75;p.chargeCount++;
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · 極限衝鋒！`,p.id,Math.round(strength*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
- }
- // Single bounded steering correction. No change to speed magnitude, vertical
- // motion, spin axis, position, charge flags, contact rules or attack cooldown.
- function offset(r,p,aim){
-  if(!Number.isInteger(aim)||aim<0||aim>7||!offsetReady(r,p))return false;
-  const v=p.body.linvel(),pos=p.body.translation(),speed=Math.hypot(v.x,v.z),heading=Math.atan2(v.z,v.x),want=aim*Math.PI/4;
-  const delta=Math.atan2(Math.sin(want-heading),Math.cos(want-heading));
-  if(Math.abs(delta)<4*Math.PI/180||Math.abs(delta)>Math.PI-.08)return false;
-  const turn=clamp(delta,-OFFSET_ANGLE,OFFSET_ANGLE),next=heading+turn,before=p.spinEnergy;
-  const vx=Math.cos(next)*speed,vz=Math.sin(next)*speed;
-  p.body.setLinvel(V(vx,v.y,vz),true);p.offsetCd=OFFSET_CD;p.spinEnergy=Math.max(0,p.spinEnergy-OFFSET_COST);
-  callbacks.event(r,'offset',p.name+' · 滑行偏移',p.id,0,{x:pos.x*U,y:pos.z*U,aim,turn:turn*180/Math.PI,before:[v.x*U,v.z*U],after:[vx*U,vz*U],spinBefore:before,spinAfter:p.spinEnergy,chargeCd:p.chargeCd,cooldown:OFFSET_CD});
-  return true;
- }
- // Same limited action for the rival. It only responds to a nearby physical
- // obstacle on its current glide; no aim assistance, no changes to normal AI.
- function rivalOffset(r,p){
-  if(!offsetReady(r,p))return false;
-  const pos=p.body.translation(),v=p.body.linvel(),speed=Math.hypot(v.x,v.z),h=Math.atan2(v.z,v.x);
-  const clearance=angle=>Math.min(...r.physics.pillars.map(([x,z,rad])=>{const nx=Math.cos(angle),nz=Math.sin(angle),t=clamp((x-pos.x)*nx+(z-pos.z)*nz,0,speed*.45);return Math.hypot(pos.x+nx*t-x,pos.z+nz*t-z)-rad-contactRadius(p)/U;}));
-  const base=clearance(h);if(base>.08)return false;
-  const choices=[-1,1].map(sign=>({sign,c:clearance(h+sign*OFFSET_ANGLE)})).sort((a,b)=>b.c-a.c);
-  if(choices[0].c<base+.12)return false;
-  const aim=(Math.round((h+choices[0].sign*Math.PI/2)/(Math.PI/4))+8)%8;
-  return offset(r,p,aim);
  }
  function counter(r,p){
   if(!p.alive||p.fallen||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
@@ -526,9 +498,9 @@ function makeEngine(tops,parts,callbacks){
  function tick(r,dt){if(r.status!=='playing')return;r.age+=dt;
   updateAnomaly(r);
   for(const p of r.fighters){if(!p.alive)continue;
-   p.cool=Math.max(0,p.cool-dt);p.chargeCd=Math.max(0,p.chargeCd-dt);p.counterCd=Math.max(0,p.counterCd-dt);p.offsetCd=Math.max(0,(p.offsetCd||0)-dt);
+   p.cool=Math.max(0,p.cool-dt);p.chargeCd=Math.max(0,p.chargeCd-dt);p.counterCd=Math.max(0,p.counterCd-dt);
    if(p.bot){p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
-      const charged=r.age>2.6&&Math.random()<.56?charge(r,p,p.input.targetId):false;if(!charged&&offsetRoom(r))rivalOffset(r,p);if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
+      if(r.age>2.6&&Math.random()<.56)charge(r,p,p.input.targetId);if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
   }
   for(let i=0;i<3&&r.status==='playing';i++)physicsStep(r);
   if(r.status!=='playing')return;
@@ -544,13 +516,13 @@ function makeEngine(tops,parts,callbacks){
     x:+p.x.toFixed(2),y:+p.y.toFixed(2),h:+(p.h||0).toFixed(2),q:p.q,spinPhase:+(p.visualPhase||0).toFixed(4),vx:Math.round(p.vx),vy:Math.round(p.vy),
     spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen,
-    railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),offsetAvailable:offsetReady(r,p),offsetCd:+(p.offsetCd||0).toFixed(2),
+    railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}
- return {create,tick,charge,counter,skill,snapshot,free,stats,offset};
+ return {create,tick,charge,counter,skill,snapshot,free,stats};
 }
 async function init(){if(!initialized){await R.init();initialized=true;}return R;}
 module.exports={init,makeEngine};
