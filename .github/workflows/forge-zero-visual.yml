@@ -230,7 +230,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [desktop2d]
+        mode: [desktop2d, phone2d, desktop3d]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -245,10 +245,10 @@ jobs:
       - run: node labs/forge-zero/scripts/verify-rematch-ui.mjs
         env:
           QA_MODE: ${{ matrix.mode }}
-          QA_POLICY: vortex-routes
+          QA_POLICY: vortex-feedback
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc158-vortex-routes-${{ matrix.mode }}
+          name: rc159-vortex-feedback-${{ matrix.mode }}
           path: captures-nextgen/rematch-ui/
           retention-days: 7
