@@ -541,13 +541,13 @@ function updateMotionLayer(obj,p,serverTime){
  const arr=layer.trail.geometry.attributes.position.array;
  for(let i=0;i<n;i++){
   const pt=pts[pts.length-n+i],prev=pts[Math.max(0,pts.length-n+i-1)],next=pts[Math.min(pts.length-1,pts.length-n+i+1)];
-  const dx=next.x-prev.x,dz=next.z-prev.z,len=Math.max(.001,Math.hypot(dx,dz)),width=(.012+.059*(i/Math.max(1,n-1)))*(['colosseum','vortex'].includes(stageName)?.65:p.charging?1.65:1);
+  const dx=next.x-prev.x,dz=next.z-prev.z,len=Math.max(.001,Math.hypot(dx,dz)),width=(.012+.059*(i/Math.max(1,n-1)))*(stageName==='colosseum'?.65:p.charging?1.65:1);
   const px=-dz/len*width,pz=dx/len*width,idx=i*6;
   arr[idx]=pt.x+px;arr[idx+1]=.095;arr[idx+2]=pt.z+pz;
   arr[idx+3]=pt.x-px;arr[idx+4]=.095;arr[idx+5]=pt.z-pz;
  }
  layer.trail.geometry.attributes.position.needsUpdate=true;layer.trail.geometry.setDrawRange(0,(n-1)*6);
- layer.trail.visible=!!p.alive;layer.trail.material.opacity=['colosseum','vortex'].includes(stageName)?.26:.76;
+ layer.trail.visible=!!p.alive;layer.trail.material.opacity=stageName==='colosseum'?.26:.76;
 }
 function releaseMotionLayer(layer){
  scene.remove(layer.trail,layer.shadow);layer.trail.geometry.dispose();layer.trail.material.dispose();layer.shadow.material.dispose();
@@ -701,16 +701,16 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
    const witness=window.SPINBREAK_SYNC.spinWitness(p,s?.time,obj.spinWitness);obj.spinWitness=witness;obj.group.userData.setExposure?.(p.alive?(p.rpm||0):0,dt,time,witness);if(stageName==='colosseum'&&obj.group.visible)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:p.alive,...witness});
    if(obj.badge){obj.badge.visible=!!p.alive&&state.combatText===true&&(p.id===state.ownId||p.id===state.targetId);obj.badge.position.set(obj.group.position.x,obj.group.position.y+1.15,obj.group.position.z);}
    updateMotionLayer(obj,p,Number.isFinite(s?.time)?s.time:time);
-   const tail=obj.group.userData.tail;if(!tail){const line=mesh(new THREE.TorusGeometry(.53,.020,6,30),mat(top?.color||'#5be2ef',.1,.7,top?.color||'#5be2ef',.8),obj.group);line.position.y=-.02;line.rotation.x=Math.PI/2;obj.group.userData.tail=line;line.visible=!['colosseum','vortex'].includes(stageName)&&(!!p.charging||!!p.boost||!!p.countering);}else tail.visible=!['colosseum','vortex'].includes(stageName)&&(!!p.charging||!!p.boost||!!p.countering);
+   const tail=obj.group.userData.tail;if(!tail){const line=mesh(new THREE.TorusGeometry(.53,.020,6,30),mat(top?.color||'#5be2ef',.1,.7,top?.color||'#5be2ef',.8),obj.group);line.position.y=-.02;line.rotation.x=Math.PI/2;obj.group.userData.tail=line;line.visible=stageName!=='colosseum'&&(!!p.charging||!!p.boost||!!p.countering);}else tail.visible=stageName!=='colosseum'&&(!!p.charging||!!p.boost||!!p.countering);
  }
  for(const [id,obj] of models)if(!active.has(id)){releaseFighter(obj);models.delete(id);}
  const myActor=fighters.find(p=>p.id===state.ownId),myModel=models.get(state.ownId);
  myMarker.visible=!!(myActor?.alive&&myModel?.group.visible);
  if(myMarker.visible){myMarker.position.set(myModel.group.position.x,.16,myModel.group.position.z);myMarker.rotation.y=stageName==='colosseum'?0:time*.4;}
 // The owner-only rotor silhouette follows the same coordinate as the physical top.
-myHalo.visible=!['colosseum','vortex'].includes(stageName);myArrow.visible=!['colosseum','vortex'].includes(stageName);myTopSilhouette.visible=myMarker.visible&&!['colosseum','vortex'].includes(stageName);myTopSilhouette.children.forEach(o=>{if(o.material)o.material.opacity=o===silhouetteRim?(stageName==='colosseum'?.18:.36):stageName==='colosseum'?.025:.07});
+myHalo.visible=stageName!=='colosseum';myArrow.visible=stageName!=='colosseum';myTopSilhouette.visible=myMarker.visible&&stageName!=='colosseum';myTopSilhouette.children.forEach(o=>{if(o.material)o.material.opacity=o===silhouetteRim?(stageName==='colosseum'?.18:.36):stageName==='colosseum'?.025:.07});
 if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position);myTopSilhouette.rotation.set(0,Number.isFinite(myActor?.spinPhase)?myActor.spinPhase:time*16,0);}
- forgeFx.update(dt,fighters.map(p=>({x:p.x/40,z:p.y/40,alive:p.alive,charge:['colosseum','vortex'].includes(stageName)?0:p.charging?1:0,boost:['colosseum','vortex'].includes(stageName)?0:p.boost?1:0,guard:p.countering?(stageName==='colosseum'?.12:1):0,color:state.tops?.find(t=>t.id===p.top)?.accent||0xe5a456})));
+ forgeFx.update(dt,fighters.map(p=>({x:p.x/40,z:p.y/40,alive:p.alive,charge:stageName==='colosseum'?0:p.charging?1:0,boost:stageName==='colosseum'?0:p.boost?1:0,guard:p.countering?(stageName==='colosseum'?.12:1):0,color:state.tops?.find(t=>t.id===p.top)?.accent||0xe5a456})));
  window.SPINBREAK_SPIN_DIAGNOSTICS={renderer:'3d',time:s?.time,round:state.room?.round,actors:spinDrawn};
  window.SPINBREAK_RENDER_DIAGNOSTICS={visualPipeline:'FORGE_SHARED_V11',theme:stageName,postprocessing:graphics.level==='high',effects:forgeFx.diagnostics,accretion:anomalyOverlay.children.some(o=>o.userData.accretion),serverFighters:fighters.length,models:models.size,
   activeModels:[...models.entries()].filter(([id,o])=>o.group.visible&&active.has(id)).map(([id])=>id),
@@ -722,7 +722,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
        rawHeight:myActor?.h,displayHeight:myActor?visibleTopHeight(myActor):null,
        silhouette:myTopSilhouette.visible,
        meshCount:(()=>{let n=0;myModel?.group.traverse(o=>{if(o.isMesh&&o.geometry?.attributes?.position?.count>0)n++;});return n;})()}};
- const activeTarget=models.get(state.targetId);targetIndicator.visible=!['colosseum','vortex'].includes(stageName)&&!!(activeTarget&&s?.fighters?.find(x=>x.id===state.targetId)?.alive);
+ const activeTarget=models.get(state.targetId);targetIndicator.visible=stageName!=='colosseum'&&!!(activeTarget&&s?.fighters?.find(x=>x.id===state.targetId)?.alive);
  if(activeTarget){targetIndicator.position.set(activeTarget.group.position.x,.4,activeTarget.group.position.z);marker.rotation.y+=dt*4;}
  const center=new THREE.Vector3(0,.5,0); // visualization only; authoritative positions stay unchanged
  let push=0;if(impactFocus){impactFocus.life-=dt;if(impactFocus.life<=0)impactFocus=null;

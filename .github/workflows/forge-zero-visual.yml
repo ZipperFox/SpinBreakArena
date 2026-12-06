@@ -230,7 +230,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [desktop2d, phone2d]
+        version: [rc158, rc161, candidate]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -242,13 +242,13 @@ jobs:
       - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: git fetch --no-tags --depth=1 origin ba1e322d5bde22f96e5b3473c85f2c0f6cb04595
-      - run: node labs/forge-zero/scripts/verify-recorded-feedback.mjs
+      - run: git fetch --no-tags --depth=1 origin d15cfb2830094945479c8b25360b44b7fb2ddf3c a1eb6ac8c0adb7609656c7dff659d3d13f8cf931
+      - run: node labs/forge-zero/scripts/verify-mobile-version-compare.mjs
         env:
-          QA_MODE: ${{ matrix.mode }}
+          QA_VARIANT: ${{ matrix.version }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc161-recorded-feedback-${{ matrix.mode }}
+          name: rc162-mobile-${{ matrix.version }}
           path: captures-nextgen/rematch-ui/
           retention-days: 7
