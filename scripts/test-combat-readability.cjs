@@ -141,7 +141,7 @@ const gateward={...ownHit,at:1.13,seq:'gateward',x:93.4377,y:-62.9,contact:{befo
 const stamp=create();stamp.event(launchStamp,stampState(1),0);let st=stamp.paint(ctx,600,400,project,stampState(1.05),50);
 assert(st.driveStamp&&st.driveStamp.strokes===2&&st.driveStamp.heading.x>0&&st.driveStamp.heading.y>0);assert.equal(st.gateDrive,null);
 stamp.event(gateward,stampState(1.13),130);st=stamp.paint(ctx,600,400,project,stampState(1.15),150);
-assert(st.gateDrive&&st.gateDrive.sign===-1&&st.gateDrive.hitSeq==='gateward'&&st.gateDrive.chargeSeq==='actual-cut'&&st.gateDrive.strokes===0&&st.gateDrive.visible===false);
+assert(st.gateDrive&&st.gateDrive.sign===-1&&st.gateDrive.hitSeq==='gateward'&&st.gateDrive.chargeSeq==='actual-cut'&&st.gateDrive.strokes===4);
 assert(st.driveStamp,'contact does not erase impulse print');
 for(const extra of [{chargedIds:[]},{chargedIds:['me','q']},{counterBy:'q'},{contact:{...gateward.contact,otherAfter:[7,9]}},{impactTier:'light'},{at:2.1}]){
  const no=create();no.event(launchStamp,stampState(1),0);no.event({...gateward,...extra},stampState(1.13),130);assert.equal(no.paint(ctx,600,400,project,stampState(1.15),150).gateDrive,null);
@@ -224,9 +224,3 @@ emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
 for(const path of ['public/client.js','public/arena3d.js'])assert(fs.readFileSync(path,'utf8').includes('SPINBREAK_CUES?.draw'));
 console.log('COMBAT_READABILITY_PASS geometric-only=true real-events=true no-false-attribution=true round-reset=true shared-projection=true');
-// RC1.48: actual slow/stationary sampling expires without a TypeError or false scrape.
-{
- const l=create(),w={...q,vx:0,vy:0,windup:{at:1,until:1.5,nx:0,nz:-1,targetId:'me'}},b={...me,vx:0,vy:0,bracing:true,countering:true,braceUntil:1.55};
- for(let i=0;i<28;i++){const t=1+i/60,d=l.paint(ctx,600,400,project,{...state,latest:{...frame,time:t,fighters:[b,w]}},i*1000/60);assert.equal(d.windups[0]?.strokes,0);assert.equal(d.brace?.strokes,0);}
- const p={...w,x:w.x+6};const d=l.paint(ctx,600,400,project,{...state,latest:{...frame,time:1.47,fighters:[b,p]}},470);assert.equal(d.windups[0].heading.y,-1);assert(d.windups[0].sideOffset>0);
-}

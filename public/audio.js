@@ -49,7 +49,6 @@
   function pick(kind,details){
    if(kind==='hit'&&details.industrial)return details.impactTier==='heavy'?'hit_heavy':details.impactTier==='light'?'hit_light':'hit_heavy';
    if(kind==='hit'){const amount=Number(details.amount)||0;return amount>=190?'hit_critical':amount>=100?'hit_heavy':'hit_light';}
-   if(kind==='charge_windup')return 'charge';
    if(kind==='counter_success')return 'counter';
    if(kind==='anomaly_warning')return 'warning';
    if(kind==='anomaly_start')return 'anomaly';
@@ -72,7 +71,7 @@
    const pitch=(kind==='hit'&&details.industrial?(details.impactTier==='heavy'?.86:details.impactTier==='light'?1.12:1):1)+(Math.random()-.5)*.09;
    source.playbackRate.value=pitch;
    source.connect(gain);gain.connect(compressor);
-   source.start(t);if(kind==='charge_windup')source.stop(t+.15);return true;
+   source.start(t);return true;
   }
   return {enable,disable,ready,play,setVolume,isEnabled:()=>enabled,loadedCount:()=>samples.size};
  }

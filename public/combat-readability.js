@@ -175,9 +175,9 @@
   return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:cooldownReady&&motion.clear,cooldownReady,motion};
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map(),attempt=null,chase=null,driveStamp=null,gateStamp=null,braceTrace=null,windTraces=new Map();
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;braceTrace=null;windTraces.clear();feedback.clear();};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;braceTrace=null;windTraces.clear();feedback.clear();roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map(),attempt=null,chase=null,driveStamp=null,gateStamp=null;
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;feedback.clear();};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;feedback.clear();roomKey=key;}return key!==null;}
   function stableDirection(candidate,raw,now){
    if(!candidate?.ready||!finite(raw?.time)){chase=null;return null;}
    const t=raw.time,d=candidate.heading;
@@ -246,7 +246,7 @@
     const direction=contactDirections(ev).find(x=>x.id===recoilId&&x.speed>=.65);
     const telemetry=ev.contact||{},v=ev.id===recoilId?telemetry.after:telemetry.otherAfter;
     const heading=Array.isArray(v)&&v.length===2&&v.every(finite)?norm(v[0],v[1]):null;
-    if((state.room.practice?(tier==='heavy'||tier==='medium'&&ownStrike):(ownHeavy||tier==='heavy'&&ownPair&&ev.counterBy===state.ownId))&&direction&&heading&&finite(ev.at)){
+    if((state.room.practice?(tier==='heavy'||tier==='medium'&&ownStrike):ownHeavy)&&direction&&heading&&finite(ev.at)){
      rebound={id:recoilId,ownPair,linked,ownStrike:ownStrike||ownHeavy,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
     }
    }
@@ -264,7 +264,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null,chargeAim:null,driveStamp:null,gateDrive:null,railPrep:null,brace:null,windups:[]};
+   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null,chargeAim:null,driveStamp:null,gateDrive:null,railPrep:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -278,10 +278,11 @@
    // One target locator for the current explicit lock only. Readiness is
    // current observed state, not a hit prediction. Never illuminate a gate
    // for a hypothetical exit. Gate geometry remains useful without a hint.
-   const locked=fighter(s,state.targetId),me=fighter(s,state.ownId),ordinary=!state.room?.practice&&state.room?.arena==='colosseum';
+   const locked=fighter(s,state.targetId),me=fighter(s,state.ownId),ordinary=!state.room?.practice&&state.room?.arena==='colosseum',duel=ordinary&&state.room?.players?.length===1&&state.room?.bots===1;
    // Owner: a solid downward pennant plus two cut-out shoulders. Target:
    // open square corners. Both work in monochrome and avoid the spinning rim.
-   if(ordinary&&state.room?.status==='playing'&&me?.alive){
+   if(duel&&state.room?.status==='playing'&&me?.alive){const a=P(point(me));if(inside(a)){for(const sign of [-1,1]){const u=P({x:me.x+sign*29,y:me.y-8}),v=P({x:me.x+sign*29,y:me.y+8});line(u,v,'#101719',5);line(u,v,'#e0dfcf',2.5);}last.ownerMark={id:me.id,shape:'paired-identity-seams'};}}
+   if(ordinary&&!duel&&state.room?.status==='playing'&&me?.alive){
     const a=P(point(me)),e=P({x:me.x+23,y:me.y});
     if(inside(a)){
      const radius=clamp(e?len(e.x-a.x,e.y-a.y)+5:18,14,30),tip={x:a.x,y:a.y-radius-3},l={x:a.x-9,y:tip.y-12},r={x:a.x+9,y:tip.y-12};
@@ -319,32 +320,12 @@
      const target=q?.alive?q:!state.targetId&&own?raw?.fighters?.filter(f=>f.alive&&f.id!==state.ownId).sort((a,b)=>len(a.x-own.x,a.y-own.y)-len(b.x-own.x,b.y-own.y))[0]:null;
      if(own?.chargeAvailable===true&&!own.rail&&!own.actionBlocked&&now-lastSimProgress<=250&&(!state.targetId||target)&&attempt?.status!=='pending'){
       const d=manual?{x:Math.cos(aim*Math.PI/4),y:Math.sin(aim*Math.PI/4)}:target&&norm(target.x+target.vx*.12-own.x,target.y+target.vy*.12-own.y);
-      if(d&&manual){const start=P(add(me,d,33)),end=P(add(me,d,51));if(start&&end){ctx.globalAlpha=manual?.96:.62;arrow(start,end,'#101518',5);arrow(start,end,manual?'#e2cfaa':'#aab9b8',2.4);last.chargeAim={mode:manual?'cut':'direct',aim:manual?aim:null,heading:d,target:target?.id||null,sampleTime:raw.time};}}
+      if(d){const start=P(add(me,d,33)),end=P(add(me,d,51));if(start&&end){ctx.globalAlpha=manual?.96:.62;arrow(start,end,'#101518',5);arrow(start,end,manual?'#e2cfaa':'#aab9b8',2.4);last.chargeAim={mode:manual?'cut':'direct',aim:manual?aim:null,heading:d,target:target?.id||null,sampleTime:raw.time};}}
      }
      last.ownerMark={id:me.id,shape:'solid-pennant',ground:'paired-inlays'};
     }
    }
-   // All attack windups use the same short observed floor abrasion, no future heading.
-    if(ordinary&&state.room.status==='playing'&&finite(s?.time)&&now-lastSimProgress<=250){
-     const live=new Set();for(const f of s.fighters||[]){if(!f.alive||!f.windup)continue;live.add(f.id);const t=s.time,w=f.windup;let tr=windTraces.get(f.id);
-      if(!tr||tr.at!==w.at||t<tr.last||t-tr.last>.16){tr={at:w.at,last:t,points:[{...point(f),t}]};windTraces.set(f.id,tr);}
-      else if(t>tr.last){const prev=tr.points.at(-1),dist=prev?len(f.x-prev.x,f.y-prev.y):0;if(!prev||dist>55){tr.points=[{...point(f),t}];}else if(dist>1)tr.points.push({...point(f),t});tr.last=t;}
-      tr.points=tr.points.filter(p=>t-p.t<=.12).slice(-5);let strokes=0;
-      const n=norm(w.nx,w.nz),radius=clamp((f.contactRadius||21)*.83,12,24);
-      // A short actual slide of the exertion-side edge, not a predicted path.
-      if(n)for(let i=1;i<tr.points.length;i++){const u=tr.points[i-1],v=tr.points[i];if(len(v.x-u.x,v.y-u.y)<.01)continue;ctx.globalAlpha=.75*i/tr.points.length;const x=P(add(u,n,radius)),y=P(add(v,n,radius));if(x&&y){line(x,y,'#281e18',5);line(x,y,'#c5a37b',2.1);strokes++;}}
-      last.windups.push({id:f.id,at:w.at,until:w.until,strokes,heading:n,sideOffset:radius,points:tr.points.map(p=>({...p}))});
-     }for(const id of windTraces.keys())if(!live.has(id))windTraces.delete(id);
-    }else windTraces.clear();
-    // Short abrasion accent follows observed braking motion only.
-    if(ordinary&&me?.alive&&me.bracing&&finite(s?.time)&&now-lastSimProgress<=250){
-     const t=s.time;if(!braceTrace||braceTrace.until!==me.braceUntil||t<braceTrace.last||t-braceTrace.last>.16)braceTrace={until:me.braceUntil,last:t,points:[{...point(me),t}]};
-     else if(t>braceTrace.last){const prev=braceTrace.points.at(-1),dist=prev?len(me.x-prev.x,me.y-prev.y):0;if(!prev||dist>=55)braceTrace.points=[{...point(me),t}];else if(dist>1)braceTrace.points.push({...point(me),t});braceTrace.last=t;}
-     braceTrace.points=braceTrace.points.filter(p=>t-p.t<=.14).slice(-6);let strokes=0;
-     for(let i=1;i<braceTrace.points.length;i++){const a=braceTrace.points[i-1],b=braceTrace.points[i],d=norm(b.x-a.x,b.y-a.y);if(!d)continue;const n={x:-d.y,y:d.x};ctx.globalAlpha=.65*i/braceTrace.points.length;for(const k of [-1,1]){const u=P(add(a,n,6*k)),v=P(add(b,n,6*k));if(u&&v){line(u,v,'#172022',4.5);line(u,v,'#c0c8c1',1.8);strokes++;}}}
-     last.brace={id:me.id,until:me.braceUntil,active:!!me.countering,strokes,points:braceTrace.points.map(p=>({...p})),shape:'steel-collar-and-brake-trace'};
-    }else braceTrace=null;
-    // Use post-contact velocity only to check whether observed movement still
+   // Use post-contact velocity only to check whether observed movement still
    // agrees with the initial recoil. Draw ONLY observed pose history. No path
    // is extended into the future, through a turn, or across a missing sample.
    if(rebound){
@@ -390,7 +371,7 @@
     for(const sign of [-1,1]){const x=p.x+sign*r;line({x:x-sign*4,y:p.y-3},{x:x+sign*3,y:p.y-3},'#fff0bc',2.5);line({x:x-sign*4,y:p.y+3},{x:x+sign*3,y:p.y+3},'#fff0bc',2.5);}
     last.targetReceipt={...receipt,shape:'closed-target',screen:p,radius:r,half,sim:s.time,currentLock:state.targetId};return true;
    }
-   if(state.room?.arena==='colosseum'&&state.room.status==='playing'&&locked?.alive&&me?.alive&&inside(P(point(locked)))){
+   if(!duel&&state.room?.arena==='colosseum'&&state.room.status==='playing'&&locked?.alive&&me?.alive&&inside(P(point(locked)))){
     const target=P(point(locked)),edge=P({x:locked.x+23,y:locked.y}),rr=clamp(edge?len(edge.x-target.x,edge.y-target.y)+5:17,11,28);
     const lesson=tutorialCue(state,state.authoritative||s),fresh=!finite(s?.time)||now-lastSimProgress<=250;
     const raw=state.authoritative||s;
@@ -472,7 +453,7 @@
     }
     if(ordinary&&direction?.ready&&me?.alive&&!me.rail&&!me.actionBlocked&&me.posture!=='tumbling'&&receiptActor?.id!==locked.id){
      const origin=P(point(locked)),ahead=P(add(locked,direction.heading,30)),n=ahead&&origin&&norm(ahead.x-origin.x,ahead.y-origin.y);
-     if(n){const tip=add(target,n,-rr-5);last.chargeDirection={...direction,screen:tip,shape:'diagnostic-only'};}
+     if(n){const side={x:-n.y,y:n.x},tip=add(target,n,-rr-5),back=add(tip,n,-9);ctx.globalAlpha=.96;for(const sign of [-1,1]){const a=add(back,side,4*sign);line(a,tip,'#101518',5);line(a,tip,'#e9d6ac',2.6);}last.chargeDirection={...direction,screen:tip,shape:'short-direction-notch'};}
     }
     if(lesson){if(phase==='strike')lessonSawStrike=true;last.lesson={phase,id:locked.id,sawStrike:lessonSawStrike,wall:now,reason:!validLesson?'stale-or-impact':phase==='wait'&&lesson.phase==='prepare'?'preparation-debounce':phase};}
     last.targetMark={id:locked.id,ready:available,shape:ordinary?(receiptActor?.id===locked.id?'closed-target':'open-corners'):'brackets',screen:target,radius:rr+4,half:ordinary?10:6};last.drawn++;
@@ -480,7 +461,7 @@
     last.geometryHint=hint?.kind||null;
    }else chase=null;
    recordWindow(drawnKind,last.arenaAngle?.id,drawnGate,now,s?.time);
-   if(receiptActor)paintReceipt(receiptActor);
+   if(receiptActor&&!duel)paintReceipt(receiptActor);
 
    // Event effects are anchored in world space. No contact-to-KO connector or
    // extrapolated victim trajectory: the ordinary model and measured pose trail
@@ -495,12 +476,12 @@
    for(const m of hits){
     if(!selectedHits.has(m))continue;
     const p=P(m.p);if(!inside(p))continue;
-    const elapsed=now-m.at,heavy=ordinary?m.ownHeavy:m.tier==='heavy',medium=m.tier==='medium',sparkLife=ordinary?(heavy?230:medium?115:90):heavy?165:medium?120:85;
+    const elapsed=now-m.at,heavy=duel?m.tier==='heavy':ordinary?m.ownHeavy:m.tier==='heavy',medium=m.tier==='medium',sparkLife=ordinary?(heavy?230:medium?115:90):heavy?165:medium?120:85;
     const playerHeavy=ordinary&&currentHeavy.some(x=>x.ownHeavy);
     const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=playerHeavy&&!m.ownPair?.52:currentHeavy.length&&!heavy?.42:1;
-    const dirs=ordinary?(m.ownHeavy||m.ownCounter&&m.counterHeading?[{d:m.ownHeavy?m.heading:m.counterHeading,id:m.id===state.ownId?m.otherId:m.id,speed:1}]:[]):m.dirs;let sparks=0;
+    const dirs=duel?m.dirs:ordinary?(m.ownHeavy||m.ownCounter&&m.counterHeading?[{d:m.ownHeavy?m.heading:m.counterHeading,id:m.id===state.ownId?m.otherId:m.id,speed:1}]:[]):m.dirs;let sparks=0;
     if(elapsed<sparkLife){
-     const count=ordinary?(heavy?10:m.ownPair?4:2):heavy?12:medium?5:3;
+     const count=duel?(heavy?m.ownHeavy?12:8:medium?5:3):ordinary?(heavy?10:m.ownPair?4:2):heavy?12:medium?5:3;
      for(let j=0;j<count;j++){
       // No direction inferred from identity. With missing telemetry use a
       // symmetrical tiny spark, not a made-up ejection arrow.
@@ -508,7 +489,7 @@
       const d={x:Math.cos(angle),y:Math.sin(angle)},reach=(ordinary?(heavy?34:m.ownCounter?23:m.ownPair?10:6):heavy?34:medium?15:8)*(.65+(j%4)*.14),dist=reach*(.10+.9*u);
       const from=P(add(m.p,d,Math.max(0,dist-(heavy?11:4)))),to=P(add(m.p,d,dist+3));
       if(!from||!to)continue;
-      ctx.globalAlpha=emphasis*fade*(ordinary?.78:1);if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?'#ffe3a6':m.ownCounter?'#c4e2df':ordinary&&!m.ownPair?'#8c999d':'#cfd5d2',heavy?ordinary?2.7:2.7:m.ownCounter?2.2:1.0);
+      ctx.globalAlpha=emphasis*fade*(ordinary?.78:1);if(ordinary&&heavy)line(from,to,'#241a13',4.7);line(from,to,heavy?(duel&&!m.ownHeavy?'#d0d9d8':'#ffe3a6'):m.ownCounter?'#c4e2df':ordinary&&!m.ownPair?'#8c999d':'#cfd5d2',heavy?ordinary?2.7:2.7:m.ownCounter?2.2:1.0);
       if(heavy&&j%3===0){ctx.globalAlpha=fade*.92;line(from,to,'#fff0ce',.85);}sparks++;
      }
      // Bright contact core, no expanding disk.
@@ -516,7 +497,7 @@
     }
     // Compact split brass impact stamp at the measured contact, facing the actual opponent impulse. No stamp on misses, dual charges or counters.
     let ownStamp=false;
-    if(ordinary&&m.ownHeavy&&elapsed<Math.min(m.duration,260)){
+    if(ordinary&&!duel&&m.ownHeavy&&elapsed<Math.min(m.duration,260)){
      const impulse=dirs.find(x=>x.id!==state.ownId&&x.speed>=.65),ahead=impulse&&P(add(m.p,impulse.d,30)),n=ahead&&norm(ahead.x-p.x,ahead.y-p.y);
      if(n){const t={x:-n.y,y:n.x},size=heavy?10:medium?7:4;ctx.globalAlpha=clamp(1-elapsed/360,.2,1);for(const side of [-1,1]){const tip=add(add(p,n,3),t,side*size),tail=add(add(p,n,-size),t,side*(size+4));line(tail,tip,'#171918',heavy?6:4);line(tail,tip,'#fff0bd',heavy?3.2:2);}ownStamp=true;}
     }
@@ -541,7 +522,7 @@
    }
    // Fixed world-space pressure print at the actual accepted impulse origin.
    // Short, tapered, recessed steel marks, not a predicted or extended path.
-   if(ordinary&&driveStamp){
+   if(ordinary&&!duel&&driveStamp){
     const m=driveStamp,age=now-m.wall,t=s?.time;
     if(age>820||!finite(t)||t-m.at>.82||now-lastSimProgress>250)driveStamp=null;
     else if(t+.01>=m.at){
@@ -553,28 +534,40 @@
      if(count)last.driveStamp={seq:m.seq,origin:m.p,heading:n,mode:m.mode,age,strokes:count};
     }
    }
-   // Gateward impulse retained only as telemetry; illuminate a gate only for confirmed exit.
-    if(ordinary&&gateStamp){const m=gateStamp,age=now-m.wall,t=s?.time;if(age>740||!finite(t)||t-m.at>.74||now-lastSimProgress>250)gateStamp=null;else if(t+.01>=m.at)last.gateDrive={...m,age,strokes:0,visible:false};}
-    // Neutral steel wake follows only observed owner poses; a real contact
+   // Light only the inner machined seams of the actual gateward impact.
+   // The existing red hazard bar remains exclusive to real gate KO events.
+   if(ordinary&&!duel&&gateStamp){
+    const m=gateStamp,age=now-m.wall,t=s?.time;
+    if(age>740||!finite(t)||t-m.at>.74||now-lastSimProgress>250)gateStamp=null;
+    else if(t+.01>=m.at){
+     const fade=clamp((740-age)/220,0,1),y=m.sign*196;let strokes=0;
+     for(const k of [-1,1])for(let i=0;i<2;i++){
+      const x=k*(13+i*13),a=P({x:x-k*6,y:y-m.sign*6}),b=P({x:x+k*5,y:y+m.sign*3});
+      if(a&&b&&inside(b)){ctx.globalAlpha=fade*.96;line(a,b,'#171f21',7);line(a,b,'#f1d6a0',3.2);strokes++;}
+     }
+     if(strokes)last.gateDrive={...m,age,strokes};
+    }
+   }
+   // Neutral steel wake follows only observed owner poses; a real contact
    // immediately terminates it. No particles, impact or future trajectory.
-   if(chargeWake&&ordinary){
+   if(chargeWake&&ordinary&&!duel){
     const t=s?.time,age=now-chargeWake.wall,owner=fighter(s,chargeWake.id);
     if(!owner?.alive||owner.actionBlocked||!finite(t)||t-chargeWake.at>.38||age>470||now-lastSimProgress>250)chargeWake=null;
-    else if(t>=chargeWake.at&&t>chargeWake.last){const pos=point(owner),prev=chargeWake.points.at(-1);if(pos&&prev){const dist=len(pos.x-prev.x,pos.y-prev.y);if(dist>85||t-prev.t>.18)chargeWake=null;else if(dist>1){chargeWake.points.push({...pos,t});chargeWake.last=t;}}}
+    else if(t>=chargeWake.at&&t>chargeWake.last){const pos=point(owner),prev=chargeWake.points.at(-1);if(pos&&!prev){chargeWake.points=[{...pos,t}];chargeWake.last=t;}else if(pos&&prev){const dist=len(pos.x-prev.x,pos.y-prev.y);if(dist>85||t-prev.t>.18)chargeWake=null;else if(dist>1){chargeWake.points.push({...pos,t});chargeWake.last=t;}}}
     if(chargeWake){const pts=chargeWake.points.filter(p=>t-p.t<=.16),screen=pts.map(P);
      if(screen.length>=2&&screen.every(Boolean)){ctx.globalAlpha=clamp(1-age/470,0,1)*.8;for(let i=1;i<screen.length;i++){ctx.globalAlpha=clamp(1-age/470,0,1)*i/screen.length;line(screen[i-1],screen[i],'#182127',4);line(screen[i-1],screen[i],'#b8c9c9',1.8);}
       last.renderedEvents.push({seq:chargeWake.seq,kind:'charge',outcome:'own-charge',sparks:0,points:pts.map(p=>({...p}))});
      }
     }
    }
-   for(const m of data.marks.filter(m=>['rail','return'].includes(m.kind))){const sign=Math.sign(m.p.x),age=now-m.at,alpha=clamp(1-age/420,0,1);if(!sign)continue;ctx.globalAlpha=alpha*.8;for(const x of [5.42,5.96,6.50]){const tip=P({x:sign*(x-.25)*40,y:0}),a=P({x:sign*(x+.13)*40,y:-19.6}),b=P({x:sign*(x+.13)*40,y:19.6});if(tip&&a&&b){line(a,tip,'#9bd6d4',2.5);line(b,tip,'#9bd6d4',2.5);}}last.renderedEvents.push({seq:m.seq,kind:m.kind,outcome:'lane-return',sign});}
+   for(const m of data.marks.filter(m=>!duel&&['rail','return'].includes(m.kind))){const sign=Math.sign(m.p.x),age=now-m.at,alpha=clamp(1-age/420,0,1);if(!sign)continue;ctx.globalAlpha=alpha*.8;for(const x of [5.42,5.96,6.50]){const tip=P({x:sign*(x-.25)*40,y:0}),a=P({x:sign*(x+.13)*40,y:-19.6}),b=P({x:sign*(x+.13)*40,y:19.6});if(tip&&a&&b){line(a,tip,'#9bd6d4',2.5);line(b,tip,'#9bd6d4',2.5);}}last.renderedEvents.push({seq:m.seq,kind:m.kind,outcome:'lane-return',sign});}
    // A queued direction appears only in the actual return-mouth inlay.
    // It is a hollow steel chevron, not the accepted impulse pressure print.
-   const prep=ordinary&&state.room.status==='playing'&&me?.alive&&!me.actionBlocked?fighter(state.authoritative||s,state.ownId)?.railPrep:null;
+   const prep=ordinary&&!duel&&state.room.status==='playing'&&me?.alive&&!me.actionBlocked?fighter(state.authoritative||s,state.ownId)?.railPrep:null;
    if(prep&&me.rail&&finite(s?.time)&&now-lastSimProgress<=250&&Number.isInteger(prep.aim)&&prep.aim>=0&&prep.aim<8&&Math.abs(prep.side)===1&&s.time<=prep.expiresAt){const n={x:Math.cos(prep.aim*Math.PI/4),y:Math.sin(prep.aim*Math.PI/4)},side={x:-n.y,y:n.x},base={x:prep.side*174,y:0};let strokes=0;for(const k of [-1,1]){const tip=P(add(base,n,10)),a=P(add(add(base,n,-10),side,k*10));if(a&&tip&&inside(tip)){ctx.globalAlpha=.96;line(a,tip,'#142227',6);line(a,tip,'#a8d6d3',3);strokes++;}}if(strokes)last.railPrep={...prep,heading:n,strokes,shape:'queued-mouth-chevron'};}
    // Release light is a tiny pair of parallel steel glints, not an arrow,
    // hit, predicted path or gate marker. It uses the actual exit velocity.
-   for(const m of data.marks.filter(m=>m.kind==='rail_exit')){const actor=fighter(s,m.id);if(!actor?.alive||actor.actionBlocked||actor.rail||!m.releaseDir||now-lastSimProgress>250)continue;
+   for(const m of data.marks.filter(m=>!duel&&m.kind==='rail_exit')){const actor=fighter(s,m.id);if(!actor?.alive||actor.actionBlocked||actor.rail||!m.releaseDir||now-lastSimProgress>250)continue;
     const n=m.releaseDir,t={x:-n.y,y:n.x},age=now-m.at,fade=clamp(1-age/280,0,1),base=point(actor);if(!base)continue;
     // Stay close to the real release position; never extrapolate beyond it.
     const dx=base.x-m.p.x,dy=base.y-m.p.y;if(dx*n.x+dy*n.y< -4||Math.hypot(dx,dy)>65)continue;
