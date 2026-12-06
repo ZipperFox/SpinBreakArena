@@ -82,6 +82,7 @@ function makeEngine(tops,parts,callbacks){
   // open middle. No moving target, forced collision or post-launch assistance.
   const human=members.find(p=>!p.bot),plan=human?.launch;
   const centralDuel=!r.practice&&r.arena==='colosseum'&&membersCount===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&plan?.power===100&&plan.angle===35&&plan.lane===0;
+  r.physics.centralDuelOpening=centralDuel;
   return members.map((p,i)=>{
    const a=TAU*i/membersCount-Math.PI/2+.48;
    const launch=p.launch||{angle:0,power:85,lane:0};
@@ -392,6 +393,7 @@ function makeEngine(tops,parts,callbacks){
    }else if(other){
      // Arcade amplification on top of *real* rigid body contact impulse.
      const charged=(a.chargeUntil>r.age||b.chargeUntil>r.age);
+     const firstPair=!phy.firstPairObserved;phy.firstPairObserved=true;
      const bladeFactor=clamp(((topBy[a.top].blade?.reach||.39)+(topBy[b.top].blade?.reach||.39))/.78,.8,1.25);
      let extra=clamp((rel*.32+(charged&&rel>2?2.4:0)+impulse*.000055)*bladeFactor,.35,6.2);
      // Counter rewards reading a charge, not button spamming.
@@ -417,6 +419,17 @@ function makeEngine(tops,parts,callbacks){
      const torque=clamp(rel*.065,.10,.70);
      a.body.applyTorqueImpulse(V(tangent[1]*torque*a.body.mass(),0,-tangent[0]*torque*a.body.mass()),true);
      b.body.applyTorqueImpulse(V(-tangent[1]*torque*b.body.mass(),0,tangent[0]*torque*b.body.mass()),true);
+     // Only the first real, uncharged central duel contact: dissipate excessive
+     // separating normal velocity, with equal/opposite momentum exchange.
+     // Preserve tangent, vertical motion, spin, tilt, and all charged hits.
+     let openingRebound=null;
+     if(phy.centralDuelOpening&&firstPair&&r.age<=5&&!charged&&!parrier){
+       const av=a.body.linvel(),bv=b.body.linvel(),nx=normal[0],nz=normal[1],sep=(bv.x-av.x)*nx+(bv.z-av.z)*nz,limit=10;
+       if(sep>limit){const ma=a.body.mass(),mb=b.body.mass(),excess=sep-limit,da=excess*mb/(ma+mb),db=excess*ma/(ma+mb);
+         a.body.setLinvel(V(av.x+nx*da,av.y,av.z+nz*da),true);b.body.setLinvel(V(bv.x-nx*db,bv.y,bv.z-nz*db),true);
+         openingRebound={before:round2(sep),after:round2((b.body.linvel().x-a.body.linvel().x)*nx+(b.body.linvel().z-a.body.linvel().z)*nz),limit};
+       }
+     }
      a.lastHit=b.name;b.lastHit=a.name;a.lastHitAt=b.lastHitAt=r.age;a.lastHitSpeed=b.lastHitSpeed=rel;
      // Presentation provenance only; not read by any simulation rule.
      a.lastContact={otherId:b.id,at:r.age,x:contactX,y:contactY,amount:Math.round(rel*40)};b.lastContact={otherId:a.id,at:r.age,x:contactX,y:contactY,amount:Math.round(rel*40)};
@@ -424,7 +437,7 @@ function makeEngine(tops,parts,callbacks){
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
      const amount=Math.round(rel*40),heavy=amount>=160;
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry()});
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry(),...(openingRebound?{openingRebound}:{})});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
