@@ -358,7 +358,7 @@ els.stage.addEventListener('pointerdown',e=>{
  const rect=els.stage.getBoundingClientRect();
  const x=(e.clientX-rect.left)*W/rect.width-CX;
  const y=(e.clientY-rect.top)*H/rect.height-CY;
- const hit=latest.fighters.filter(p=>p.alive&&p.id!==ownId).find(p=>dist(p.x-x,p.y-y)<36);
+ const hit=latest.fighters.filter(p=>p.alive&&p.id!==ownId).find(p=>Math.hypot(p.x-x,p.y-y)<36);
  if(hit){targetId=hit.id;reportPracticeTarget(targetId);notify('鎖定 '+hit.name);updateChargeUI();}
 });
 // Event-driven metal impacts. Music/percussion loop removed: the old 117ms beep rhythm
