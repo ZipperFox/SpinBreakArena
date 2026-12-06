@@ -51,7 +51,7 @@ function makeEngine(tops,parts,callbacks){
   world.timestep=TICK;
   // Solver stabilization and accurate fast impact collision.
   world.numSolverIterations=10;
-  r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),rails:[],pillars:PLACES[r.arena]||PLACES.colosseum};
+  r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),pillarColliders:new Map(),rails:[],pillars:PLACES[r.arena]||PLACES.colosseum};
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
@@ -65,7 +65,7 @@ function makeEngine(tops,parts,callbacks){
    const guard=fixed(r,R.ColliderDesc.cylinder(1.68,.225),5.75*Math.cos(a),1.50,5.75*Math.sin(a),.58,.10);
    r.physics.guardColliders.add(guard.handle);
   }
-  for(const [x,z,rad] of r.physics.pillars){fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,.86,.27);}
+  for(const [x,z,rad] of r.physics.pillars){const c=fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,.86,.27);if(r.arena==='vortex')r.physics.pillarColliders.set(c.handle,{x,z,rad});}
   // The return lanes also have genuinely tall outer walls so fast tops cannot
   // jump their low spherical bumpers or escape the outer lane at speed.
   for(const side of [-1,1])for(let i=0;i<22;i++){
@@ -82,7 +82,6 @@ function makeEngine(tops,parts,callbacks){
   // open middle. No moving target, forced collision or post-launch assistance.
   const human=members.find(p=>!p.bot),plan=human?.launch;
   const centralDuel=!r.practice&&r.arena==='colosseum'&&membersCount===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&plan?.power===100&&plan.angle===35&&plan.lane===0;
-  r.physics.centralDuelOpening=centralDuel;
   return members.map((p,i)=>{
    const a=TAU*i/membersCount-Math.PI/2+.48;
    const launch=p.launch||{angle:0,power:85,lane:0};
@@ -376,7 +375,8 @@ function makeEngine(tops,parts,callbacks){
    const pos=who.body.translation(),bb=other?.body.translation();
    const vx=who.body.linvel(),ov=other?.body.linvel()||V(0,0,0);
    const before=preContact.get(who.id)||vx,otherBefore=other?(preContact.get(other.id)||ov):V(0,0,0);
-   const normal=other?norm(bb.x-pos.x,bb.z-pos.z):norm(pos.x,pos.z);
+   const pillar=!other&&(phy.pillarColliders.get(c.collider1())||phy.pillarColliders.get(c.collider2()));
+   const normal=other?norm(bb.x-pos.x,bb.z-pos.z):pillar?norm(pillar.x-pos.x,pillar.z-pos.z):norm(pos.x,pos.z);
    const approach=Math.max(0,(before.x-otherBefore.x)*normal[0]+(before.z-otherBefore.z)*normal[1]);
    const rel=other?Math.max(approach,Math.min(length(vx.x-ov.x,vx.z-ov.z),approach+2.0)):Math.max(approach,length(vx.x,vx.z));
    const contactX=other?(pos.x+bb.x)*U/2:pos.x*U,contactY=other?(pos.z+bb.z)*U/2:pos.z*U;
@@ -393,7 +393,6 @@ function makeEngine(tops,parts,callbacks){
    }else if(other){
      // Arcade amplification on top of *real* rigid body contact impulse.
      const charged=(a.chargeUntil>r.age||b.chargeUntil>r.age);
-     const firstPair=!phy.firstPairObserved;phy.firstPairObserved=true;
      const bladeFactor=clamp(((topBy[a.top].blade?.reach||.39)+(topBy[b.top].blade?.reach||.39))/.78,.8,1.25);
      let extra=clamp((rel*.32+(charged&&rel>2?2.4:0)+impulse*.000055)*bladeFactor,.35,6.2);
      // Counter rewards reading a charge, not button spamming.
@@ -419,17 +418,6 @@ function makeEngine(tops,parts,callbacks){
      const torque=clamp(rel*.065,.10,.70);
      a.body.applyTorqueImpulse(V(tangent[1]*torque*a.body.mass(),0,-tangent[0]*torque*a.body.mass()),true);
      b.body.applyTorqueImpulse(V(-tangent[1]*torque*b.body.mass(),0,tangent[0]*torque*b.body.mass()),true);
-     // Only the first real, uncharged central duel contact: dissipate excessive
-     // separating normal velocity, with equal/opposite momentum exchange.
-     // Preserve tangent, vertical motion, spin, tilt, and all charged hits.
-     let openingRebound=null;
-     if(phy.centralDuelOpening&&firstPair&&r.age<=5&&!charged&&!parrier){
-       const av=a.body.linvel(),bv=b.body.linvel(),nx=normal[0],nz=normal[1],sep=(bv.x-av.x)*nx+(bv.z-av.z)*nz,limit=10;
-       if(sep>limit){const ma=a.body.mass(),mb=b.body.mass(),excess=sep-limit,da=excess*mb/(ma+mb),db=excess*ma/(ma+mb);
-         a.body.setLinvel(V(av.x+nx*da,av.y,av.z+nz*da),true);b.body.setLinvel(V(bv.x-nx*db,bv.y,bv.z-nz*db),true);
-         openingRebound={before:round2(sep),after:round2((b.body.linvel().x-a.body.linvel().x)*nx+(b.body.linvel().z-a.body.linvel().z)*nz),limit};
-       }
-     }
      a.lastHit=b.name;b.lastHit=a.name;a.lastHitAt=b.lastHitAt=r.age;a.lastHitSpeed=b.lastHitSpeed=rel;
      // Presentation provenance only; not read by any simulation rule.
      a.lastContact={otherId:b.id,at:r.age,x:contactX,y:contactY,amount:Math.round(rel*40)};b.lastContact={otherId:a.id,at:r.age,x:contactX,y:contactY,amount:Math.round(rel*40)};
@@ -437,7 +425,7 @@ function makeEngine(tops,parts,callbacks){
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
      const amount=Math.round(rel*40),heavy=amount>=160;
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry(),...(openingRebound?{openingRebound}:{})});
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry()});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
@@ -451,6 +439,10 @@ function makeEngine(tops,parts,callbacks){
        if(outward>0.6)who.body.applyImpulse(V(-nx*(outward*1.55)*who.body.mass(),0,-nz*(outward*1.55)*who.body.mass()),true);
        if(wv.y>1.65)who.body.setLinvel(V(wv.x,1.65,wv.z),true);
      }
+     // Only a reported force on one of the original physical bumpers can
+     // create a surface mark. The point is the radial surface witness,
+     // not a new collider, impulse, or synthetic rotor contact.
+     if(pillar&&approach>.35)callbacks.event(r,'wall',who.name+' · 緩衝墩接觸',who.id,Math.round(approach*40),{surface:'pillar',pillar:{x:pillar.x*U,y:pillar.z*U,r:pillar.rad*U},x:(pillar.x-normal[0]*pillar.rad)*U,y:(pillar.z-normal[1]*pillar.rad)*U,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',force:Math.round(impulse),dx:-normal[0],dz:-normal[1],contact:contactTelemetry()});
      if((guard||laneWall)&&approach>1.6)callbacks.event(r,'wall',approach>=4?'護欄重撞反彈！':'護欄擦碰',who.id,Math.round(approach*40),{x:contactX,y:contactY,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',dx:-normal[0],dz:-normal[1],contact:contactTelemetry()});
    }
   });

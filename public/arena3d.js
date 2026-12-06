@@ -235,7 +235,7 @@ function createStage(name){
  // Shared FORGE ZERO architecture. The authoritative Rapier floor is flat, so use
  // the same floor surface shader/texture and markings with a flat height profile.
  const theme=({colosseum:'forge',vortex:'void',tempest:'storm',volcano:'forge',eclipse:'void'})[name]||'forge';
- const shell=theme==='forge'?(name==='colosseum'?buildArena(forgeMaterials,{openColosseum:true}):buildArena(forgeMaterials)):buildAlternateArena(forgeMaterials,theme);
+ const shell=theme==='forge'?(name==='colosseum'?buildArena(forgeMaterials,{openColosseum:true}):buildArena(forgeMaterials)):buildAlternateArena(forgeMaterials,theme,{bankBumpers:name==='vortex'});
  battleground.add(shell);addBattleBowl(shell,forgeMaterials,theme,()=>.032,{rail:false,quietCenter:name==='colosseum'});
  // Preserve exact return-lane and obstacle geometry; noninteractive architecture remains decorative.
  for(const side of [-1,1]){let deck=mesh(new THREE.BoxGeometry(2.55,.14,4.15),mat('#3c4448',.72,.42),battleground);deck.position.set(side*6.55,-.09,0);deck.receiveShadow=true;}
@@ -267,13 +267,20 @@ function createStage(name){
    }
  }
  laneWall.count=laneCount;laneWall.instanceMatrix.needsUpdate=true;laneWall.userData.qaTransparentGuard=true;battleground.add(laneWall);
- if(name==='colosseum')addColosseumReadability();
+ if(name==='colosseum'||name==='vortex')addColosseumReadability();
  else for(const sign of [-1,1]){const danger=mesh(new THREE.BoxGeometry(1.95,.07,.14),mat('#f35f44',.35,.25,'#ff4f25',1.3),battleground);danger.position.set(0,.12,sign*5.78);}
  if(name==='colosseum')pillarTrim=mat(hot,.73,.45,hot,.65);
  const placements={colosseum:[[0,-3.2,.42],[0,3.2,.42]],vortex:[[-2.8,-2.35,.42],[2.8,2.35,.42],[-2.8,2.35,.38],[2.8,-2.35,.38]],tempest:[[0,-3.35,.46],[0,3.35,.46]],volcano:[[-2.9,-2.65,.50],[2.9,2.65,.50]],eclipse:[[-2.5,0,.44],[2.5,0,.44]]};
  for(const [x,z,r] of (placements[name]||placements.colosseum)){
-   const core=mesh(new THREE.CylinderGeometry(r,r,.7,20),mat('#293c53',.74,.33),battleground);core.position.set(x,.35,z);core.castShadow=!mobile;
-   const trim=mesh(new THREE.TorusGeometry(r,.052,7,36),(pillarTrim||mat(hot,.73,.29,hot,.65)),battleground);trim.rotation.x=Math.PI/2;trim.position.set(x,.7,z);
+   const core=mesh(new THREE.CylinderGeometry(r,r,.7,32),mat(name==='vortex'?'#56646a':'#293c53',.74,.43),battleground);core.position.set(x,.35,z);core.castShadow=!mobile;
+   if(name==='vortex'){
+     // Cylindrical face, machined cap and warm wear band, all INSIDE
+     // the unchanged radius; no decorative collision projection.
+     const cap=mesh(new THREE.CylinderGeometry(r*.86,r,.065,32),mat('#8a9394',.78,.48),battleground);cap.position.set(x,.6675,z);
+     const band=mesh(new THREE.CylinderGeometry(r*.996,r*.996,.12,32),mat('#a28c67',.76,.47),battleground);band.position.set(x,.43,z);
+     const hub=mesh(new THREE.CylinderGeometry(r*.25,r*.25,.012,20),mat('#283337',.68,.54),battleground);hub.position.set(x,.706,z);
+     for(let j=0;j<3;j++){const t=j*Math.PI*2/3+.38,bolt=mesh(new THREE.CylinderGeometry(.036,.036,.015,6),mat('#303c40',.72,.41),battleground);bolt.position.set(x+Math.cos(t)*r*.58,.708,z+Math.sin(t)*r*.58);}
+   }else{const trim=mesh(new THREE.TorusGeometry(r,.052,7,36),(pillarTrim||mat(hot,.73,.29,hot,.65)),battleground);trim.rotation.x=Math.PI/2;trim.position.set(x,.7,z);}
  }
  const studMaterial=mat('#24435e',.72,.3,cyan,.15);for(let i=0;i<48;i++){const a=i*Math.PI*2/48;const stud=mesh(new THREE.BoxGeometry(.22,.08,.5),legacy?mat('#24435e',.72,.3,cyan,.15):studMaterial,battleground);stud.position.set(Math.cos(a)*6.22,-.19,Math.sin(a)*6.22);stud.rotation.y=-a;}
  const middle=mesh(new THREE.CylinderGeometry(1.16,1.16,.015,40),new THREE.MeshBasicMaterial({color:hot,transparent:true,opacity:.06}),battleground);middle.position.y=.029;
@@ -406,7 +413,7 @@ window.addEventListener('spinbreak-impact',e=>{
   const st=legacy?source():metadata(),fighter=st.latest?.fighters?.find(p=>p.id===ev.id);
   // Colosseum contact/exit uses the same tightly prioritized projected event layer as 2D.
   // Keep charge, skills, wall rebound, guard and all other stages' original FX.
-  if(st.room?.arena==='colosseum')return; // Shared contact layer owns collision and gate effects.
+  if(['colosseum','vortex'].includes(st.room?.arena))return; // Shared contact layer owns collision and gate effects.
   const x=Number.isFinite(ev.x)?ev.x/40:(fighter?.x||0)/40;
   const z=Number.isFinite(ev.y)?ev.y/40:(fighter?.y||0)/40;
   const top=st.tops?.find(t=>t.id===fighter?.top);

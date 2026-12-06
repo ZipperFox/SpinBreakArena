@@ -4,7 +4,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const mode=process.env.QA_MODE||'desktop2d',mobile=mode==='phone2d',out=path.resolve('captures-nextgen/opening-routes',mode),url='http://127.0.0.1:31864',plans={central:{power:100,angle:35,lane:0},side:{power:100,angle:-30,lane:1}};
-await fs.mkdir(out,{recursive:true});const report={mode,rounds:[],errors:[],version:'11.0-rc1.56'},sleep=ms=>new Promise(r=>setTimeout(r,ms));
+await fs.mkdir(out,{recursive:true});const report={mode,rounds:[],errors:[],version:'11.0-rc1.57'},sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31864',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<120;i++){try{if((await(await fetch(url+'/health')).json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -14,7 +14,7 @@ try{
  p.on('pageerror',e=>{if(!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.stack||e.message);});
  p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='tick')ticks.push(m);if(m.t==='result')results.push(m);}catch{}});});
  const wait=(f,a,t=35000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta()),tap=id=>mobile?p.locator(id).tap():p.locator(id).click();
- await p.goto(url);await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&!document.getElementById('btnCreate').disabled);assert((await p.locator('.version').innerText()).includes('RC1.56'));
+ await p.goto(url);await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&!document.getElementById('btnCreate').disabled);assert((await p.locator('.version').innerText()).includes('RC1.57'));
  await p.exposeFunction('qaRelease',e=>releases.push(e));await p.exposeFunction('qaScrape',e=>scrapes.push(e));await p.evaluate(()=>{const layer=window.SPINBREAK_CUES,old=layer.draw.bind(layer),seen=new Set();layer.draw=(s,...args)=>{old(s,...args);for(const e of layer.diagnostic()?.renderedEvents||[]){if(!seen.has(e.seq)&&['wall','rail_exit'].includes(e.kind)){seen.add(e.seq);if(e.kind==='wall')window.qaScrape({round:s.room.round,...e});else{const stage=document.getElementById('stage'),overlay=document.getElementById('combatCues'),img=document.createElement('canvas');img.width=640;img.height=Math.round(640*stage.height/stage.width);const c=img.getContext('2d');c.drawImage(stage,0,0,img.width,img.height);c.drawImage(overlay,0,0,img.width,img.height);window.qaRelease({round:s.room.round,sim:s.latest.time,...e,photo:img.toDataURL('image/jpeg',.8)});}}}};});
  await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
  await p.selectOption('#botCount','3');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');

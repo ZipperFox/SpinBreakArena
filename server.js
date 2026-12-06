@@ -72,7 +72,7 @@ const buildCode=b=>RAT[b.ratchet].code+' / '+BIT[b.bit].code;
 const partStats=p=>{const rat=RAT[p.build?.ratchet]||RAT.wide7,bit=BIT[p.build?.bit]||BIT.taper;return {rat,bit,mass:clamp(1+rat.mass,.78,1.23),drive:bit.drive,control:bit.control,spinDrain:bit.spinDrain,grip:bit.grip,rail:bit.rail,stability:rat.stability,recoil:rat.recoil};};
 const ARENAS = [
   {id:'colosseum',name:'王者競技場',desc:'弧形防撞護欄／兩處回場加速通道／南北出界口'},
-  {id:'vortex',name:'深淵漩渦',desc:'四個緩衝墩／回場軌道／中央引力改變走位'},
+  {id:'vortex',name:'深淵漩渦',desc:'四角鑄鋼緩衝墩／斜向借墩反彈，或從墩間穿過／原回場與出界口'},
   {id:'tempest',name:'雷暴聖域',desc:'雙側加速護欄／旋轉風場／反彈再進攻'},
   {id:'volcano',name:'熔岩裂谷',desc:'高彈力障礙墩／間歇噴發／危險出界口'},
   {id:'eclipse',name:'終焉日蝕',desc:'安全護欄逐漸內縮，後期封閉回場通道'},
@@ -165,7 +165,7 @@ function fightersFor(r){if(r.practice)return PRACTICE.createFighters(engine,r,r.
  for(let i=0;i<r.bots;i++)members.push({id:'bot'+i,name:['烈焰','閃電','旋風'][i]+'機神',top:picks[(i+r.round*3)%picks.length].id,build:{ratchet:PARTS.ratchets[(i+r.round)%PARTS.ratchets.length].id,bit:PARTS.bits[(i*3+r.round)%PARTS.bits.length].id},launch:validLaunch({angle:(i-1)*16,power:78+(i%3)*7,lane:(i%3)-1}),bot:true});
  // A normal one-AI room keeps its randomly chosen rival loadout for a rematch.
  // No scripted physics, targeting, hit assistance or altered AI decisions.
- if(rivalDuel(r)){if(r.duelRival)members[1]={...r.duelRival,build:{...r.duelRival.build},launch:{...r.duelRival.launch}};else r.duelRival={...members[1],build:{...members[1].build},launch:{...members[1].launch}};}else r.duelRival=null;
+ if(rivalDuel(r)||(!r.practice&&r.arena==='vortex'&&r.players.length===1&&r.bots===1)){if(r.duelRival)members[1]={...r.duelRival,build:{...r.duelRival.build},launch:{...r.duelRival.launch}};else r.duelRival={...members[1],build:{...members[1].build},launch:{...members[1].launch}};}else r.duelRival=null;
  return engine.create(r,members);
 }
 function startTrace(r,stage,extra={}){console.info('[START_TRACE] '+JSON.stringify({at:now(),room:r?.code??null,round:r?.round??null,status:r?.status??null,host:r?.host??null,players:r?.players?.map(p=>({id:p.id,connected:p.connected!==false,bot:!!p.bot}))??[],...extra,stage}));}
@@ -194,7 +194,7 @@ function broadcastFrame(r){
  state.serverNow=now();
  broadcast(r,state);
 }
-// RC1.56: one explicit, expiring command bound to this guided lane entry.
+// RC1.57: one explicit, expiring command bound to this guided lane entry.
 function railPrepValid(r,p){return r.status==='playing'&&r.arena==='colosseum'&&!r.practice&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.spin>=13&&p.chargeCd<=0&&p.stunUntil<=r.age;}
 function railPrepReply(r,p,q,status,reason,extra={}){const member=r.players.find(x=>x.id===p.id&&x.connected&&x.ws);if(member)send(member.ws,{t:'charge_ack',code:r.code,round:r.round,requestId:q.requestId,requested:q.requested,aim:q.aim,accepted:status==='accepted',prepared:status==='prepared',cancelled:status==='cancelled',at:+r.age.toFixed(4),reason,...extra});}
 function prepareRail(r,p,q){const lane=p.railExitObservation;
@@ -249,7 +249,7 @@ function practiceExit(ws,r){
 function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;const r=ws.room;
  switch(msg.t){
   case 'resume':return resume(ws,msg.token);
-  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.56'});
+  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.57'});
   case 'ping':return send(ws,{t:'pong',sentAt:Number.isFinite(msg.sentAt)?msg.sentAt:null,serverNow:now()});
   case 'practice_start':ws.practiceName=msg.name;return practiceStart(ws,msg.mode);
   case 'practice_exit':return practiceExit(ws,r);
@@ -284,7 +284,7 @@ function parseFrames(ws,chunk){ws.buffer=Buffer.concat([ws.buffer,chunk]);if(ws.
  } }
 const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.wav':'audio/wav','.ogg':'audio/ogg'};
 const server=http.createServer((req,res)=>{
-  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.56',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
+  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.57',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end('Method not allowed');return;}
   let uri;try{uri=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);res.end('Invalid path');return;}const file=path.resolve(ROOT,'.'+(uri==='/'?'/index.html':uri));
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
@@ -299,7 +299,7 @@ server.on('upgrade',(req,sock,head)=>{
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\n\r\n');
   const ws={id:'P'+(++nextClient),sock,closed:false,buffer:Buffer.alloc(0),room:null,rateStart:now(),rateCount:0};sockets.add(ws);
   sock.on('data',c=>{if(!ws.closed)parseFrames(ws,c);});sock.on('close',()=>disconnect(ws));sock.on('error',()=>disconnect(ws));sock.setNoDelay(true);if(head.length)parseFrames(ws,head);
-  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.56' });
+  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.57' });
 });
 if (require.main === module) {
   PHYSICS.init().then(()=>{engine=PHYSICS.makeEngine(TOPS,PARTS,{event,ko,finish});console.log('[SPIN//BREAK] RAPier 3D engine initialized');}) .catch(e=>{console.error('[SPIN//BREAK] Rapier initialization failed:',e);process.exit(1);});

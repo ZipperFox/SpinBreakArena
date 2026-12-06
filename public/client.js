@@ -264,7 +264,7 @@ els.overlayPlay.addEventListener('click',()=>els.btnCreate.click());
 function notify(s){if(!combatText&&room?.status==='playing')return;els.eventToast.textContent=s;els.eventToast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>els.eventToast.classList.remove('show'),2300);}
 function banner(s){if(!combatText)return;els.impactBanner.textContent=s;els.impactBanner.classList.add('show');clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>els.impactBanner.classList.remove('show'),900);}
 function log(s){logEntries.unshift(s);logEntries=logEntries.slice(0,18);els.combatLog.innerHTML=logEntries.map(x=>`<div class="log-line">${escapeHTML(x)}</div>`).join('');}
-function handleEvent(m){window.dispatchEvent(new CustomEvent('spinbreak-impact',{detail:m}));if(m.kind==='rail_exit'){if(m.id===ownId&&room?.arena==='colosseum'&&!room.practice&&m.railExit===true)playEffect('rail_exit',m);return;}log(m.msg);if(m.kind==='start'){gameOverShown=false;banner('LET IT RIP!');hideOverlay();playEffect('start',m);return;}const f=latest?.fighters?.find(x=>x.id===m.id);if((f||Number.isFinite(m.x))&&room?.arena!=='colosseum'){const t=getTop(f?.top);const fx=m.x??f?.x,fy=m.y??f?.y;spawnBurst(fx,fy,t?.color||'#ff8749',m.kind==='skill'?45:m.kind==='charge'?42:m.kind==='hit'?34:20,m.kind==='hit'?Math.max(100,m.amount*.9):120);shockwaves.push({x:fx,y:fy,r:10,life:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,max:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,c:t?.color||'#ffaa55'});}if(m.kind==='anomaly_warning'){notify(m.msg);banner('ARENA WARNING!');playEffect('warning',m);return;}if(m.kind==='anomaly_start'){notify(m.msg);banner('ARENA CHAOS!');shake=8;playEffect('anomaly',m);return;}if(m.kind==='anomaly_end'){notify(m.msg);return;}if(m.kind==='counter_success'){banner('PERFECT COUNTER!');if(room?.arena!=='colosseum')shake=12;playEffect('counter',m);}if(m.kind==='precision'){banner('強力碰撞');}if(m.kind==='skill'){notify(m.msg);banner('BURST!!');if(room?.arena!=='colosseum'){shake=6;flash=.2;}playEffect('skill',m);}else if(m.kind==='charge'){banner('EXTREME CHARGE!');if(room?.arena!=='colosseum'){shake=10;flash=.2;}playEffect('charge',m);}else if(m.kind==='ko'){if(m.id===ownId){notify(`你的陀螺已淘汰：${m.msg}`);banner('你已淘汰');}else{notify(m.msg);banner(m.msg.includes('場外')?'RING OUT!':'SPIN FINISH!');}if(room?.arena!=='colosseum'){shake=15;flash=.5;}playEffect('ko',m);}else if(m.kind==='hit'){if(m.impactTier==='heavy'){banner(m.critical?'強力碰撞！':'重擊！');}playEffect('hit',m);}else if(m.kind==='wall'){if(m.impactTier==='heavy'&&room?.arena!=='colosseum')shake=Math.max(shake,5);playEffect('wall',m);}else if(m.kind==='rail'){notify('外圈通道 · 加速準備！');if(room?.arena!=='colosseum'){shake=7;playEffect('skill');}else if(room.practice)playEffect('skill');}else if(m.kind==='return'){banner('RAIL RETURN!');if(room?.arena!=='colosseum')shake=9;playEffect('charge',m);}}
+function handleEvent(m){window.dispatchEvent(new CustomEvent('spinbreak-impact',{detail:m}));if(m.kind==='rail_exit'){if(m.id===ownId&&room?.arena==='colosseum'&&!room.practice&&m.railExit===true)playEffect('rail_exit',m);return;}log(m.msg);if(m.kind==='start'){gameOverShown=false;banner('LET IT RIP!');hideOverlay();playEffect('start',m);return;}const f=latest?.fighters?.find(x=>x.id===m.id);if((f||Number.isFinite(m.x))&&!['colosseum','vortex'].includes(room?.arena)){const t=getTop(f?.top);const fx=m.x??f?.x,fy=m.y??f?.y;spawnBurst(fx,fy,t?.color||'#ff8749',m.kind==='skill'?45:m.kind==='charge'?42:m.kind==='hit'?34:20,m.kind==='hit'?Math.max(100,m.amount*.9):120);shockwaves.push({x:fx,y:fy,r:10,life:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,max:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,c:t?.color||'#ffaa55'});}if(m.kind==='anomaly_warning'){notify(m.msg);banner('ARENA WARNING!');playEffect('warning',m);return;}if(m.kind==='anomaly_start'){notify(m.msg);banner('ARENA CHAOS!');shake=8;playEffect('anomaly',m);return;}if(m.kind==='anomaly_end'){notify(m.msg);return;}if(m.kind==='counter_success'){banner('PERFECT COUNTER!');if(!['colosseum','vortex'].includes(room?.arena))shake=12;playEffect('counter',m);}if(m.kind==='precision'){banner('強力碰撞');}if(m.kind==='skill'){notify(m.msg);banner('BURST!!');if(!['colosseum','vortex'].includes(room?.arena)){shake=6;flash=.2;}playEffect('skill',m);}else if(m.kind==='charge'){banner('EXTREME CHARGE!');if(!['colosseum','vortex'].includes(room?.arena)){shake=10;flash=.2;}playEffect('charge',m);}else if(m.kind==='ko'){if(m.id===ownId){notify(`你的陀螺已淘汰：${m.msg}`);banner('你已淘汰');}else{notify(m.msg);banner(m.msg.includes('場外')?'RING OUT!':'SPIN FINISH!');}if(!['colosseum','vortex'].includes(room?.arena)){shake=15;flash=.5;}playEffect('ko',m);}else if(m.kind==='hit'){if(m.impactTier==='heavy'){banner(m.critical?'強力碰撞！':'重擊！');}playEffect('hit',m);}else if(m.kind==='wall'){if(m.impactTier==='heavy'&&!['colosseum','vortex'].includes(room?.arena))shake=Math.max(shake,5);playEffect('wall',m);}else if(m.kind==='rail'){notify('外圈通道 · 加速準備！');if(!['colosseum','vortex'].includes(room?.arena)){shake=7;playEffect('skill');}else if(room.practice)playEffect('skill');}else if(m.kind==='return'){banner('RAIL RETURN!');if(!['colosseum','vortex'].includes(room?.arena))shake=9;playEffect('charge',m);}}
 function showResults(results){
  if(gameOverShown)return;gameOverShown=true;if(room?.practice){renderPractice();hideOverlay();return;}
  const win=results?.find(x=>x.rank===1),iWon=win?.id===ownId,duel=rivalDuel(),isHost=room?.host===ownId;
@@ -386,21 +386,30 @@ function bg(t){const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#0710
  ctx.save();ctx.strokeStyle='rgba(118,159,199,.055)';ctx.lineWidth=1;let spacing=42;for(let x=0;x<W;x+=spacing)line(x,0,x,H,'rgba(110,160,190,.04)');for(let y=0;y<H;y+=spacing)line(0,y,W,y,'rgba(110,160,190,.04)');ctx.restore();
  for(let i=0;i<60;i++){const x=(i*173.7+43)%W,y=(i*132.7+17)%H;ctx.fillStyle=`rgba(153,197,247,${.08+Math.sin(t*1.4+i)*.06})`;ctx.fillRect(x,y,1.4,1.4);}
 }
-function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const palette=({colosseum:['#263138','#303a3f','#86765a'],vortex:['#101d38','#193055','#5c8fff'],tempest:['#101e30','#223851','#5fe3f2'],volcano:['#2b1c24','#49262b','#ff7552'],eclipse:['#18162e','#2c2443','#d792ff']})[arena]||['#1a273b','#28354a','#ffb66f'];
+function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const palette=({colosseum:['#263138','#303a3f','#86765a'],vortex:['#232b38','#343d4b','#79848d'],tempest:['#101e30','#223851','#5fe3f2'],volcano:['#2b1c24','#49262b','#ff7552'],eclipse:['#18162e','#2c2443','#d792ff']})[arena]||['#1a273b','#28354a','#ffb66f'];
  ctx.shadowColor='#000';ctx.shadowBlur=38;ctx.shadowOffsetY=30;ctx.fillStyle='#030710';pathCircle(0,0,radius+20);ctx.fill();ctx.shadowBlur=0;ctx.shadowOffsetY=0;
  ctx.fillStyle='#060e1c';pathCircle(0,0,radius+19);ctx.fill();ctx.lineWidth=8;ctx.strokeStyle='#354560';ctx.stroke();ctx.lineWidth=5;ctx.strokeStyle=palette[2];pathCircle(0,0,radius+10);ctx.stroke();
  const gradient=ctx.createRadialGradient(0,0,20,0,0,radius);gradient.addColorStop(0,palette[1]);gradient.addColorStop(.75,palette[0]);gradient.addColorStop(1,'#101728');ctx.fillStyle=gradient;pathCircle(0,0,radius);ctx.fill();ctx.save();pathCircle(0,0,radius-3);ctx.clip();
  // Mechanical radial floor markings
- for(let i=0;i<28;i++){const ang=i*TAU/28+(arena==='colosseum'?0:t*.012);line(Math.cos(ang)*118,Math.sin(ang)*118,Math.cos(ang)*radius,Math.sin(ang)*radius,i%2?'#ffffff08':'#ffffff12',1.1);}
+ for(let i=0;i<28;i++){const ang=i*TAU/28+(['colosseum','vortex'].includes(arena)?0:t*.012);line(Math.cos(ang)*118,Math.sin(ang)*118,Math.cos(ang)*radius,Math.sin(ang)*radius,i%2?'#ffffff08':'#ffffff12',1.1);}
  for(const rr of [64,119,184,238]){ctx.strokeStyle=arena==='colosseum'?'rgba(156,183,190,.065)':'rgba(156,183,217,.14)';ctx.lineWidth=1;pathCircle(0,0,rr);ctx.stroke();}
- if(arena!=='colosseum'){rotRing(0,0,221,16,t*.05,color(palette[2],.32),5);rotRing(0,0,98,12,-t*.11,color(palette[2],.36),3);rotRing(0,0,radius-22,28,0,color(palette[2],.4),9);}
+ if(!['colosseum','vortex'].includes(arena)){rotRing(0,0,221,16,t*.05,color(palette[2],.32),5);rotRing(0,0,98,12,-t*.11,color(palette[2],.36),3);rotRing(0,0,radius-22,28,0,color(palette[2],.4),9);}
  for(let i=0;i<8;i++){const a=i*TAU/8;ctx.save();ctx.translate(Math.cos(a)*148,Math.sin(a)*148);ctx.rotate(a);ctx.fillStyle=color(palette[2],arena==='colosseum'?.06:.18);ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(15,0);ctx.lineTo(0,9);ctx.lineTo(-15,0);ctx.closePath();ctx.fill();ctx.restore();}
- if(arena==='vortex'){const v=ctx.createRadialGradient(0,0,8,0,0,130);v.addColorStop(0,'rgba(6,3,25,.98)');v.addColorStop(.6,'rgba(74,88,216,.27)');v.addColorStop(1,'transparent');ctx.fillStyle=v;pathCircle(0,0,145);ctx.fill();for(let i=0;i<5;i++){ctx.strokeStyle=`rgba(125,174,255,${.2+i*.05})`;ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,30+i*17,t*(i%2?-.6:.8)+i,t*(i%2?-.6:.8)+i+3.4);ctx.stroke();}}
+ if(arena==='vortex'){
+  // Static machined plates: dark crossed lanes between the four physical
+  // bumpers. No animated gravity illusion or decorative collision glow.
+  for(const sign of [-1,1])for(const side of [-1,1]){
+   ctx.save();ctx.translate(sign*112,side*94);ctx.rotate(Math.atan2(side*94,sign*112));
+   ctx.fillStyle='#202932';ctx.fillRect(-34,-26,68,52);ctx.strokeStyle='#59656e';ctx.lineWidth=1;ctx.strokeRect(-34,-26,68,52);
+   for(const z of [-22,22]){line(-29,z,29,z,'#87909655',1.1);for(const x of [-28,28]){ctx.fillStyle='#949997';pathCircle(x,z,1.5);ctx.fill();}}
+   ctx.restore();
+  }
+ }
  if(arena==='tempest'){for(let i=0;i<8;i++){const a=t*.43+i*TAU/8;ctx.strokeStyle='#6fe1f236';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,155+i%2*24,a,a+.75);ctx.stroke();line(Math.cos(a)*190,Math.sin(a)*190,Math.cos(a+.15)*225,Math.sin(a+.15)*225,'#75eaf251',2);}}
  if(arena==='volcano'){const wave=age%9,hot=wave>5.8&&wave<7.8,warn=wave>4.6;for(const x of [-128,128]){const grd=ctx.createRadialGradient(x,0,0,x,0,69);grd.addColorStop(0,hot?'#ff4c456f':warn?'#ffa14665':'#e94e2d22');grd.addColorStop(1,'transparent');ctx.fillStyle=grd;pathCircle(x,0,69);ctx.fill();ctx.strokeStyle=hot?'#ffcf73':warn?'#ff9b54':'#8c3d4d';ctx.lineWidth=hot?4:2;ctx.setLineDash([7,7]);pathCircle(x,0,57);ctx.stroke();ctx.setLineDash([]);if(hot)for(let j=0;j<7;j++){const a=j*TAU/7+t*3;glowCircle(x+Math.cos(a)*rnd(8,42),Math.sin(a)*rnd(8,40),2+Math.random()*2,'#ffba4e',10);}}}
  if(arena==='eclipse'){for(let i=0;i<12;i++){const a=i*TAU/12-t*.12;ctx.strokeStyle='#c090ff39';ctx.lineWidth=4;ctx.beginPath();ctx.arc(0,0,radius+13,a,a+.27);ctx.stroke();}const gr=ctx.createRadialGradient(0,0,radius-30,0,0,radius+50);gr.addColorStop(0,'transparent');gr.addColorStop(.5,'#db59f81c');gr.addColorStop(1,'#dc5af84a');ctx.fillStyle=gr;pathCircle(0,0,radius+42);ctx.fill();}
  // Central insignia
- ctx.save();ctx.rotate(arena==='colosseum'?0:t*.065);ctx.strokeStyle=color(palette[2],arena==='colosseum'?.085:.23);ctx.lineWidth=2;for(let i=0;i<4;i++){const a=i*PI/2;line(Math.cos(a)*16,Math.sin(a)*16,Math.cos(a)*51,Math.sin(a)*51,color(palette[2],arena==='colosseum'?.10:.35),3);}ctx.restore();if(arena!=='colosseum')glowCircle(0,0,8,color(palette[2],.9),18);
+ ctx.save();ctx.rotate(['colosseum','vortex'].includes(arena)?0:t*.065);ctx.strokeStyle=color(palette[2],arena==='colosseum'?.085:.23);ctx.lineWidth=2;for(let i=0;i<4;i++){const a=i*PI/2;line(Math.cos(a)*16,Math.sin(a)*16,Math.cos(a)*51,Math.sin(a)*51,color(palette[2],arena==='colosseum'?.10:.35),3);}ctx.restore();if(!['colosseum','vortex'].includes(arena))glowCircle(0,0,8,color(palette[2],.9),18);
  ctx.restore();ctx.strokeStyle=palette[2];ctx.lineWidth=3;pathCircle(0,0,radius-7);ctx.stroke();ctx.restore();
  // perimeter field warning markers
  ctx.save();ctx.translate(CX,CY);for(let i=0;i<12;i++){const a=i*TAU/12;ctx.save();ctx.translate(Math.cos(a)*(radius+31),Math.sin(a)*(radius+31));ctx.rotate(a+PI/2);ctx.fillStyle=color(palette[2],.7);ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(0,-8);ctx.lineTo(6,0);ctx.closePath();ctx.fill();ctx.restore();}ctx.restore();
@@ -408,7 +417,7 @@ function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const pal
 function drawGeometry(geometry,radius,t){
  // Physical guard segments, recessed exit pockets, outside acceleration lanes and contact bumpers.
  ctx.save();ctx.translate(CX,CY);
- if((room?.arena||'colosseum')==='colosseum'&&window.SPINBREAK_COLOSSEUM_LAYOUT){window.SPINBREAK_COLOSSEUM_LAYOUT.draw2D(ctx);}else{
+ if(['colosseum','vortex'].includes(room?.arena||'colosseum')&&window.SPINBREAK_COLOSSEUM_LAYOUT){window.SPINBREAK_COLOSSEUM_LAYOUT.draw2D(ctx);}else{
  for(let i=0;i<4;i++){
   const start=-Math.PI+i*Math.PI/2+.26,end=-Math.PI+(i+1)*Math.PI/2-.26;
   ctx.beginPath();ctx.strokeStyle='#8ce7ff55';ctx.lineWidth=15;ctx.arc(0,0,radius+11,start,end);ctx.stroke();
@@ -427,8 +436,8 @@ function drawGeometry(geometry,radius,t){
   }
  }
  }
- for(const ob of geometry?.pillars||[{x:0,y:-125,r:16},{x:0,y:125,r:16}]){
-  const pulse=.55+Math.sin(t*4+ob.x)*.13,quiet=(room?.arena||'colosseum')==='colosseum'&&['playing','results'].includes(room?.status);
+ for(const ob of geometry?.pillars||(room?.arena==='vortex'?[{x:-112,y:-94,r:16.8},{x:112,y:94,r:16.8},{x:-112,y:94,r:15.2},{x:112,y:-94,r:15.2}]:[{x:0,y:-125,r:16},{x:0,y:125,r:16}])){
+  const pulse=.55+Math.sin(t*4+ob.x)*.13,quiet=room?.arena==='vortex'||(room?.arena||'colosseum')==='colosseum'&&['playing','results'].includes(room?.status);
   ctx.save();ctx.shadowColor='#e5a96c';ctx.shadowBlur=quiet?0:17;ctx.fillStyle=quiet?'#141d21':'#0b2234';pathCircle(ob.x,ob.y,ob.r+6);ctx.fill();ctx.lineWidth=quiet?3:5;ctx.strokeStyle=quiet?'#687476':`rgba(255,184,109,${pulse})`;pathCircle(ob.x,ob.y,ob.r+2);ctx.stroke();ctx.fillStyle=quiet?'#777261':'#f6c382';pathCircle(ob.x,ob.y,ob.r-4);ctx.fill();ctx.fillStyle=quiet?'#303b3f':'#334050';pathCircle(ob.x,ob.y,ob.r-9);ctx.fill();
   if(quiet){
    // Cast-steel bumper: recessed base, bevel and dense machined face.
@@ -442,6 +451,7 @@ function drawGeometry(geometry,radius,t){
    ctx.fillStyle='#273235';pathCircle(x,y,r*.26);ctx.fill();
    for(let i=0;i<3;i++){const a=i*TAU/3+.38;ctx.fillStyle='#253034';pathCircle(x+Math.cos(a)*r*.58,y+Math.sin(a)*r*.58,1.5);ctx.fill();}
   }
+  if(room?.arena==='vortex'){const x=ob.x,y=ob.y,r=ob.r;ctx.strokeStyle='#b9a27d';ctx.lineWidth=2.2;pathCircle(x,y,r-1.5);ctx.stroke();ctx.strokeStyle='#2a3031';ctx.lineWidth=1;pathCircle(x,y,r-4.5);ctx.stroke();}
   ctx.restore();
  }
  ctx.restore();
@@ -452,22 +462,22 @@ function drawWaves(dt){for(let i=shockwaves.length-1;i>=0;i--){const p=shockwave
 const spinSamples=new Map();let spinRound=null,spinDrawn=[];
 function witnessFor(p,sim){const key=room?.code+':'+room?.round;if(key!==spinRound){spinSamples.clear();spinRound=key;}const w=window.SPINBREAK_SYNC.spinWitness(p,sim,spinSamples.get(p.id));spinSamples.set(p.id,w);return w;}
 function drawTop(p,t,tm,dt){
- const ordinary=room?.arena==='colosseum',w=ordinary?witnessFor(p,presentationState()?.time):null;
+ const ordinary=['colosseum','vortex'].includes(room?.arena),w=ordinary?witnessFor(p,presentationState()?.time):null;
  if(!p.alive){
-  if(room?.arena==='colosseum'&&p.reason==='擊出場外')return;
+  if(['colosseum','vortex'].includes(room?.arena)&&p.reason==='擊出場外')return;
   const x=CX+p.x,y=CY+p.y;
   ctx.save();ctx.globalAlpha=ordinary?.82:p.reason==='擊出場外'?.25:.42;ctx.translate(x,y);
   if(ordinary&&w){const a=w.axis,lean=Math.atan2(a[2],a[0]);ctx.rotate(lean);ctx.scale(Math.max(.22,Math.min(1,Math.abs(a[1]))),1);ctx.rotate(-lean);}else if(p.reason!=='擊出場外')ctx.scale(1,p.posture==='stopped'?.65:.36);
   drawTopBody(0,0,22,ordinary?(p.build?.paint||t.color):p.posture==='stopped'?'#485159':t.color,ordinary?t.accent:p.posture==='stopped'?'#b9b7a3':t.accent,p.spinPhase||0,p.build,t.id,w);ctx.restore();if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:false,...w});return;
- }let x=CX+p.x,y=CY+p.y;const col=p.build?.paint||t.color,acc=t.accent,ang=Number.isFinite(p.spinPhase)?p.spinPhase:0,r=22;const wobble=(p.wobble||0)/100; if(room?.arena!=='colosseum'){x+=Math.sin(tm*23)*wobble*3;y+=Math.cos(tm*27)*wobble*3;}let tr=trails[p.id]||(trails[p.id]=[]);const poseTime=presentationState()?.time;if(room?.arena==='colosseum'){const prev=tr.at(-1);if(prev&&(!Number.isFinite(poseTime)||poseTime<prev.t||poseTime-prev.t>.28||Math.hypot(p.x-prev.px,p.y-prev.py)>112))tr.length=0;if(Number.isFinite(poseTime)&&(!tr.length||poseTime-tr.at(-1).t>.035)&&(!tr.length||Math.hypot(p.x-tr.at(-1).px,p.y-tr.at(-1).py)>1.8))tr.push({x:CX+p.x,y:CY+p.y,px:p.x,py:p.y,t:poseTime});while(tr.length&&poseTime-tr[0].t>.28)tr.shift();}else tr.push({x,y,alpha:1});if(tr.length>15)tr.shift();if(tr.length>1){ctx.save();ctx.lineCap='round';for(let i=1;i<tr.length;i++){ctx.strokeStyle=color(col,i/tr.length*(room?.arena==='colosseum'?.25:.35));ctx.lineWidth=room?.arena==='colosseum'?1+i/tr.length*3:2+i/tr.length*7;ctx.beginPath();ctx.moveTo(tr[i-1].x,tr[i-1].y);ctx.lineTo(tr[i].x,tr[i].y);ctx.stroke();}ctx.restore();}
- if(room?.arena!=='colosseum'&&p.boost&&Math.random()<.28)spawnBurst(p.x,p.y,col,2,40);
- if(p.phase&&room?.arena!=='colosseum'){ctx.save();ctx.globalAlpha=.33;drawTopBody(x-17,y+10,r,col,acc,ang-.4);drawTopBody(x+18,y-8,r,col,acc,ang+.4);ctx.restore();}
+ }let x=CX+p.x,y=CY+p.y;const col=p.build?.paint||t.color,acc=t.accent,ang=Number.isFinite(p.spinPhase)?p.spinPhase:0,r=22;const wobble=(p.wobble||0)/100; if(!['colosseum','vortex'].includes(room?.arena)){x+=Math.sin(tm*23)*wobble*3;y+=Math.cos(tm*27)*wobble*3;}let tr=trails[p.id]||(trails[p.id]=[]);const poseTime=presentationState()?.time;if(['colosseum','vortex'].includes(room?.arena)){const prev=tr.at(-1);if(prev&&(!Number.isFinite(poseTime)||poseTime<prev.t||poseTime-prev.t>.28||Math.hypot(p.x-prev.px,p.y-prev.py)>112))tr.length=0;if(Number.isFinite(poseTime)&&(!tr.length||poseTime-tr.at(-1).t>.035)&&(!tr.length||Math.hypot(p.x-tr.at(-1).px,p.y-tr.at(-1).py)>1.8))tr.push({x:CX+p.x,y:CY+p.y,px:p.x,py:p.y,t:poseTime});while(tr.length&&poseTime-tr[0].t>.28)tr.shift();}else tr.push({x,y,alpha:1});if(tr.length>15)tr.shift();if(tr.length>1){ctx.save();ctx.lineCap='round';for(let i=1;i<tr.length;i++){ctx.strokeStyle=color(col,i/tr.length*(['colosseum','vortex'].includes(room?.arena)?.25:.35));ctx.lineWidth=['colosseum','vortex'].includes(room?.arena)?1+i/tr.length*3:2+i/tr.length*7;ctx.beginPath();ctx.moveTo(tr[i-1].x,tr[i-1].y);ctx.lineTo(tr[i].x,tr[i].y);ctx.stroke();}ctx.restore();}
+ if(!['colosseum','vortex'].includes(room?.arena)&&p.boost&&Math.random()<.28)spawnBurst(p.x,p.y,col,2,40);
+ if(p.phase&&!['colosseum','vortex'].includes(room?.arena)){ctx.save();ctx.globalAlpha=.33;drawTopBody(x-17,y+10,r,col,acc,ang-.4);drawTopBody(x+18,y-8,r,col,acc,ang+.4);ctx.restore();}
  ctx.save();ctx.translate(x,y);ctx.fillStyle='#0009';ctx.beginPath();ctx.ellipse(3,15,27,10,0,0,TAU);ctx.fill();ctx.restore();
- if(p.id===targetId&&room?.arena!=='colosseum'){ctx.save();ctx.setLineDash([5,5]);ctx.strokeStyle='#ffec73';ctx.lineWidth=3;pathCircle(x,y,34);ctx.stroke();ctx.restore();}
- if(p.charging&&room?.arena!=='colosseum'){ctx.save();ctx.strokeStyle='#ffe0a0';ctx.lineWidth=2;ctx.shadowBlur=0;pathCircle(x,y,32);ctx.stroke();ctx.restore();}
- if(p.shield){ctx.save();ctx.strokeStyle='#b6eafd';ctx.lineWidth=2;ctx.shadowColor='#71d6ff';ctx.shadowBlur=room?.arena==='colosseum'?0:15;ctx.setLineDash([8,5]);ctx.lineDashOffset=-tm*28;pathCircle(x,y,30);ctx.stroke();ctx.restore();}
- if(p.blade){rotRing(x,y,room?.arena==='colosseum'?29:34,4,-tm*3,color(acc,.65),room?.arena==='colosseum'?1.5:4);}
- if(p.impact&&room?.arena!=='colosseum')glowCircle(x,y,27,'rgba(255,243,220,.62)',20);if(p.rail&&room?.arena!=='colosseum'){rotRing(x,y,31,3,tm*8,'#9bc8cd',2);}
+ if(p.id===targetId&&!['colosseum','vortex'].includes(room?.arena)){ctx.save();ctx.setLineDash([5,5]);ctx.strokeStyle='#ffec73';ctx.lineWidth=3;pathCircle(x,y,34);ctx.stroke();ctx.restore();}
+ if(p.charging&&!['colosseum','vortex'].includes(room?.arena)){ctx.save();ctx.strokeStyle='#ffe0a0';ctx.lineWidth=2;ctx.shadowBlur=0;pathCircle(x,y,32);ctx.stroke();ctx.restore();}
+ if(p.shield){ctx.save();ctx.strokeStyle='#b6eafd';ctx.lineWidth=2;ctx.shadowColor='#71d6ff';ctx.shadowBlur=['colosseum','vortex'].includes(room?.arena)?0:15;ctx.setLineDash([8,5]);ctx.lineDashOffset=-tm*28;pathCircle(x,y,30);ctx.stroke();ctx.restore();}
+ if(p.blade){rotRing(x,y,['colosseum','vortex'].includes(room?.arena)?29:34,4,-tm*3,color(acc,.65),['colosseum','vortex'].includes(room?.arena)?1.5:4);}
+ if(p.impact&&!['colosseum','vortex'].includes(room?.arena))glowCircle(x,y,27,'rgba(255,243,220,.62)',20);if(p.rail&&!['colosseum','vortex'].includes(room?.arena)){rotRing(x,y,31,3,tm*8,'#9bc8cd',2);}
  // Use the authoritative spin phase and tilt; show the underside when inverted.
  const a=p.axis||(Array.isArray(p.q)?[2*(p.q[0]*p.q[1]-p.q[2]*p.q[3]),1-2*(p.q[0]**2+p.q[2]**2),2*(p.q[1]*p.q[2]+p.q[0]*p.q[3])]:[0,1,0]);
  const lean=Math.atan2(a[2],a[0]),flat=Math.max(.22,Math.min(1,Math.abs(a[1])));
@@ -480,8 +490,8 @@ function drawTop(p,t,tm,dt){
  if(a[1]<0){ctx.fillStyle='#252c30';pathCircle(0,0,8);ctx.fill();ctx.fillStyle='#b9b7a3';pathCircle(0,0,3);ctx.fill();}
  ctx.restore();
  // fighter callout
- ctx.fillStyle=p.id===ownId?'#fff1c9':'#dfebff';ctx.shadowColor='#000';ctx.shadowBlur=7;ctx.textAlign='center';ctx.font=`${p.id===ownId?'bold ':''}12px system-ui`;if(combatText&&(p.id===ownId||p.id===targetId))ctx.fillText((p.id===ownId?'★ ':'')+p.name,x,y-38);else if(p.id===ownId&&(room?.practice||room?.arena!=='colosseum')){ctx.fillStyle='#e4f1f0';ctx.beginPath();ctx.moveTo(x,y-29);ctx.lineTo(x-4,y-36);ctx.lineTo(x+4,y-36);ctx.closePath();ctx.fill();}ctx.shadowBlur=0;
- if(room?.arena==='colosseum')return;
+ ctx.fillStyle=p.id===ownId?'#fff1c9':'#dfebff';ctx.shadowColor='#000';ctx.shadowBlur=7;ctx.textAlign='center';ctx.font=`${p.id===ownId?'bold ':''}12px system-ui`;if(combatText&&(p.id===ownId||p.id===targetId))ctx.fillText((p.id===ownId?'★ ':'')+p.name,x,y-38);else if(p.id===ownId&&(room?.practice||!['colosseum','vortex'].includes(room?.arena))){ctx.fillStyle='#e4f1f0';ctx.beginPath();ctx.moveTo(x,y-29);ctx.lineTo(x-4,y-36);ctx.lineTo(x+4,y-36);ctx.closePath();ctx.fill();}ctx.shadowBlur=0;
+ if(['colosseum','vortex'].includes(room?.arena))return;
  if(p.cool===0){ctx.fillStyle=color(acc,.8);ctx.fillRect(x-13,y+30,26,3);}else{ctx.fillStyle='#101a2b';ctx.fillRect(x-13,y+30,26,3);ctx.fillStyle=color(col,.8);ctx.fillRect(x-13,y+30,26*clamp(1-p.cool/(t.cd||10),0,1),3);}
 }
 // Four representative attack-ring silhouettes, independent of ratchet teeth.
