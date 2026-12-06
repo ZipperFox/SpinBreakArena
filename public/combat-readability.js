@@ -175,9 +175,9 @@
   return {id:q.id,sign,mouth,kind:'inside',distance:dist,alignment,ready:cooldownReady&&motion.clear,cooldownReady,motion};
  }
  function create(){
-  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map(),attempt=null,chase=null,driveStamp=null,gateStamp=null,braceTrace=null;
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;braceTrace=null;feedback.clear();};
-  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;braceTrace=null;feedback.clear();roomKey=key;}return key!==null;}
+  let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map(),attempt=null,chase=null,driveStamp=null,gateStamp=null,braceTrace=null,windTraces=new Map();
+  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;braceTrace=null;windTraces.clear();feedback.clear();};
+  function scope(room){const key=room?.arena==='colosseum'&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;braceTrace=null;windTraces.clear();feedback.clear();roomKey=key;}return key!==null;}
   function stableDirection(candidate,raw,now){
    if(!candidate?.ready||!finite(raw?.time)){chase=null;return null;}
    const t=raw.time,d=candidate.heading;
@@ -264,7 +264,7 @@
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
-   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null,chargeAim:null,driveStamp:null,gateDrive:null,railPrep:null,brace:null};
+   last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null,chargeAim:null,driveStamp:null,gateDrive:null,railPrep:null,brace:null,windups:[]};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
    const c={white:'#eaf2ed',muted:'#bdc8cd',cyan:'#92dce6',gold:'#ffdb86',orange:'#ff9f55',red:'#ff665d',dark:'#111923'};
    const line=(a,b,color,width=2,dash=[])=>{if(!a||!b)return;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.setLineDash([]);};
@@ -324,7 +324,17 @@
      last.ownerMark={id:me.id,shape:'solid-pennant',ground:'paired-inlays'};
     }
    }
-   // Short abrasion accent follows observed braking motion only.
+   // All attack windups use the same short observed floor abrasion, no future heading.
+    if(ordinary&&state.room.status==='playing'&&finite(s?.time)&&now-lastSimProgress<=250){
+     const live=new Set();for(const f of s.fighters||[]){if(!f.alive||!f.windup)continue;live.add(f.id);const t=s.time,w=f.windup;let tr=windTraces.get(f.id);
+      if(!tr||tr.at!==w.at||t<tr.last||t-tr.last>.16){tr={at:w.at,last:t,points:[{...point(f),t}]};windTraces.set(f.id,tr);}
+      else if(t>tr.last){const prev=tr.points.at(-1),dist=len(f.x-prev.x,f.y-prev.y);if(dist>1&&dist<55)tr.points.push({...point(f),t});tr.last=t;}
+      tr.points=tr.points.filter(p=>t-p.t<=.12).slice(-5);let strokes=0;
+      for(let i=1;i<tr.points.length;i++){const u=tr.points[i-1],v=tr.points[i],d=norm(v.x-u.x,v.y-u.y);if(!d)continue;const side={x:-d.y,y:d.x};ctx.globalAlpha=.70*i/tr.points.length;for(const k of [-1,1]){const x=P(add(u,side,k*7)),y=P(add(v,side,k*7));if(x&&y){line(x,y,'#281e18',4.6);line(x,y,'#c5a37b',1.8);strokes++;}}}
+      last.windups.push({id:f.id,at:w.at,until:w.until,strokes,points:tr.points.map(p=>({...p}))});
+     }for(const id of windTraces.keys())if(!live.has(id))windTraces.delete(id);
+    }else windTraces.clear();
+    // Short abrasion accent follows observed braking motion only.
     if(ordinary&&me?.alive&&me.bracing&&finite(s?.time)&&now-lastSimProgress<=250){
      const t=s.time;if(!braceTrace||braceTrace.until!==me.braceUntil||t<braceTrace.last||t-braceTrace.last>.16)braceTrace={until:me.braceUntil,last:t,points:[{...point(me),t}]};
      else if(t>braceTrace.last){const prev=braceTrace.points.at(-1);if(len(me.x-prev.x,me.y-prev.y)>1&&len(me.x-prev.x,me.y-prev.y)<55)braceTrace.points.push({...point(me),t});braceTrace.last=t;}
