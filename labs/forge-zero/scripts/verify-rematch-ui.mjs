@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
-const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',centralChoice=process.env.QA_POLICY==='central-choice',openingChoice=process.env.QA_POLICY==='opening-choice',arenaChoice=process.env.QA_POLICY==='arena-choice',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
+const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',centralChoice=process.env.QA_POLICY==='central-choice',openingChoice=process.env.QA_POLICY==='opening-choice',arenaChoice=['arena-choice','pillar-witness'].includes(process.env.QA_POLICY),pillarWitness=process.env.QA_POLICY==='pillar-witness',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
 const report={version:'11.0-rc1.57',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
@@ -30,7 +30,7 @@ try{
  const checkLayout=()=>p.evaluate(()=>{const r=id=>{const a=document.getElementById(id).getBoundingClientRect();return {left:a.left,right:a.right,top:a.top,bottom:a.bottom,width:a.width,height:a.height};};const stage=r('stageFrame'),controls=r('touchController');return {stage,controls,overlap:Math.max(0,Math.min(stage.bottom,controls.bottom)-Math.max(stage.top,controls.top))*Math.max(0,Math.min(stage.right,controls.right)-Math.max(stage.left,controls.left)),viewport:[innerWidth,innerHeight],visible:document.visibilityState,focus:document.hasFocus(),camera:document.getElementById('cameraMode').value};});
  async function portrait(){if(mobile&&await p.locator('#continuePortrait').isVisible())await tap('#continuePortrait');}
  await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
- await p.selectOption('#botCount','1');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect',arenaChoice&&(mobile||webgl)?'vortex':'colosseum');await p.selectOption('#cameraMode','arena');
+ await p.selectOption('#botCount','1');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect',arenaChoice&&(mobile||webgl||pillarWitness)?'vortex':'colosseum');await p.selectOption('#cameraMode','arena');
  await p.locator('.settings-fold summary').click();await p.locator('#combatText').uncheck();await p.locator('.settings-fold summary').click();
  await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');await p.locator('.workshop-fold summary').click();
  if(arenaChoice){
@@ -39,7 +39,7 @@ try{
  }else{await tap(railChoice?'#duelOpeningChoices button[data-route="side"]':'#duelOpeningChoices button[data-route="central"]');await wait(angle=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.bots===1&&s.room.chaos===false&&s.room.players[0].launch?.angle===angle;},railChoice?-30:35);}
  await capture('02-duel-lobby');
  const lobby=await read(),code=lobby.room.code,host=lobby.ownId,build=lobby.build,plans=[{power:100,angle:35,lane:0},{power:100,angle:-30,lane:1}];let rival=null;
- for(let i=0;i<(arenaChoice?(mobile||webgl?1:3):centralChoice||openingChoice?2:mobile?1:3);i++){
+ for(let i=0;i<(arenaChoice?(mobile||webgl||pillarWitness?1:3):centralChoice||openingChoice?2:mobile?1:3);i++){
   const count=railChoice||centralChoice||openingChoice?2:i===2?4:2;
   if(arenaChoice||i===0||(!railChoice&&!centralChoice&&i===2))await tap('#btnStart');
   await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.fighters?.length===n;},count,35000);
@@ -50,6 +50,16 @@ try{
   const row={round,code,host,build,arena:start.room.arena,launch:start.launch,layout:await checkLayout(),roster:start.latest.fighters.map(f=>({id:f.id,top:f.top,launch:f.launch})),result:null};report.rounds.push(row);
   assert.equal(row.layout.camera,'arena');if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
   if(!openingChoice&&!arenaChoice)await capture('03-battle-'+i);if(railChoice||centralChoice)await p.locator('#stage').click({position:{x:4,y:4}});
+  if(pillarWitness){
+   // No inputs, just the first natural launch with the same fixed angle.
+   await wait(()=>window.SPINBREAK_3D_BRIDGE.getState().latest?.time>=1.25,undefined,30000);
+   const bank=events.find(e=>e.round===round&&e.id===host&&e.surface==='pillar'&&e.witness==='collider-start');
+   const drawn=bank&&draws.find(d=>d.round===round&&d.event.seq===bank.seq&&d.event.surface==='pillar'&&d.event.sparks>0);
+   row.witness={bank:bank||null,drawn:drawn||null,initial:ticks.find(t=>t.round===round),ticks:ticks.filter(t=>t.round===round),draws:draws.filter(d=>d.round===round)};
+   await capture('03-pillar-witness');
+   console.log('RC157_WITNESS '+JSON.stringify({mode,bank:bank||null,drawn:drawn||null,initial:row.witness.initial,errors:report.errors}));
+   assert(bank,'no physical pillar collider start');assert(drawn,'physical contact not rendered');assert.equal(report.errors.length,0);break;
+  }
   let actions=0,lastAttempt=-10,deadline=Date.now()+105000,sideAction=null,centralAction=null,holdStart=null,blockedAt=null,flankStart=null,flankAim=null,centralNotes=[];const keys=[['ArrowRight'],['ArrowRight','ArrowDown'],['ArrowDown'],['ArrowDown','ArrowLeft'],['ArrowLeft'],['ArrowLeft','ArrowUp'],['ArrowUp'],['ArrowUp','ArrowRight']];
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
    const s=await read(),me=s.latest?.fighters?.find(f=>f.id===host);
@@ -194,8 +204,8 @@ try{
   await save();
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.draws=draws;
- if(arenaChoice){assert.deepEqual(report.rounds.map(r=>r.result.results.length),mobile||webgl?[2]:[2,2,4]);assert.equal(report.rounds.at(-1).arena,'vortex');}else if(centralChoice||openingChoice){assert.equal(report.rounds.length,2);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds[0].rematch?.oneClick);}else if(railChoice){assert.equal(report.rounds.length,3);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds.slice(0,2).every(r=>r.rematch?.oneClick));}else assert(report.rounds.every(r=>r.result?.results?.length===r.roster.length&&r.accepted>0&&r.realHits>0&&r.paintedHits>0));assert.equal(report.errors.length,0);if(!mobile&&!arenaChoice)assert(report.rounds[0].rematch?.oneClick);
- console.log('RC157_PLAYABLE '+JSON.stringify({mode,code,rounds:report.rounds.map(r=>({round:r.round,count:r.roster.length,accepted:r.accepted,realHits:r.realHits,paintedHits:r.paintedHits,ownHits:r.ownHits.length,resultCount:r.result.results.length,rematch:r.rematch||null})),errors:report.errors}));
+ if(pillarWitness){assert.equal(report.rounds.length,1);assert(report.rounds[0].witness?.bank&&report.rounds[0].witness?.drawn);}else if(arenaChoice){assert.deepEqual(report.rounds.map(r=>r.result.results.length),mobile||webgl?[2]:[2,2,4]);assert.equal(report.rounds.at(-1).arena,'vortex');}else if(centralChoice||openingChoice){assert.equal(report.rounds.length,2);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds[0].rematch?.oneClick);}else if(railChoice){assert.equal(report.rounds.length,3);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds.slice(0,2).every(r=>r.rematch?.oneClick));}else assert(report.rounds.every(r=>r.result?.results?.length===r.roster.length&&r.accepted>0&&r.realHits>0&&r.paintedHits>0));assert.equal(report.errors.length,0);if(!mobile&&!arenaChoice)assert(report.rounds[0].rematch?.oneClick);
+ if(!pillarWitness)console.log('RC157_PLAYABLE '+JSON.stringify({mode,code,rounds:report.rounds.map(r=>({round:r.round,count:r.roster.length,accepted:r.accepted,realHits:r.realHits,paintedHits:r.paintedHits,ownHits:r.ownHits.length,resultCount:r.result.results.length,rematch:r.rematch||null})),errors:report.errors}));
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
 if(report.errors.length){console.error('RC157_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}

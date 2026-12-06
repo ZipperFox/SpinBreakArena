@@ -51,7 +51,7 @@ function makeEngine(tops,parts,callbacks){
   world.timestep=TICK;
   // Solver stabilization and accurate fast impact collision.
   world.numSolverIterations=10;
-  r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),pillarColliders:new Map(),rails:[],pillars:PLACES[r.arena]||PLACES.colosseum};
+  r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),pillarColliders:new Map(),pillarTimes:new Map(),rails:[],pillars:PLACES[r.arena]||PLACES.colosseum};
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
@@ -65,7 +65,7 @@ function makeEngine(tops,parts,callbacks){
    const guard=fixed(r,R.ColliderDesc.cylinder(1.68,.225),5.75*Math.cos(a),1.50,5.75*Math.sin(a),.58,.10);
    r.physics.guardColliders.add(guard.handle);
   }
-  for(const [x,z,rad] of r.physics.pillars){const c=fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,.86,.27);if(r.arena==='vortex')r.physics.pillarColliders.set(c.handle,{x,z,rad});}
+  for(const [x,z,rad] of r.physics.pillars){const c=fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,.86,.27);if(r.arena==='vortex'){c.setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);r.physics.pillarColliders.set(c.handle,{x,z,rad});}}
   // The return lanes also have genuinely tall outer walls so fast tops cannot
   // jump their low spherical bumpers or escape the outer lane at speed.
   for(const side of [-1,1])for(let i=0;i<22;i++){
@@ -375,8 +375,7 @@ function makeEngine(tops,parts,callbacks){
    const pos=who.body.translation(),bb=other?.body.translation();
    const vx=who.body.linvel(),ov=other?.body.linvel()||V(0,0,0);
    const before=preContact.get(who.id)||vx,otherBefore=other?(preContact.get(other.id)||ov):V(0,0,0);
-   const pillar=!other&&(phy.pillarColliders.get(c.collider1())||phy.pillarColliders.get(c.collider2()));
-   const normal=other?norm(bb.x-pos.x,bb.z-pos.z):pillar?norm(pillar.x-pos.x,pillar.z-pos.z):norm(pos.x,pos.z);
+   const normal=other?norm(bb.x-pos.x,bb.z-pos.z):norm(pos.x,pos.z);
    const approach=Math.max(0,(before.x-otherBefore.x)*normal[0]+(before.z-otherBefore.z)*normal[1]);
    const rel=other?Math.max(approach,Math.min(length(vx.x-ov.x,vx.z-ov.z),approach+2.0)):Math.max(approach,length(vx.x,vx.z));
    const contactX=other?(pos.x+bb.x)*U/2:pos.x*U,contactY=other?(pos.z+bb.z)*U/2:pos.z*U;
@@ -439,14 +438,23 @@ function makeEngine(tops,parts,callbacks){
        if(outward>0.6)who.body.applyImpulse(V(-nx*(outward*1.55)*who.body.mass(),0,-nz*(outward*1.55)*who.body.mass()),true);
        if(wv.y>1.65)who.body.setLinvel(V(wv.x,1.65,wv.z),true);
      }
-     // Only a reported force on one of the original physical bumpers can
-     // create a surface mark. The point is the radial surface witness,
-     // not a new collider, impulse, or synthetic rotor contact.
-     if(pillar&&approach>.35)callbacks.event(r,'wall',who.name+' · 緩衝墩接觸',who.id,Math.round(approach*40),{surface:'pillar',pillar:{x:pillar.x*U,y:pillar.z*U,r:pillar.rad*U},x:(pillar.x-normal[0]*pillar.rad)*U,y:(pillar.z-normal[1]*pillar.rad)*U,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',force:Math.round(impulse),dx:-normal[0],dz:-normal[1],contact:contactTelemetry()});
      if((guard||laneWall)&&approach>1.6)callbacks.event(r,'wall',approach>=4?'護欄重撞反彈！':'護欄擦碰',who.id,Math.round(approach*40),{x:contactX,y:contactY,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',dx:-normal[0],dz:-normal[1],contact:contactTelemetry()});
    }
   });
-  phy.queue.drainCollisionEvents(()=>{});
+  // Collider-pair start is authoritative even when a spinning lobe transfers
+  // angular energy and the force callback has already missed the approach.
+  // This is presentation telemetry only: no impulses, contacts or state changes.
+  phy.queue.drainCollisionEvents((c1,c2,started)=>{
+   if(!started||r.arena!=='vortex')return;
+   const pillar=phy.pillarColliders.get(c1)||phy.pillarColliders.get(c2);
+   const id=phy.pillarColliders.has(c1)?phy.byCollider.get(c2):phy.byCollider.get(c1),p=r.fighters.find(f=>f.id===id);
+   if(!pillar||!p?.alive)return;
+   const k=id+':'+pillar.x+':'+pillar.z;if(r.age-(phy.pillarTimes.get(k)??-99)<.19)return;
+   const pos=p.body.translation(),after=p.body.linvel(),before=preContact.get(id)||after,n=norm(pillar.x-pos.x,pillar.z-pos.z),approach=Math.max(0,before.x*n[0]+before.z*n[1]),tangent=Math.abs(-before.x*n[1]+before.z*n[0]),delta=Math.hypot(after.x-before.x,after.z-before.z);
+   if(delta<.35&&approach<.35&&tangent<1.15)return;
+   phy.pillarTimes.set(k,r.age);const round2=x=>Math.round(x*100)/100;
+   callbacks.event(r,'wall',p.name+' · 緩衝墩接觸',id,Math.round(Math.max(approach,delta)*40),{surface:'pillar',witness:'collider-start',pillar:{x:pillar.x*U,y:pillar.z*U,r:pillar.rad*U},x:(pillar.x-n[0]*pillar.rad)*U,y:(pillar.z-n[1]*pillar.rad)*U,impactTier:delta>=4?'heavy':delta>=1.75?'medium':'light',dx:-n[0],dz:-n[1],contact:{approach:round2(approach),tangent:round2(tangent),before:[round2(before.x),round2(before.z)],after:[round2(after.x),round2(after.z)],rebound:round2(-after.x*n[0]-after.z*n[1])}});
+  });
   for(let i=phy.debris.length-1;i>=0;i--){const d=phy.debris[i];
     if(r.age>=d.expires||d.body.translation().y<-.9){
       phy.debrisColliders.delete(d.collider.handle);
