@@ -224,3 +224,23 @@ emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
 for(const path of ['public/client.js','public/arena3d.js'])assert(fs.readFileSync(path,'utf8').includes('SPINBREAK_CUES?.draw'));
 console.log('COMBAT_READABILITY_PASS geometric-only=true real-events=true no-false-attribution=true round-reset=true shared-projection=true');
+{
+ const rec=require('../labs/forge-zero/fixtures/rc161-recorded.json');
+ const vroom={code:'RC161',round:1,arena:'vortex',status:'playing',players:[{id:'P1'}],bots:1,practice:null};
+ const st=(t,p,q)=>({room:vroom,ownId:'P1',combatText:false,latest:{time:t,fighters:[{id:'P1',x:p[0],y:p[1],alive:true,contactRadius:23.6},{id:'bot0',x:q[0],y:q[1],alive:true,contactRadius:21}]}});
+ const e=rec.cases[0].events[0],near=st(e.at+.24,[80.88,-71.26],[-61.5,84.74]),layer=create();
+ layer.event(e,near,1000);
+ const first=layer.paint(ctx,600,400,project,near,1000).renderedEvents.find(x=>x.seq===e.seq);
+ assert(first&&first.firstPresented===near.latest.time,'bounded late nearby bumper starts on first actual paint');
+ assert(layer.paint(ctx,600,400,project,{...near,latest:{...near.latest,time:near.latest.time+.1}},1100).renderedEvents.some(x=>x.seq===e.seq));
+ assert(!layer.paint(ctx,600,400,project,{...near,latest:{...near.latest,time:near.latest.time+.24}},1240).renderedEvents.some(x=>x.seq===e.seq));
+ const far=create(),farState=st(e.at+.24,[-80,130],[-60,90]);far.event(e,farState,1000);assert(!far.paint(ctx,600,400,project,farState,1000).renderedEvents.some(x=>x.seq===e.seq),'departed actor cannot replay spark');
+ const resetLayer=create();resetLayer.event(e,near,1000);assert(!resetLayer.paint(ctx,600,400,project,{...near,room:{...vroom,round:2}},1000).renderedEvents.length);
+ const sparse=create();let j=0;for(const a of rec.sparse.poses){const s=st(a[0],a.slice(1,3),a.slice(4,6)),now=a[0]*1000;while(j<rec.sparse.events.length&&rec.sparse.events[j].at<=a[0])sparse.event(rec.sparse.events[j++],s,now);assert.equal(sparse.paint(ctx,600,400,project,s,now).renderedEvents.length,0,'archived software-render frame gap must discard stale events');}
+ for(const sample of rec.cases){const l=create(),seen=new Map();let j=0;for(const a of sample.poses){const s=st(a[0],a.slice(1,3),a.slice(4,6)),now=a[0]*1000;while(j<sample.events.length&&sample.events[j].at<=a[0]+1e-6)l.event(sample.events[j++],s,now);for(const d of l.paint(ctx,600,400,project,s,now).renderedEvents)seen.set(d.seq,d);}
+  assert(seen.get(sample.events[0].seq)?.outcome==='pillar-scrape');
+  if(sample.name==='miss'){assert(seen.get('844cf5')?.outcome==='own-motion');assert([...seen.values()].every(d=>d.kind!=='hit'));}
+  else assert(seen.get('dab310')?.ownHeavy&&seen.get('dab310')?.chargeSeq==='cc3bca');
+ }
+ console.log('RC161_RECORDINGS PASS: original events; bounded nearby first paint; far, reset, archived sparse frames discarded');
+}

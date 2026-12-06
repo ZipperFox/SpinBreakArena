@@ -253,12 +253,28 @@
     const telemetry=ev.contact||{},v=ev.id===recoilId?telemetry.after:telemetry.otherAfter;
     const heading=Array.isArray(v)&&v.length===2&&v.every(finite)?norm(v[0],v[1]):null;
     if((state.room.practice?(tier==='heavy'||tier==='medium'&&ownStrike):state.room.arena==='vortex'?tier==='heavy'&&ownPair:ownHeavy)&&direction&&heading&&finite(ev.at)){
-     rebound={id:recoilId,ownPair,linked,ownStrike:ownStrike||ownHeavy,seq:key,simAt:ev.at,wallAt:now,heading,delta:direction.speed,points:[],lastTime:null,turned:false};
+     rebound={id:recoilId,ownPair,linked,ownStrike:ownStrike||ownHeavy,seq:key,simAt:ev.at,wallAt:now,origin:point(ev),heading,delta:direction.speed,points:[],lastTime:null,turned:false};
     }
    }
    if(ev.kind==='ko'&&rebound?.id===ev.id)rebound=null;
   }
-  const visible=(state,now)=>{if(!scope(state?.room))return {hint:null,marks:[]};marks=marks.filter(m=>state.room.arena==='vortex'&&finite(state.latest?.time)&&finite(m.simAt)?state.latest.time-m.simAt<m.duration/1000&&now-m.at<2000:now-m.at<m.duration);return {hint:state.room.status==='playing'&&state.room.arena==='colosseum'?opportunity(state.latest,state.ownId,state.targetId):null,marks:marks.slice()};};
+  // Vortex only: bounded first-paint admission, not a backlog/replay queue.
+  const vortexLife=m=>m.kind==='wall'?230:m.tier==='heavy'?185:115;
+  const firstAge=(m,sim,now)=>m.drawSim==null?0:Math.max(0,(sim-m.drawSim)*1000,now-m.drawWall);
+  const stamp=(m,sim,now)=>{if(m.drawSim==null){m.drawSim=sim;m.drawWall=now;}};
+  const nearContact=(actor,p,extra=28)=>!!(point(actor)&&p&&len(actor.x-p.x,actor.y-p.y)<=(finite(actor.contactRadius)?actor.contactRadius:22)+extra);
+  const visible=(state,now)=>{
+   if(!scope(state?.room))return {hint:null,marks:[]};
+   marks=marks.filter(m=>{
+    if(state.room.arena!=='vortex'||!finite(state.latest?.time)||!finite(m.simAt))return now-m.at<m.duration;
+    const sim=state.latest.time,age=(sim-m.simAt)*1000;
+    if(m.kind!=='hit'&&m.kind!=='wall')return age<m.duration&&now-m.at<2000;
+    if(m.discarded)return false;
+    const life=vortexLife(m);
+    return m.drawSim==null?age<=Math.min(300,life+80)&&now-m.at<=300:firstAge(m,sim,now)<life;
+   });
+   return {hint:state.room.status==='playing'&&state.room.arena==='colosseum'?opportunity(state.latest,state.ownId,state.targetId):null,marks:marks.slice()};
+  };
   // Count actually drawn, continuous screen-space episodes; never count polling samples as appearances.
   function recordWindow(kind,targetId,gate,now,simTime){
    const key=kind&&targetId&&gate?kind+':'+targetId+':'+Math.sign(gate.y):null;
@@ -291,22 +307,23 @@
     const narrow=w<550,trace=(pts,ink,age,life)=>{const screen=pts.map(P);if(screen.length<2||!screen.every(Boolean))return false;const fade=clamp(1-age/life,0,1);if(fade<=0)return false;for(let i=1;i<screen.length;i++){const f=i/(screen.length-1);ctx.globalAlpha=fade*(.55+.45*f);line(screen[i-1],screen[i],'#11191d',(narrow?4.8:7.2)*(.5+.5*f));line(screen[i-1],screen[i],ink,(narrow?2.8:4.0)*(.5+.5*f));}return true;};
     if(me?.alive&&state.room.status==='playing')for(const sign of [-1,1]){const a=P({x:me.x+sign*29,y:me.y-7}),b=P({x:me.x+sign*29,y:me.y+7});if(inside(a)&&inside(b)){ctx.globalAlpha=1;line(a,b,'#171c22',4);line(a,b,'#d3d5ce',2);}}
     if(chargeWake){
-     const t=sim,owner=me,age=(t-chargeWake.at)*1000;
-     if(!owner?.alive||owner.actionBlocked||!finite(t)||age>340||now-chargeWake.wall>1800)chargeWake=null;
+     const t=sim,owner=me,age=firstAge(chargeWake,t,now),since=(t-chargeWake.at)*1000;
+     if(!owner?.alive||owner.actionBlocked||!finite(t)||since< -5||since>(chargeWake.drawSim==null?180:460)||age>=340||now-chargeWake.wall>520)chargeWake=null;
      else if(t>=chargeWake.at&&t>chargeWake.last){const pos=point(owner),prev=chargeWake.points.at(-1);if(pos&&prev){const dist=len(pos.x-prev.x,pos.y-prev.y);if(dist>85||t-prev.t>.18)chargeWake=null;else if(dist>1){chargeWake.points.push({...pos,t});chargeWake.last=t;}}}
-     if(chargeWake){const pts=chargeWake.points.filter(p=>t-p.t<=.18);if(trace(pts,'#c4d5d3',age,340))last.renderedEvents.push({seq:chargeWake.seq,kind:'charge',outcome:'own-motion',sparks:0,points:pts.map(p=>({...p}))});}
+     if(chargeWake){const pts=chargeWake.points.filter(p=>t-p.t<=.18);if(trace(pts,'#c4d5d3',age,340)){stamp(chargeWake,t,now);last.renderedEvents.push({seq:chargeWake.seq,kind:'charge',outcome:'own-motion',sparks:0,points:pts.map(p=>({...p})),firstPresented:chargeWake.drawSim});}}
     }
     // Recoil is only the short sampled path of the rotor after a real heavy
     // contact. Stop on a subsequent collision, reversal, gap or expiry.
     if(rebound){
-     const actor=fighter(s,rebound.id),age=(sim-rebound.simAt)*1000;
-     if(!actor?.alive||!finite(sim)||age< -5||age>240||now-rebound.wallAt>1800)rebound=null;
+     const actor=fighter(s,rebound.id),age=firstAge(rebound,sim,now),since=(sim-rebound.simAt)*1000;
+     if(!actor?.alive||!finite(sim)||since< -5||since>(rebound.drawSim==null?160:360)||age>=240||now-rebound.wallAt>420||(!rebound.points.length&&!nearContact(actor,rebound.origin)))rebound=null;
      else if(sim!==rebound.lastTime){const pos=point(actor),prev=rebound.points.at(-1);if(!pos)rebound=null;else if(prev){const dx=pos.x-prev.x,dy=pos.y-prev.y,dist=len(dx,dy);if(sim-prev.t>.16||dist>85||dx*rebound.heading.x+dy*rebound.heading.y< -1.5)rebound=null;else if(dist>=.9)rebound.points.push({...pos,t:sim});}else rebound.points.push({...pos,t:sim});if(rebound){rebound.lastTime=sim;while(rebound.points.length>1&&sim-rebound.points[0].t>.16)rebound.points.shift();}}
-     if(rebound?.points.length>=2){const pts=rebound.points;if(trace(pts,rebound.ownStrike?'#e8c896':'#aeb9b9',age,240))last.rebound={seq:rebound.seq,id:rebound.id,points:pts.map(p=>({...p})),heading:rebound.heading,ownStrike:rebound.ownStrike};}
+     if(rebound?.points.length>=2){const pts=rebound.points;if(trace(pts,rebound.ownStrike?'#e8c896':'#aeb9b9',age,240)){stamp(rebound,sim,now);last.rebound={seq:rebound.seq,id:rebound.id,points:pts.map(p=>({...p})),heading:rebound.heading,ownStrike:rebound.ownStrike,firstPresented:rebound.drawSim};}}
     }
     for(const m of data.marks.filter(m=>m.kind==='hit'||m.kind==='wall').slice(-4)){
-     const p=P(m.p),elapsed=finite(sim)&&finite(m.simAt)?Math.max(0,(sim-m.simAt)*1000):now-m.at;if(!inside(p))continue;
-     const wall=m.kind==='wall',heavy=m.tier==='heavy',life=wall?230:heavy?185:115;
+     const p=P(m.p),elapsed=firstAge(m,sim,now);if(!inside(p)||!finite(sim)||!finite(m.simAt)||sim<m.simAt-.005)continue;
+     const wall=m.kind==='wall',heavy=m.tier==='heavy',life=vortexLife(m);
+     if(m.drawSim==null){const a=fighter(s,m.id),b=fighter(s,m.otherId);if(!nearContact(a,m.p)||(wall?!a?.alive:!nearContact(b,m.p))){m.discarded=true;continue;}}
      if(elapsed>=life)continue;const u=elapsed/life,fade=1-u;let count=0;
      if(wall&&m.d){
       const t={x:-m.d.y,y:m.d.x},dir=Array.isArray(m.wallBefore)?Math.sign(m.wallBefore[0]*t.x+m.wallBefore[1]*t.y)||1:1;
@@ -317,7 +334,7 @@
      }else if(!wall){
       const dirs=m.dirs||[],n=heavy?8:4,own=m.ownHeavy&&m.heading;for(let j=0;j<n;j++){const e=own?{d:m.heading}:dirs[j%Math.max(1,dirs.length)],angle=e?Math.atan2(e.d.y,e.d.x)+(j%4-1.5)*.24:j*2*Math.PI/n,d={x:Math.cos(angle),y:Math.sin(angle)};const a=P(add(m.p,d,1+u*8)),b=P(add(m.p,d,(heavy?17:9)+(j%4)*2+u*(heavy?14:7)));if(!a||!b)continue;ctx.globalAlpha=fade*.96;line(a,b,'#171c1d',heavy?(narrow?4:5.8):3);line(a,b,own?'#ffe0a8':heavy?'#e0e6e0':'#aab9b9',heavy?(narrow?2.4:3.3):1.6);count++;}
      }
-     if(count)last.renderedEvents.push({seq:m.seq,kind:m.kind,surface:m.surface,contact:p,sparks:count,ownPair:m.ownPair,ownHeavy:m.ownHeavy,heading:m.heading,chargeSeq:m.chargeSeq,outcome:wall?(m.surface==='pillar'?'pillar-scrape':'wall-scrape'):m.outcome});
+     if(count){stamp(m,sim,now);last.renderedEvents.push({seq:m.seq,kind:m.kind,surface:m.surface,contact:p,sparks:count,ownPair:m.ownPair,ownHeavy:m.ownHeavy,heading:m.heading,chargeSeq:m.chargeSeq,outcome:wall?(m.surface==='pillar'?'pillar-scrape':'wall-scrape'):m.outcome,firstPresented:m.drawSim});}
     }
     ctx.restore();return last;
    }
