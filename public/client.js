@@ -19,7 +19,7 @@ const timeline=new window.SPINBREAK_SYNC.Timeline(160);
 const pendingEvents=[];let resultTimer=null,shownRound=null;
 let practiceCatalog=null,practicePending=false,practicePendingTimer=null,rematchPending=false,rematchTimer=null,lastRail=false,railReadyAt=null,lessonAttempt=null;
 function clearRematch(){rematchPending=false;clearTimeout(rematchTimer);}
-const rivalDuel=()=>!!room&&!room.practice&&room.arena==='colosseum'&&room.players.length===1&&room.bots===1;
+const rivalDuel=()=>!!room&&!room.practice&&['colosseum','vortex'].includes(room.arena)&&room.players.length===1&&room.bots===1;
 function requestRematch(immediate=false,route=null){if(rematchPending||status!=='online'||room?.practice||room?.host!==ownId||room?.status!=='results')return;rematchPending=true;els.btnAgain.disabled=true;const action=$('dynamicOverlayBtn');if(action){action.disabled=true;action.textContent=immediate?'正在開始下一局':'正在返回大廳';}const alt=$('duelAlternate');if(alt)alt.disabled=true;send({t:'again',...(immediate===true&&rivalDuel()?{immediate:true,route}:{})});rematchTimer=setTimeout(()=>{clearRematch();renderLobby();if(room?.status==='results'){gameOverShown=false;showResults(room.results);}showMsg('尚未收到再戰確認，請重試。','error');},4000);}
 function practiceBusy(value){practicePending=value;clearTimeout(practicePendingTimer);if(value)practicePendingTimer=setTimeout(()=>{practicePending=false;renderPractice();},4000);}
 function requestPractice(mode){if(practicePending||waitForResume||status!=='online'||!practiceCatalog||room&&!room.practice)return;practiceBusy(true);send({t:'practice_start',mode,name:els.playerName.value});renderPractice();}
@@ -207,12 +207,31 @@ function renderProfile(){const t=getTop(selected);if(!t)return;updateBuildInfo()
 }
 // V8 / V9 launch configuration + offline garage presets.
 const OPENING_ROUTES=Object.freeze({central:{power:100,angle:35,lane:0},side:{power:100,angle:-30,lane:1}});
+const VORTEX_ROUTES=Object.freeze({bank:{power:100,angle:-35,lane:0},gap:{power:100,angle:0,lane:0}});
+const roomRoutes=()=>room?.arena==='vortex'?VORTEX_ROUTES:OPENING_ROUTES;
+const routeMode=()=>Object.keys(roomRoutes()).find(k=>Object.keys(roomRoutes()[k]).every(n=>launch[n]===roomRoutes()[k][n]))||'custom';
+const routeName=k=>({central:'中央 +35°',side:'側槽 −30°',bank:'借墩折返',gap:'穿過墩間'})[k]||'原發射';
+// True initial heading from physics3d.create, shown only as a short
+// engraving at the player's spawn. Never draw a predicted trajectory.
+function vortexLaunchPlate(angle){
+ const theta=-Math.PI/2+.48,x=1.92*Math.cos(theta)*40,y=1.92*Math.sin(theta)*40,h=.48+angle*Math.PI/180;
+ const dx=Math.cos(h),dy=Math.sin(h),nx=-dy,ny=dx;
+ const tick=[[-8,-8],[0,-8],[0,8],[-8,8]].map(([a,b])=>[x+a*dx+b*nx,y+a*dy+b*ny].join(',')).join(' ');
+ const mark=[[-1,-3],[66,-3],[66,3],[-1,3]].map(([a,b])=>[x+a*dx+b*nx,y+a*dy+b*ny].join(',')).join(' ');
+ return '<svg class="vortex-route-plate" viewBox="-246 -246 492 492" aria-hidden="true"><circle r="230" fill="#293438" stroke="#607075" stroke-width="5"/><path d="M225 44 A230 230 0 0 1 44 225 M-44 225 A230 230 0 0 1 -225 44 M-225 -44 A230 230 0 0 1 -44 -225 M44 -225 A230 230 0 0 1 225 -44" fill="none" stroke="#859395" stroke-width="15"/><path d="M-35 -225 H35 M-35 225 H35" stroke="#c1a16b" stroke-width="12" stroke-dasharray="10 7"/><path d="M-220 0 H-241 M220 0 H241" stroke="#8da7aa" stroke-width="24"/><g fill="#718084" stroke="#baa17c" stroke-width="4"><circle cx="-112" cy="-94" r="16.8"/><circle cx="112" cy="94" r="16.8"/><circle cx="-112" cy="94" r="15.2"/><circle cx="112" cy="-94" r="15.2"/></g><polygon points="'+tick+'" fill="#1a2225" stroke="#ead9b8" stroke-width="4"/><polygon points="'+mark+'" fill="#d8c49a"/><circle cx="'+x+'" cy="'+y+'" r="11" fill="#c16b49" stroke="#f0d7a6" stroke-width="4"/></svg>';
+}
 function syncOpeningRoute(){
  const panel=$('launchRoutePanel'),select=$('launchRoute');if(!panel||!select)return;
- const visible=room?.status==='lobby'&&!room.practice&&room.arena==='colosseum';
+ const vortex=room?.arena==='vortex',visible=room?.status==='lobby'&&!room.practice&&(room.arena==='colosseum'||vortex&&rivalDuel());
  panel.classList.toggle('hidden',!visible);select.disabled=!visible;
- const mode=Object.keys(OPENING_ROUTES).find(k=>Object.keys(OPENING_ROUTES[k]).every(n=>launch[n]===OPENING_ROUTES[k][n]))||'custom';
- select.value=mode;const choices=$('duelOpeningChoices');if(choices){choices.classList.toggle('hidden',!visible||!rivalDuel());for(const b of choices.querySelectorAll('button')){b.classList.toggle('chosen',b.dataset.route===mode);b.setAttribute('aria-pressed',String(b.dataset.route===mode));}}select.classList.toggle('duel-native-hidden',visible&&rivalDuel());$('launchRouteHint').textContent=mode==='central'?'100% · +35° · 中央道｜向中央切入，爭取早期接觸。':mode==='side'?'100% · −30° · 右道｜向外側起步，嘗試入槽再回場。':'保留手動發射設定；兩條預設皆不保證路徑或命中。';
+ const mode=routeMode();
+ const choices=$('duelOpeningChoices'),kind=vortex?'vortex':'colosseum';
+ if(panel.dataset.arena!==kind){
+  panel.dataset.arena=kind;panel.querySelector('label').textContent=(vortex?'深淵漩渦':'王者競技場')+' · 起手路線';
+  select.innerHTML=vortex?'<option value="custom">自訂發射</option><option value="bank">借墩折返 · −35°</option><option value="gap">穿過墩間 · 0°</option>':'<option value="custom">自訂發射</option><option value="central">中央切入 · +35°</option><option value="side">側導槽迴旋 · −30°</option>';
+  choices.innerHTML=vortex?'<button type="button" data-route="bank" aria-pressed="false">'+vortexLaunchPlate(-35)+'<span><strong>借墩折返</strong><small>−35° · 朝東北墩</small></span></button><button type="button" data-route="gap" aria-pressed="false">'+vortexLaunchPlate(0)+'<span><strong>穿過墩間</strong><small>0° · 朝東側空隙</small></span></button>':'<button type="button" data-route="central" aria-pressed="false"><strong>中央切入</strong><small>+35° · 直接爭取接觸</small></button><button type="button" data-route="side" aria-pressed="false"><strong>側槽迴旋</strong><small>−30° · 外側回場角度</small></button>';
+ }
+ select.value=mode;if(choices){choices.classList.toggle('hidden',!visible||!rivalDuel());for(const b of choices.querySelectorAll('button')){b.classList.toggle('chosen',b.dataset.route===mode);b.setAttribute('aria-pressed',String(b.dataset.route===mode));}}select.classList.toggle('duel-native-hidden',visible&&rivalDuel());$('launchRouteHint').textContent=mode==='bank'?'100% · −35° · 中央道｜朝墩借力，可能較早折返，也可能被截。':mode==='gap'?'100% · 0° · 中央道｜朝兩墩空隙，保留外線；不保證避碰。':mode==='central'?'100% · +35° · 中央道｜向中央切入，爭取早期接觸。':mode==='side'?'100% · −30° · 右道｜向外側起步，嘗試入槽再回場。':'保留手動發射設定；兩條預設皆不保證路徑或命中。';
 }
 function syncGarageControls(){
  if(!els.launchPower)return;
@@ -231,7 +250,7 @@ for(const id of ['launchPower','launchAngle','launchLane'])els[id].addEventListe
  launch={power:+els.launchPower.value,angle:+els.launchAngle.value,lane:+els.launchLane.value};applyGarage();
 });
 $('duelOpeningChoices').addEventListener('click',e=>{const b=e.target.closest('button[data-route]');if(!b||!rivalDuel()||room.status!=='lobby')return;$('launchRoute').value=b.dataset.route;$('launchRoute').dispatchEvent(new Event('change'));});
-$('launchRoute').addEventListener('change',()=>{if(room?.status!=='lobby'||room.practice||room.arena!=='colosseum'){syncOpeningRoute();return;}const preset=OPENING_ROUTES[$('launchRoute').value];if(preset){launch={...preset};applyGarage();}else syncOpeningRoute();});
+$('launchRoute').addEventListener('change',()=>{if(room?.status!=='lobby'||room.practice||!(room.arena==='colosseum'||room.arena==='vortex'&&rivalDuel())){syncOpeningRoute();return;}const preset=roomRoutes()[$('launchRoute').value];if(preset){launch={...preset};applyGarage();}else syncOpeningRoute();});
 const presetStorage='spinbreak-presets-v9';
 function readPresets(){try{return JSON.parse(localStorage.getItem(presetStorage)||'{}')||{};}catch{return {};}}
 els.presetSave.addEventListener('click',()=>{const p=readPresets();p[els.presetSelect.value]={top:selected,build:{...build},launch:{...launch}};try{localStorage.setItem(presetStorage,JSON.stringify(p));notify('已儲存配裝 '+(+els.presetSelect.value+1));}catch{notify('瀏覽器無法儲存配裝');}});
@@ -270,7 +289,7 @@ function showResults(results){
  const win=results?.find(x=>x.rank===1),iWon=win?.id===ownId,duel=rivalDuel(),isHost=room?.host===ownId;
  banner(iWon?'VICTORY!':'BATTLE OVER');playEffect(iWon?'win':'ko');
  const scoreboard=results?.map(p=>`<div class="result-row ${p.id===ownId?'own-result':''}"><b>${p.rank}</b><span>${escapeHTML(p.name)}${p.id===ownId?'（你）':''}</span><small>${p.spin}% · ${escapeHTML(p.reason||'')}</small></div>`).join('')||'';
- const mode=Object.keys(OPENING_ROUTES).find(k=>Object.keys(OPENING_ROUTES[k]).every(n=>launch[n]===OPENING_ROUTES[k][n]))||'custom',alternate=mode==='central'?'side':'central',routeName=k=>k==='central'?'中央 +35°':k==='side'?'側槽 −30°':'原發射';
+ const mode=routeMode(),alternate=room.arena==='vortex'?(mode==='bank'?'gap':'bank'):(mode==='central'?'side':'central');
  showOverlay(duel?(iWon?'宿敵對決 · 勝利':'宿敵對決 · 本局結束'):(iWon?'第 1 名 · 勝利':`第 ${results?.find(x=>x.id===ownId)?.rank??'—'} 名 · 本局結束`),`<div class="result-list">${scoreboard}</div>`,isHost?(duel?routeName(mode)+' · 立即再戰':'再戰準備'):'等待房主',()=>{if(isHost)requestRematch(duel);else notify('等待房主重開房間');});
  if(!isHost)$('dynamicOverlayBtn').disabled=true;
  if(duel&&isHost){els.centerOverlay.classList.add('duel-results');const b=document.createElement('button');b.type='button';b.id='duelAlternate';b.className='secondary-btn duel-alternate';b.textContent=routeName(alternate)+' · 換角再戰';b.onclick=()=>requestRematch(true,alternate);els.centerOverlay.append(b);}

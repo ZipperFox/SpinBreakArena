@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
-const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',centralChoice=process.env.QA_POLICY==='central-choice',openingChoice=process.env.QA_POLICY==='opening-choice',arenaChoice=['arena-choice','pillar-witness'].includes(process.env.QA_POLICY),pillarWitness=process.env.QA_POLICY==='pillar-witness',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
+const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',centralChoice=process.env.QA_POLICY==='central-choice',openingChoice=process.env.QA_POLICY==='opening-choice',arenaChoice=['arena-choice','pillar-witness'].includes(process.env.QA_POLICY),pillarWitness=process.env.QA_POLICY==='pillar-witness',vortexRoutes=process.env.QA_POLICY==='vortex-routes',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.57',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.58',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -30,26 +30,30 @@ try{
  const checkLayout=()=>p.evaluate(()=>{const r=id=>{const a=document.getElementById(id).getBoundingClientRect();return {left:a.left,right:a.right,top:a.top,bottom:a.bottom,width:a.width,height:a.height};};const stage=r('stageFrame'),controls=r('touchController');return {stage,controls,overlap:Math.max(0,Math.min(stage.bottom,controls.bottom)-Math.max(stage.top,controls.top))*Math.max(0,Math.min(stage.right,controls.right)-Math.max(stage.left,controls.left)),viewport:[innerWidth,innerHeight],visible:document.visibilityState,focus:document.hasFocus(),camera:document.getElementById('cameraMode').value};});
  async function portrait(){if(mobile&&await p.locator('#continuePortrait').isVisible())await tap('#continuePortrait');}
  await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
- await p.selectOption('#botCount','1');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect',arenaChoice&&(mobile||webgl||pillarWitness)?'vortex':'colosseum');await p.selectOption('#cameraMode','arena');
+ await p.selectOption('#botCount','1');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect',vortexRoutes||arenaChoice&&(mobile||webgl||pillarWitness)?'vortex':'colosseum');await p.selectOption('#cameraMode','arena');
  await p.locator('.settings-fold summary').click();await p.locator('#combatText').uncheck();await p.locator('.settings-fold summary').click();
  await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');await p.locator('.workshop-fold summary').click();
- if(arenaChoice){
+ if(vortexRoutes){
+  await tap('#duelOpeningChoices button[data-route="bank"]');
+  await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta(),l=s.room?.players[0]?.launch;return s.room?.bots===1&&s.room.chaos===false&&l?.power===100&&l.angle===-35&&l.lane===0;});
+  assert(await p.locator('#duelOpeningChoices button[data-route="gap"] svg').isVisible());
+ }else if(arenaChoice){
   await p.locator('.workshop-fold summary').click();await p.locator('#launchPower').fill('100');await p.locator('#launchAngle').fill('-35');await p.selectOption('#launchLane','0');await p.locator('.workshop-fold summary').click();
   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta(),l=s.room?.players[0]?.launch;return s.room?.bots===1&&s.room.chaos===false&&l?.power===100&&l.angle===-35&&l.lane===0;});
  }else{await tap(railChoice?'#duelOpeningChoices button[data-route="side"]':'#duelOpeningChoices button[data-route="central"]');await wait(angle=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.bots===1&&s.room.chaos===false&&s.room.players[0].launch?.angle===angle;},railChoice?-30:35);}
  await capture('02-duel-lobby');
  const lobby=await read(),code=lobby.room.code,host=lobby.ownId,build=lobby.build,plans=[{power:100,angle:35,lane:0},{power:100,angle:-30,lane:1}];let rival=null;
- for(let i=0;i<(arenaChoice?(mobile||webgl||pillarWitness?1:3):centralChoice||openingChoice?2:mobile?1:3);i++){
+ for(let i=0;i<(vortexRoutes?2:arenaChoice?(mobile||webgl||pillarWitness?1:3):centralChoice||openingChoice?2:mobile?1:3);i++){
   const count=railChoice||centralChoice||openingChoice?2:i===2?4:2;
   if(arenaChoice||i===0||(!railChoice&&!centralChoice&&i===2))await tap('#btnStart');
   await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.fighters?.length===n;},count,35000);
   await portrait();const start=await read(),round=start.room.round;
   assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,build);assert.equal(start.room.practice,null);assert.equal(start.combatText,false);
-  if(arenaChoice)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,{power:100,angle:-35,lane:0});else if(railChoice||i<2)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,plans[railChoice?1:centralChoice||openingChoice?0:i]);
+  if(vortexRoutes)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,{power:100,angle:i===0?-35:0,lane:0});else if(arenaChoice)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,{power:100,angle:-35,lane:0});else if(railChoice||i<2)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,plans[railChoice?1:centralChoice||openingChoice?0:i]);
   if(railChoice||i<2){const q=start.latest.fighters.find(f=>f.id==='bot0'),v={top:q.top,build:q.build,launch:q.launch};if(rival)assert.deepEqual(v,rival);else rival=v;}
   const row={round,code,host,build,arena:start.room.arena,launch:start.launch,layout:await checkLayout(),roster:start.latest.fighters.map(f=>({id:f.id,top:f.top,launch:f.launch})),result:null};report.rounds.push(row);
   assert.equal(row.layout.camera,'arena');if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
-  if(!openingChoice&&!arenaChoice)await capture('03-battle-'+i);if(railChoice||centralChoice)await p.locator('#stage').click({position:{x:4,y:4}});
+  if(!openingChoice&&!arenaChoice&&!vortexRoutes)await capture('03-battle-'+i);if(railChoice||centralChoice)await p.locator('#stage').click({position:{x:4,y:4}});
   if(pillarWitness){
    // No inputs, just the first natural launch with the same fixed angle.
    await wait(()=>window.SPINBREAK_3D_BRIDGE.getState().latest?.time>=1.25,undefined,30000);
@@ -57,12 +61,13 @@ try{
    const drawn=bank&&draws.find(d=>d.round===round&&d.event.seq===bank.seq&&d.event.surface==='pillar'&&d.event.sparks>0);
    row.witness={bank:bank||null,drawn:drawn||null,initial:ticks.find(t=>t.round===round),ticks:ticks.filter(t=>t.round===round),draws:draws.filter(d=>d.round===round)};
    await capture('03-pillar-witness');
-   console.log('RC157_WITNESS '+JSON.stringify({mode,bank:bank||null,drawn:drawn||null,initial:row.witness.initial,errors:report.errors}));
+   console.log('RC158_WITNESS '+JSON.stringify({mode,bank:bank||null,drawn:drawn||null,initial:row.witness.initial,errors:report.errors}));
    assert(bank,'no physical pillar collider start');assert(drawn,'physical contact not rendered');assert.equal(report.errors.length,0);break;
   }
   let actions=0,lastAttempt=-10,deadline=Date.now()+105000,sideAction=null,centralAction=null,holdStart=null,blockedAt=null,flankStart=null,flankAim=null,centralNotes=[];const keys=[['ArrowRight'],['ArrowRight','ArrowDown'],['ArrowDown'],['ArrowDown','ArrowLeft'],['ArrowLeft'],['ArrowLeft','ArrowUp'],['ArrowUp'],['ArrowUp','ArrowRight']];
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
    const s=await read(),me=s.latest?.fighters?.find(f=>f.id===host);
+   if(vortexRoutes){await sleep(90);continue;} // Both complete ordinary rounds without any player combat input.
    if(arenaChoice){
     // Fixed preselected angle aimed across the north-east quadrant;
     // no input before 2.2s so the first bumper encounter is unassisted.
@@ -162,18 +167,24 @@ try{
   row.sideAction=sideAction;row.centralAction=centralAction;row.centralNotes=centralNotes;row.prepDraws=prepDraws.filter(r=>r.round===round);row.visibleSamples=visibleSamples.filter(r=>r.round===round);row.recoils=recoils.filter(r=>r.round===round);row.ticks=ticks.filter(r=>r.round===round);row.acks=acks.filter(r=>r.round===round);
   row.chains=row.events.filter(e=>e.kind==='charge'&&e.id===host).map(e=>{const hits=row.events.filter(h=>h.kind==='hit'&&[h.id,h.otherId].includes(host)&&h.at>=e.at&&h.at-e.at<=.7501),owned=hits.filter(h=>h.chargedIds?.length===1&&h.chargedIds[0]===host&&!h.counterBy);return {seq:e.seq,at:e.at,mode:e.routeObservation?.mode,aim:e.routeObservation?.aim,heading:[e.dx,e.dz],wake:row.draws.some(d=>d.event.seq===e.seq&&d.event.kind==='charge'&&d.event.sparks===0),hits:hits.map(h=>({seq:h.seq,at:h.at,tier:h.impactTier,chargedIds:h.chargedIds,own:owned.includes(h),point:[h.x,h.y],recoil:row.recoils.filter(r=>r.seq===h.seq).at(-1)||null,drawn:row.draws.find(d=>d.event.seq===h.seq&&d.event.kind==='hit')?.event||null}))};});
   row.exits=row.events.filter(e=>e.id===host&&e.kind==='rail_exit').map(e=>({at:e.at,side:e.side,point:[e.x,e.y],velocity:[e.vx,e.vy],drawn:row.draws.some(d=>d.event.seq===e.seq&&d.event.kind==='rail_exit')}));row.gates=row.events.filter(e=>e.kind==='ko'&&e.gateConfirmed).map(e=>({at:e.at,id:e.id,lastContact:e.lastContact,point:[e.x,e.y],drawn:row.draws.find(d=>d.event.seq===e.seq&&d.event.kind==='ko')?.event||null}));
+  if(vortexRoutes){
+   const firstHit=row.events.find(e=>e.kind==='hit'&&[e.id,e.otherId].includes(host)),banks=row.events.filter(e=>e.surface==='pillar'&&e.id===host),firstBank=banks[0]||null,opening=row.ticks.filter(t=>t.time<=Math.min(2.5,firstHit?.at??2.5)).map(t=>({t:t.time,p:t.fighters.find(f=>f.id===host),q:t.fighters.find(f=>f.id==='bot0')}));
+   row.routeEvidence={angle:i===0?-35:0,firstHit:firstHit||null,firstBank,banks:banks.slice(0,4),drawn:firstBank?row.draws.find(d=>d.event.seq===firstBank.seq)||null:null,opening,initial:row.ticks[0],rival,chargeCount:row.accepted};
+   console.log('RC158_ROUTE '+JSON.stringify({...row.routeEvidence,opening:opening.filter((_,j)=>j%3===0).map(t=>({t:t.t,p:t.p&&[t.p.x,t.p.y],v:t.p&&[t.p.vx,t.p.vy],q:t.q&&[t.q.x,t.q.y],ready:t.p?.chargeAvailable,spin:t.p?.spin})),resultCount:result.results.length}));
+   assert.equal(row.accepted,0);
+  }
   if(arenaChoice){
    const bank=row.events.find(e=>e.kind==='wall'&&e.surface==='pillar'&&e.id===host&&e.at<=2.2),firstCharge=row.events.find(e=>e.kind==='charge'&&e.id===host),drawn=bank&&row.draws.find(d=>d.event.seq===bank.seq&&d.event.kind==='wall');
    const opening=row.ticks.filter(t=>t.time<=3).filter((_,j)=>j%3===0).map(t=>({t:t.time,p:t.fighters.find(f=>f.id===host),q:t.fighters.find(f=>f.id==='bot0')}));
    row.arenaDecision={arena:row.arena,bank:bank||null,drawn:drawn||null,firstCharge:firstCharge||null,opening,initial:row.ticks[0]?.fighters,firstHit:row.events.find(e=>e.kind==='hit')||null,contacts:row.events.filter(e=>e.kind==='wall'&&e.surface==='pillar'&&e.id===host).slice(0,4)};
-   console.log('RC157_ARENA '+JSON.stringify({...row.arenaDecision,opening:opening.map(t=>({t:t.t,p:t.p&&[t.p.x,t.p.y],v:t.p&&[t.p.vx,t.p.vy],spin:t.p?.spin,q:t.q&&[t.q.x,t.q.y]})),resultCount:result.results.length}));
+   console.log('RC158_ARENA '+JSON.stringify({...row.arenaDecision,opening:opening.map(t=>({t:t.t,p:t.p&&[t.p.x,t.p.y],v:t.p&&[t.p.vx,t.p.vy],spin:t.p?.spin,q:t.q&&[t.q.x,t.q.y]})),resultCount:result.results.length}));
   }
   if(openingChoice){
    const e=centralAction&&row.events.find(x=>x.id===host&&x.kind==='charge'&&x.at>=centralAction.pressAt-.04&&x.at<=centralAction.pressAt+.45);
    const hits=row.events.filter(h=>h.kind==='hit'&&[h.id,h.otherId].includes(host)&&h.at<=5),linked=e?hits.filter(h=>h.at>=e.at&&h.at<=e.at+.7501):[];
    const first=row.ticks[0],opening=row.ticks.filter(t=>t.time<=5).filter((_,j)=>j%3===0).map(t=>({t:t.time,me:t.fighters.find(f=>f.id===host),q:t.fighters.find(f=>f.id==='bot0')}));
    row.openingDecision={policy:i===0?'early-space':'wait-near-space',choice:centralAction,initial:first?.fighters,charge:e||null,hits,linked,opening,observations:centralNotes,drawn:linked.map(h=>({seq:h.seq,drawn:row.draws.find(d=>d.event.seq===h.seq)?.event||null,recoil:row.recoils.filter(r=>r.seq===h.seq).at(-1)||null})),firstRail:row.events.find(h=>h.kind==='rail'&&h.at<=5)||null};
-   console.log('RC157_OPENING '+JSON.stringify({...row.openingDecision,opening:opening.map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],v:t.me&&[t.me.vx,t.me.vy],q:t.q&&[t.q.x,t.q.y],qv:t.q&&[t.q.vx,t.q.vy]})),observations:centralNotes.filter((_,j)=>j%3===0),resultCount:result.results.length}));
+   console.log('RC158_OPENING '+JSON.stringify({...row.openingDecision,opening:opening.map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],v:t.me&&[t.me.vx,t.me.vy],q:t.q&&[t.q.x,t.q.y],qv:t.q&&[t.q.vx,t.q.vy]})),observations:centralNotes.filter((_,j)=>j%3===0),resultCount:result.results.length}));
   }
   if(centralChoice){
    const e=centralAction&&row.events.find(x=>x.id===host&&x.kind==='charge'&&x.at>=centralAction.pressAt-.04&&x.at<=centralAction.pressAt+.45&&x.routeObservation?.aim===centralAction.aim);
@@ -195,17 +206,18 @@ try{
    row.railDecision={policy:['prepare','hold','wrong'][i],choice:sideAction,acks,prepDraws:row.prepDraws,entry:row.events.find(x=>x.kind==='rail'&&x.id===host&&Math.abs(x.x)>=180&&Math.abs(x.y)<=85)||null,exit:e||null,charge:c||null,before,after,delta,angleBefore:angle(before),angleAfter:angle(after),contacts,walls,actual,trail};
    const end=actual.at(-1),begin=actual[0];console.log('RC151_DECISION '+JSON.stringify({...row.railDecision,actual:actual.map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],v:t.me&&[t.me.vx,t.me.vy],q:t.q&&[t.q.x,t.q.y]})),trail:trail.filter((_,j)=>j%3===0).map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],q:t.q&&[t.q.x,t.q.y]})),resultCount:result.results.length}));
   }
-  console.log('RC157_ROUND '+JSON.stringify({round,code,count,actions,accepted:row.accepted,realHits:row.realHits,paintedHits:row.paintedHits,ownHits:row.ownHits,sideAction:row.sideAction,exits:row.exits,gates:row.gates,chains:row.chains,layout:row.layout,launch:row.launch,resultCount:result.results.length}));
+  console.log('RC158_ROUND '+JSON.stringify({round,code,count,actions,accepted:row.accepted,realHits:row.realHits,paintedHits:row.paintedHits,ownHits:row.ownHits,sideAction:row.sideAction,exits:row.exits,gates:row.gates,chains:row.chains,layout:row.layout,launch:row.launch,resultCount:result.results.length}));
   await capture('04-result-'+i);
+  if(vortexRoutes&&i===0){const before=sent.length;await tap('#duelAlternate');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);const next=await read();assert.equal(next.room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true&&x.route==='gap').length,1);assert(!sent.slice(before).some(x=>['leave','create','start','set'].includes(x.t)));row.rematch={code,round:next.room.round,launch:next.launch,oneClick:true};}
   if(arenaChoice&&!mobile&&!webgl&&i<2){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');if(i===0){await p.selectOption('#arenaSelect','vortex');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.arena==='vortex');await capture('02-vortex-lobby');}else{await p.selectOption('#botCount','3');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.bots===3);}assert.equal((await read()).room.code,code);}
   if((railChoice&&i<2)||((centralChoice||openingChoice)&&i===0)){const before=sent.length;await tap('#dynamicOverlayBtn');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);assert.equal((await read()).room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true).length,1);row.rematch={code,round:round+1,oneClick:true};}
-  if(!arenaChoice&&!railChoice&&!centralChoice&&!openingChoice&&!mobile&&i===0){const before=sent.length;await tap('#duelAlternate');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);const next=await read();assert.equal(next.room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true&&x.route==='side').length,1);assert(!sent.slice(before).some(x=>['leave','create','start'].includes(x.t)));row.rematch={code,round:next.room.round,launch:next.launch,oneClick:true};console.log('RC157_REMATCH '+JSON.stringify(row.rematch));}
-  if(!arenaChoice&&!railChoice&&!centralChoice&&!openingChoice&&!mobile&&i===1){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');await p.selectOption('#botCount','3');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.bots===3);}
+  if(!vortexRoutes&&!arenaChoice&&!railChoice&&!centralChoice&&!openingChoice&&!mobile&&i===0){const before=sent.length;await tap('#duelAlternate');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);const next=await read();assert.equal(next.room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true&&x.route==='side').length,1);assert(!sent.slice(before).some(x=>['leave','create','start'].includes(x.t)));row.rematch={code,round:next.room.round,launch:next.launch,oneClick:true};console.log('RC158_REMATCH '+JSON.stringify(row.rematch));}
+  if(!vortexRoutes&&!arenaChoice&&!railChoice&&!centralChoice&&!openingChoice&&!mobile&&i===1){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');await p.selectOption('#botCount','3');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.bots===3);}
   await save();
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.draws=draws;
- if(pillarWitness){assert.equal(report.rounds.length,1);assert(report.rounds[0].witness?.bank&&report.rounds[0].witness?.drawn);}else if(arenaChoice){assert.deepEqual(report.rounds.map(r=>r.result.results.length),mobile||webgl?[2]:[2,2,4]);assert.equal(report.rounds.at(-1).arena,'vortex');}else if(centralChoice||openingChoice){assert.equal(report.rounds.length,2);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds[0].rematch?.oneClick);}else if(railChoice){assert.equal(report.rounds.length,3);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds.slice(0,2).every(r=>r.rematch?.oneClick));}else assert(report.rounds.every(r=>r.result?.results?.length===r.roster.length&&r.accepted>0&&r.realHits>0&&r.paintedHits>0));assert.equal(report.errors.length,0);if(!mobile&&!arenaChoice)assert(report.rounds[0].rematch?.oneClick);
- if(!pillarWitness)console.log('RC157_PLAYABLE '+JSON.stringify({mode,code,rounds:report.rounds.map(r=>({round:r.round,count:r.roster.length,accepted:r.accepted,realHits:r.realHits,paintedHits:r.paintedHits,ownHits:r.ownHits.length,resultCount:r.result.results.length,rematch:r.rematch||null})),errors:report.errors}));
+ if(vortexRoutes){assert.equal(report.rounds.length,2);assert(report.rounds.every(r=>r.result?.results?.length===2&&r.accepted===0));assert(report.rounds[0].rematch?.oneClick);assert(!sent.some(x=>x.t==='input'&&(x.charge||x.burst||x.counter)));}else if(pillarWitness){assert.equal(report.rounds.length,1);assert(report.rounds[0].witness?.bank&&report.rounds[0].witness?.drawn);}else if(arenaChoice){assert.deepEqual(report.rounds.map(r=>r.result.results.length),mobile||webgl?[2]:[2,2,4]);assert.equal(report.rounds.at(-1).arena,'vortex');}else if(centralChoice||openingChoice){assert.equal(report.rounds.length,2);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds[0].rematch?.oneClick);}else if(railChoice){assert.equal(report.rounds.length,3);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds.slice(0,2).every(r=>r.rematch?.oneClick));}else assert(report.rounds.every(r=>r.result?.results?.length===r.roster.length&&r.accepted>0&&r.realHits>0&&r.paintedHits>0));assert.equal(report.errors.length,0);if(!mobile&&!arenaChoice)assert(report.rounds[0].rematch?.oneClick);
+ if(!pillarWitness)console.log('RC158_PLAYABLE '+JSON.stringify({mode,code,rounds:report.rounds.map(r=>({round:r.round,count:r.roster.length,accepted:r.accepted,realHits:r.realHits,paintedHits:r.paintedHits,ownHits:r.ownHits.length,resultCount:r.result.results.length,rematch:r.rematch||null})),errors:report.errors}));
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC157_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC158_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
