@@ -78,14 +78,18 @@ function makeEngine(tops,parts,callbacks){
   if(r.physics?.world)r.physics.world.free();makeArena(r);
   r.anomaly={phase:'idle',kind:null,x:0,z:0,until:0};r.nextAnomalyAt=7+Math.random()*3;r.lastAnomaly=null;
   const membersCount=members.length;
+  // Ordinary central preset only: offset opposing starting lines across the
+  // open middle. No moving target, forced collision or post-launch assistance.
+  const human=members.find(p=>!p.bot),plan=human?.launch;
+  const centralDuel=!r.practice&&r.arena==='colosseum'&&membersCount===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&plan?.power===100&&plan.angle===35&&plan.lane===0;
   return members.map((p,i)=>{
    const a=TAU*i/membersCount-Math.PI/2+.48;
    const launch=p.launch||{angle:0,power:85,lane:0};
    const lane=clamp(launch.lane||0,-1,1),angle=clamp(launch.angle||0,-40,40)*Math.PI/180;
    const theta=a+lane*.22,launchSpeed=(1.4+clamp(launch.power||85,55,100)*.025)*stats(p).drive;
-   const x=(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
+   const x=centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
    const st=stats(p),rad=.48,spinRate=(77+st.stamina*3)*(0.79+clamp(launch.power||85,55,100)*.0025);
-   const direct=theta+Math.PI/2+angle;
+   const direct=centralDuel?(p.bot?Math.PI+.08:.08):theta+Math.PI/2+angle;
    // Top-shaped compound collision body: bottom tip + mid ratchet + large attack rim.
    const lean=.025+(i%3)*.01;
    const body=r.physics.world.createRigidBody(R.RigidBodyDesc.dynamic()

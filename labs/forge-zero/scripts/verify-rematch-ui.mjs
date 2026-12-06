@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
-const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',centralChoice=process.env.QA_POLICY==='central-choice',bitChoice=process.env.QA_POLICY==='bit-choice',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
+const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',centralChoice=process.env.QA_POLICY==='central-choice',openingChoice=process.env.QA_POLICY==='opening-choice',mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
-const report={version:'11.0-rc1.54',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.55',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
  let healthy=false;for(let i=0;i<100;i++){try{const r=await fetch(url+'/health');if(r.ok&&(await r.json()).version===report.version){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
@@ -14,7 +14,7 @@ try{
  await ctx.addInitScript(()=>localStorage.setItem('spinbreak-graphics-quality','low'));
  const p=await ctx.newPage(),events=[],results=[],ticks=[],sent=[],draws=[],recoils=[],acks=[],prepDraws=[],visibleSamples=[];
  p.on('pageerror',e=>{if(webgl||!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(e.stack||e.message);});
- p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='charge_ack')acks.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,rail,alive,chargeAvailable,railPrepAvailable,railPrep,actionBlocked,charging,posture,contactRadius,chargeImpulse,spin,build,chargeCd,rpm})=>({id,x,y,vx,vy,rail,alive,chargeAvailable,railPrepAvailable,railPrep,actionBlocked,charging,posture,contactRadius,chargeImpulse,spin,build,chargeCd,rpm}))});}catch{}});});
+ p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)))}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='charge_ack')acks.push(m);if(m.t==='tick')ticks.push({round:m.round,time:m.time,fighters:m.fighters.map(({id,x,y,vx,vy,rail,alive,chargeAvailable,railPrepAvailable,railPrep,actionBlocked,charging,posture,contactRadius,chargeImpulse,spin,build,rpm})=>({id,x,y,vx,vy,rail,alive,chargeAvailable,railPrepAvailable,railPrep,actionBlocked,charging,posture,contactRadius,chargeImpulse,spin,build,rpm}))});}catch{}});});
  const wait=(f,a,t=25000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta());
  const tap=id=>mobile?p.locator(id).tap({timeout:10000}):p.locator(id).click({timeout:10000});
  async function capture(name){await p.screenshot({path:path.join(out,name+'.png'),timeout:12000});report.screens.push(name);await save();}
@@ -32,29 +32,43 @@ try{
  await tap('#btnCreate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
  await p.selectOption('#botCount','1');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');await p.selectOption('#cameraMode','arena');
  await p.locator('.settings-fold summary').click();await p.locator('#combatText').uncheck();await p.locator('.settings-fold summary').click();
- await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect',bitChoice?'flat':'taper');await p.selectOption('#coreSelect','alloy');await p.locator('.workshop-fold summary').click();
+ await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');await p.locator('.workshop-fold summary').click();
  await tap(railChoice?'#duelOpeningChoices button[data-route="side"]':'#duelOpeningChoices button[data-route="central"]');await wait(angle=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.bots===1&&s.room.chaos===false&&s.room.players[0].launch?.angle===angle;},railChoice?-30:35);
  await capture('02-duel-lobby');
  const lobby=await read(),code=lobby.room.code,host=lobby.ownId,build=lobby.build,plans=[{power:100,angle:35,lane:0},{power:100,angle:-30,lane:1}];let rival=null;
- for(let i=0;i<(centralChoice?2:mobile?1:3);i++){
-  const count=railChoice||centralChoice?2:i===2?4:2;
+ for(let i=0;i<(centralChoice||openingChoice?2:mobile?1:3);i++){
+  const count=railChoice||centralChoice||openingChoice?2:i===2?4:2;
   if(i===0||(!railChoice&&!centralChoice&&i===2))await tap('#btnStart');
   await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.fighters?.length===n;},count,35000);
   await portrait();const start=await read(),round=start.room.round;
-  assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,bitChoice&&i>0?{...build,bit:'needle'}:build);assert.equal(start.room.practice,null);assert.equal(start.combatText,false);
-  if(railChoice||i<2)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,plans[railChoice?1:centralChoice||bitChoice?0:i]);
+  assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,build);assert.equal(start.room.practice,null);assert.equal(start.combatText,false);
+  if(railChoice||i<2)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,plans[railChoice?1:centralChoice||openingChoice?0:i]);
   if(railChoice||i<2){const q=start.latest.fighters.find(f=>f.id==='bot0'),v={top:q.top,build:q.build,launch:q.launch};if(rival)assert.deepEqual(v,rival);else rival=v;}
   const row={round,code,host,build,launch:start.launch,layout:await checkLayout(),roster:start.latest.fighters.map(f=>({id:f.id,top:f.top,launch:f.launch})),result:null};report.rounds.push(row);
   assert.equal(row.layout.camera,'arena');if(mobile){assert.equal(row.layout.overlap,0);assert(row.layout.stage.height>130);assert(row.layout.controls.bottom<=row.layout.viewport[1]+1);}
-  if(bitChoice){const f=start.latest.fighters.find(f=>f.id===host);assert.deepEqual(f.build,start.build);assert.equal(f.build.bit,i===0?'flat':'needle');assert.equal(start.room.players[0].build.bit,f.build.bit);assert.equal(start.room.duelOffset,undefined);row.authoritativeBuild=f.build;row.impulse=f.chargeImpulse;}await capture('03-battle-'+i);if(railChoice||centralChoice||bitChoice)await p.locator('#stage').click({position:{x:4,y:4}});
+  if(!openingChoice)await capture('03-battle-'+i);if(railChoice||centralChoice)await p.locator('#stage').click({position:{x:4,y:4}});
   let actions=0,lastAttempt=-10,deadline=Date.now()+105000,sideAction=null,centralAction=null,holdStart=null,blockedAt=null,flankStart=null,flankAim=null,centralNotes=[];const keys=[['ArrowRight'],['ArrowRight','ArrowDown'],['ArrowDown'],['ArrowDown','ArrowLeft'],['ArrowLeft'],['ArrowLeft','ArrowUp'],['ArrowUp'],['ArrowUp','ArrowRight']];
   while(Date.now()<deadline&&!results.some(e=>e.round===round)){
    const s=await read(),me=s.latest?.fighters?.find(f=>f.id===host);
-   if(bitChoice){
-    // Identical fixed simple strategy: Space at first legal time >=1.15,
-    // then once per available cooldown; no aim, no adaptation, no offset.
-    if(s.room?.status==='playing'&&me?.alive&&me.chargeAvailable&&!me.rail&&!me.actionBlocked&&s.latest.time>=1.15&&s.latest.time-lastAttempt>.5){lastAttempt=s.latest.time;await p.keyboard.press('Space');actions++;}
-    await sleep(45);continue;
+   if(openingChoice){
+    const raw=s.latest;
+    if(!centralAction&&s.room?.status==='playing'&&me?.alive&&!me.rail&&!me.actionBlocked&&raw.time<5){
+     const v=await p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getState().latest),a=v?.fighters?.find(f=>f.id===host),b=v?.fighters?.find(f=>f.id==='bot0'&&f.alive);
+     if(a&&b&&!a.rail&&!b.rail&&[a.x,a.y,b.x,b.y,a.vx,a.vy,b.vx,b.vy].every(Number.isFinite)){
+      const dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy),closing=dist>0?-(dx*(b.vx-a.vx)+dy*(b.vy-a.vy))/dist:0;
+      const note={seenAt:v.time,rawAt:raw.time,a:[a.x,a.y,a.vx,a.vy],b:[b.x,b.y,b.vx,b.vy],dist,closing};
+      if(!centralNotes.length||v.time-centralNotes.at(-1).seenAt>=.07)centralNotes.push(note);
+      // Plain human-readable policies: early at long range; wait for a
+      // sustained visible approach into short range. Neither predicts a hit.
+      if(dist<=105&&dist>=47&&closing>35){if(holdStart===null)holdStart=v.time;}else holdStart=null;
+      const early=i===0&&raw.time>=.55&&me.chargeAvailable;
+      const late=i===1&&raw.time>=.95&&me.chargeAvailable&&holdStart!==null&&v.time-holdStart>=.16;
+      if(early||late){centralAction={policy:early?'early-space':'wait-near-space',...note,holdStart,pressAt:raw.time,aim:null};await p.keyboard.press('Space');lastAttempt=raw.time;actions++;}
+     }
+    }
+    // Do not replace a missed first opportunity with a later success.
+    if(s.room?.status==='playing'&&me?.alive&&!me.rail&&me.chargeAvailable&&!me.actionBlocked&&raw.time-lastAttempt>.5&&raw.time>5){lastAttempt=raw.time;await p.keyboard.press('Space');actions++;}
+    await sleep(30);continue;
    }
    if(centralChoice){
     const raw=s.latest;
@@ -128,14 +142,12 @@ try{
   row.sideAction=sideAction;row.centralAction=centralAction;row.centralNotes=centralNotes;row.prepDraws=prepDraws.filter(r=>r.round===round);row.visibleSamples=visibleSamples.filter(r=>r.round===round);row.recoils=recoils.filter(r=>r.round===round);row.ticks=ticks.filter(r=>r.round===round);row.acks=acks.filter(r=>r.round===round);
   row.chains=row.events.filter(e=>e.kind==='charge'&&e.id===host).map(e=>{const hits=row.events.filter(h=>h.kind==='hit'&&[h.id,h.otherId].includes(host)&&h.at>=e.at&&h.at-e.at<=.7501),owned=hits.filter(h=>h.chargedIds?.length===1&&h.chargedIds[0]===host&&!h.counterBy);return {seq:e.seq,at:e.at,mode:e.routeObservation?.mode,aim:e.routeObservation?.aim,heading:[e.dx,e.dz],wake:row.draws.some(d=>d.event.seq===e.seq&&d.event.kind==='charge'&&d.event.sparks===0),hits:hits.map(h=>({seq:h.seq,at:h.at,tier:h.impactTier,chargedIds:h.chargedIds,own:owned.includes(h),point:[h.x,h.y],recoil:row.recoils.filter(r=>r.seq===h.seq).at(-1)||null,drawn:row.draws.find(d=>d.event.seq===h.seq&&d.event.kind==='hit')?.event||null}))};});
   row.exits=row.events.filter(e=>e.id===host&&e.kind==='rail_exit').map(e=>({at:e.at,side:e.side,point:[e.x,e.y],velocity:[e.vx,e.vy],drawn:row.draws.some(d=>d.event.seq===e.seq&&d.event.kind==='rail_exit')}));row.gates=row.events.filter(e=>e.kind==='ko'&&e.gateConfirmed).map(e=>({at:e.at,id:e.id,lastContact:e.lastContact,point:[e.x,e.y],drawn:row.draws.find(d=>d.event.seq===e.seq&&d.event.kind==='ko')?.event||null}));
-  if(bitChoice){
-   const ownCharges=row.events.filter(e=>e.kind==='charge'&&e.id===host),e=ownCharges[0],hits=row.events.filter(h=>h.kind==='hit'&&[h.id,h.otherId].includes(host)),sampleAt=t=>{const f=row.ticks.reduce((a,b)=>!a||Math.abs(b.time-t)<Math.abs(a.time-t)?b:a,null);const p=f?.fighters.find(f=>f.id===host);return p&&{t:f.time,p:[p.x,p.y],speed:Math.hypot(p.vx,p.vy),spin:p.spin,rpm:p.rpm,alive:p.alive};};
-   const samples=[.3,.6,.9,1.1,1.3,1.6,2,3,4,5,8,10,15,20].filter(t=>t<=row.ticks.at(-1)?.time).map(sampleAt);
-   const opening=row.ticks.filter(t=>t.time<=3.2).filter((_,j)=>j%3===0).map(t=>({t:t.time,p:t.fighters.find(f=>f.id===host),q:t.fighters.find(f=>f.id==='bot0')}));
-   row.bitDecision={bit:row.authoritativeBuild.bit,build:row.authoritativeBuild,impulse:row.impulse,firstCharge:e||null,samples,hits,opening,result:row.result.results};
-   console.log('RC154_BIT '+JSON.stringify({...row.bitDecision,opening:opening.map(t=>({t:t.t,p:t.p&&[t.p.x,t.p.y],v:t.p&&[t.p.vx,t.p.vy],spin:t.p?.spin,q:t.q&&[t.q.x,t.q.y]})),hits:hits.slice(0,8),resultCount:result.results.length}));
-   assert.equal(row.events.filter(e=>e.kind==='offset').length,0);
-   if(i<2)assert(e);else assert.equal(row.roster.length,4);
+  if(openingChoice){
+   const e=centralAction&&row.events.find(x=>x.id===host&&x.kind==='charge'&&x.at>=centralAction.pressAt-.04&&x.at<=centralAction.pressAt+.45);
+   const hits=row.events.filter(h=>h.kind==='hit'&&[h.id,h.otherId].includes(host)&&h.at<=5),linked=e?hits.filter(h=>h.at>=e.at&&h.at<=e.at+.7501):[];
+   const first=row.ticks[0],opening=row.ticks.filter(t=>t.time<=5).filter((_,j)=>j%3===0).map(t=>({t:t.time,me:t.fighters.find(f=>f.id===host),q:t.fighters.find(f=>f.id==='bot0')}));
+   row.openingDecision={policy:i===0?'early-space':'wait-near-space',choice:centralAction,initial:first?.fighters,charge:e||null,hits,linked,opening,observations:centralNotes,drawn:linked.map(h=>({seq:h.seq,drawn:row.draws.find(d=>d.event.seq===h.seq)?.event||null,recoil:row.recoils.filter(r=>r.seq===h.seq).at(-1)||null})),firstRail:row.events.find(h=>h.kind==='rail'&&h.at<=5)||null};
+   console.log('RC155_OPENING '+JSON.stringify({...row.openingDecision,opening:opening.map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],v:t.me&&[t.me.vx,t.me.vy],q:t.q&&[t.q.x,t.q.y],qv:t.q&&[t.q.vx,t.q.vy]})),observations:centralNotes.filter((_,j)=>j%3===0),resultCount:result.results.length}));
   }
   if(centralChoice){
    const e=centralAction&&row.events.find(x=>x.id===host&&x.kind==='charge'&&x.at>=centralAction.pressAt-.04&&x.at<=centralAction.pressAt+.45&&x.routeObservation?.aim===centralAction.aim);
@@ -157,17 +169,16 @@ try{
    row.railDecision={policy:['prepare','hold','wrong'][i],choice:sideAction,acks,prepDraws:row.prepDraws,entry:row.events.find(x=>x.kind==='rail'&&x.id===host&&Math.abs(x.x)>=180&&Math.abs(x.y)<=85)||null,exit:e||null,charge:c||null,before,after,delta,angleBefore:angle(before),angleAfter:angle(after),contacts,walls,actual,trail};
    const end=actual.at(-1),begin=actual[0];console.log('RC151_DECISION '+JSON.stringify({...row.railDecision,actual:actual.map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],v:t.me&&[t.me.vx,t.me.vy],q:t.q&&[t.q.x,t.q.y]})),trail:trail.filter((_,j)=>j%3===0).map(t=>({t:t.t,p:t.me&&[t.me.x,t.me.y],q:t.q&&[t.q.x,t.q.y]})),resultCount:result.results.length}));
   }
-  console.log('RC154_ROUND '+JSON.stringify({round,code,count,actions,accepted:row.accepted,realHits:row.realHits,paintedHits:row.paintedHits,ownHits:row.ownHits,sideAction:row.sideAction,exits:row.exits,gates:row.gates,chains:row.chains,layout:row.layout,launch:row.launch,resultCount:result.results.length}));
+  console.log('RC155_ROUND '+JSON.stringify({round,code,count,actions,accepted:row.accepted,realHits:row.realHits,paintedHits:row.paintedHits,ownHits:row.ownHits,sideAction:row.sideAction,exits:row.exits,gates:row.gates,chains:row.chains,layout:row.layout,launch:row.launch,resultCount:result.results.length}));
   await capture('04-result-'+i);
-  if((railChoice&&i<2)||(centralChoice&&i===0)){const before=sent.length;await tap('#dynamicOverlayBtn');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);assert.equal((await read()).room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true).length,1);row.rematch={code,round:round+1,oneClick:true};}
-  if(bitChoice&&i===0){const before=sent.length;assert(await p.locator('[data-rematch-bit="needle"]').isVisible());await tap('[data-rematch-bit="needle"]');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);assert.equal((await read()).room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true&&x.bit==='needle').length,1);assert(!sent.slice(before).some(x=>['leave','create','start','set'].includes(x.t)));row.rematch={code,round:round+1,bit:'needle',oneClick:true};}
-  if(!bitChoice&&!railChoice&&!centralChoice&&!mobile&&i===0){const before=sent.length;await tap('#duelAlternate');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);const next=await read();assert.equal(next.room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true&&x.route==='side').length,1);assert(!sent.slice(before).some(x=>['leave','create','start'].includes(x.t)));row.rematch={code,round:next.room.round,launch:next.launch,oneClick:true};console.log('RC154_REMATCH '+JSON.stringify(row.rematch));}
-  if(!railChoice&&!centralChoice&&!mobile&&i===1){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');await p.selectOption('#botCount','3');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.bots===3);}
+  if((railChoice&&i<2)||((centralChoice||openingChoice)&&i===0)){const before=sent.length;await tap('#dynamicOverlayBtn');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);assert.equal((await read()).room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true).length,1);row.rematch={code,round:round+1,oneClick:true};}
+  if(!railChoice&&!centralChoice&&!openingChoice&&!mobile&&i===0){const before=sent.length;await tap('#duelAlternate');await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.room.round===n&&s.latest?.fighters?.length===2;},round+1,35000);const next=await read();assert.equal(next.room.code,code);assert.equal(sent.slice(before).filter(x=>x.t==='again'&&x.immediate===true&&x.route==='side').length,1);assert(!sent.slice(before).some(x=>['leave','create','start'].includes(x.t)));row.rematch={code,round:next.room.round,launch:next.launch,oneClick:true};console.log('RC155_REMATCH '+JSON.stringify(row.rematch));}
+  if(!railChoice&&!centralChoice&&!openingChoice&&!mobile&&i===1){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');await p.selectOption('#botCount','3');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.bots===3);}
   await save();
  }
  report.sent=sent.filter(e=>['create','leave','again','start','practice_start','practice_exit'].includes(e.t));report.draws=draws;
- if(bitChoice){assert.equal(report.rounds.length,3);assert.deepEqual(report.rounds.map(r=>r.result.results.length),[2,2,4]);assert(report.rounds[0].rematch?.oneClick);}else if(centralChoice){assert.equal(report.rounds.length,2);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds[0].rematch?.oneClick);}else if(railChoice){assert.equal(report.rounds.length,3);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds.slice(0,2).every(r=>r.rematch?.oneClick));}else assert(report.rounds.every(r=>r.result?.results?.length===r.roster.length&&r.accepted>0&&r.realHits>0&&r.paintedHits>0));assert.equal(report.errors.length,0);if(!mobile)assert(report.rounds[0].rematch?.oneClick);
- console.log('RC154_PLAYABLE '+JSON.stringify({mode,code,rounds:report.rounds.map(r=>({round:r.round,count:r.roster.length,accepted:r.accepted,realHits:r.realHits,paintedHits:r.paintedHits,ownHits:r.ownHits.length,resultCount:r.result.results.length,rematch:r.rematch||null})),errors:report.errors}));
+ if(centralChoice||openingChoice){assert.equal(report.rounds.length,2);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds[0].rematch?.oneClick);}else if(railChoice){assert.equal(report.rounds.length,3);assert(report.rounds.every(r=>r.result?.results?.length===2));assert(report.rounds.slice(0,2).every(r=>r.rematch?.oneClick));}else assert(report.rounds.every(r=>r.result?.results?.length===r.roster.length&&r.accepted>0&&r.realHits>0&&r.paintedHits>0));assert.equal(report.errors.length,0);if(!mobile)assert(report.rounds[0].rematch?.oneClick);
+ console.log('RC155_PLAYABLE '+JSON.stringify({mode,code,rounds:report.rounds.map(r=>({round:r.round,count:r.roster.length,accepted:r.accepted,realHits:r.realHits,paintedHits:r.paintedHits,ownHits:r.ownHits.length,resultCount:r.result.results.length,rematch:r.rematch||null})),errors:report.errors}));
 }catch(e){report.errors.push(String(e.stack||e));}
 finally{await ctx?.close().catch(()=>{});await browser?.close();server.kill();await save();}
-if(report.errors.length){console.error('RC154_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
+if(report.errors.length){console.error('RC155_ERRORS',JSON.stringify(report.errors));process.exitCode=1;}
