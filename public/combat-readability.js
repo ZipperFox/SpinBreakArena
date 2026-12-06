@@ -245,7 +245,7 @@
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
    // its old path; a new heavy contact may start a fresh one.
-   if(ev.kind==='hit'&&rebound&&(ev.id===rebound.id||ev.otherId===rebound.id))rebound=null;
+   if(rebound&&(ev.kind==='hit'&&(ev.id===rebound.id||ev.otherId===rebound.id)||state.room.arena==='vortex'&&ev.kind==='wall'&&ev.id===rebound.id))rebound=null;
    const recoilId=state.room.practice?state.targetId:ownPair?(state.room.arena==='vortex'&&(ev.counterBy&&ev.counterBy!==state.ownId||ev.chargedIds?.length===1&&ev.chargedIds[0]!==state.ownId)?state.ownId:opponent):null;
    if(ev.kind==='hit'&&recoilId&&(ev.id===recoilId||ev.otherId===recoilId)){
     rebound=null;
@@ -285,12 +285,16 @@
     // Use the presented simulation clock, not GPU submission wall time.
     // No replay of expired contacts, no synthetic sparks on a charge.
     const me=fighter(s,state.ownId),sim=s?.time;
+    // Contrast is screen-space, but each vertex is an observed pose. Keep
+    // the stroke behind the moving body and taper it instead of projecting
+    // an aim vector. The same shape works at phone and desktop sizes.
+    const narrow=w<550,trace=(pts,ink,age,life)=>{const screen=pts.map(P);if(screen.length<2||!screen.every(Boolean))return false;const fade=clamp(1-age/life,0,1);if(fade<=0)return false;for(let i=1;i<screen.length;i++){const f=i/(screen.length-1);ctx.globalAlpha=fade*(.55+.45*f);line(screen[i-1],screen[i],'#11191d',(narrow?4.8:7.2)*(.5+.5*f));line(screen[i-1],screen[i],ink,(narrow?2.8:4.0)*(.5+.5*f));}return true;};
     if(me?.alive&&state.room.status==='playing')for(const sign of [-1,1]){const a=P({x:me.x+sign*29,y:me.y-7}),b=P({x:me.x+sign*29,y:me.y+7});if(inside(a)&&inside(b)){ctx.globalAlpha=1;line(a,b,'#171c22',4);line(a,b,'#d3d5ce',2);}}
     if(chargeWake){
      const t=sim,owner=me,age=(t-chargeWake.at)*1000;
-     if(!owner?.alive||owner.actionBlocked||!finite(t)||age>300||now-chargeWake.wall>1800)chargeWake=null;
+     if(!owner?.alive||owner.actionBlocked||!finite(t)||age>340||now-chargeWake.wall>1800)chargeWake=null;
      else if(t>=chargeWake.at&&t>chargeWake.last){const pos=point(owner),prev=chargeWake.points.at(-1);if(pos&&prev){const dist=len(pos.x-prev.x,pos.y-prev.y);if(dist>85||t-prev.t>.18)chargeWake=null;else if(dist>1){chargeWake.points.push({...pos,t});chargeWake.last=t;}}}
-     if(chargeWake){const pts=chargeWake.points.filter(p=>t-p.t<=.12),screen=pts.map(P);if(screen.length>=2&&screen.every(Boolean)){for(let i=1;i<screen.length;i++){ctx.globalAlpha=clamp(1-age/300,0,1)*i/screen.length;line(screen[i-1],screen[i],'#20292d',4);line(screen[i-1],screen[i],'#b3c6c7',2);}last.renderedEvents.push({seq:chargeWake.seq,kind:'charge',outcome:'own-motion',sparks:0,points:pts.map(p=>({...p}))});}}
+     if(chargeWake){const pts=chargeWake.points.filter(p=>t-p.t<=.18);if(trace(pts,'#c4d5d3',age,340))last.renderedEvents.push({seq:chargeWake.seq,kind:'charge',outcome:'own-motion',sparks:0,points:pts.map(p=>({...p}))});}
     }
     // Recoil is only the short sampled path of the rotor after a real heavy
     // contact. Stop on a subsequent collision, reversal, gap or expiry.
@@ -298,7 +302,7 @@
      const actor=fighter(s,rebound.id),age=(sim-rebound.simAt)*1000;
      if(!actor?.alive||!finite(sim)||age< -5||age>240||now-rebound.wallAt>1800)rebound=null;
      else if(sim!==rebound.lastTime){const pos=point(actor),prev=rebound.points.at(-1);if(!pos)rebound=null;else if(prev){const dx=pos.x-prev.x,dy=pos.y-prev.y,dist=len(dx,dy);if(sim-prev.t>.16||dist>85||dx*rebound.heading.x+dy*rebound.heading.y< -1.5)rebound=null;else if(dist>=.9)rebound.points.push({...pos,t:sim});}else rebound.points.push({...pos,t:sim});if(rebound){rebound.lastTime=sim;while(rebound.points.length>1&&sim-rebound.points[0].t>.16)rebound.points.shift();}}
-     if(rebound?.points.length>=2){const pts=rebound.points,screen=pts.map(P);if(screen.every(Boolean)){ctx.globalAlpha=clamp(1-age/240,0,1)*.72;for(let i=1;i<screen.length;i++){line(screen[i-1],screen[i],'#262c2c',4);line(screen[i-1],screen[i],rebound.ownStrike?'#d8c2a0':'#b9c1bf',1.8);}last.rebound={seq:rebound.seq,id:rebound.id,points:pts.map(p=>({...p})),heading:rebound.heading,ownStrike:rebound.ownStrike};}}
+     if(rebound?.points.length>=2){const pts=rebound.points;if(trace(pts,rebound.ownStrike?'#e8c896':'#aeb9b9',age,240))last.rebound={seq:rebound.seq,id:rebound.id,points:pts.map(p=>({...p})),heading:rebound.heading,ownStrike:rebound.ownStrike};}
     }
     for(const m of data.marks.filter(m=>m.kind==='hit'||m.kind==='wall').slice(-4)){
      const p=P(m.p),elapsed=finite(sim)&&finite(m.simAt)?Math.max(0,(sim-m.simAt)*1000):now-m.at;if(!inside(p))continue;
@@ -307,11 +311,11 @@
      if(wall&&m.d){
       const t={x:-m.d.y,y:m.d.x},dir=Array.isArray(m.wallBefore)?Math.sign(m.wallBefore[0]*t.x+m.wallBefore[1]*t.y)||1:1;
       const at=m.surface==='pillar'?m.p:add(m.p,m.d,-15),length=m.surface==='pillar'?clamp(m.wallTangent*2,4,9):clamp(m.wallTangent*3,5,17);
-      const a=P(add(at,t,-dir*length)),b=P(at);if(inside(b)&&a){ctx.globalAlpha=fade*.92;line(a,b,'#20292b',3.6);line(a,b,'#e1ccb0',1.7);count++;}
+      const a=P(add(at,t,-dir*length)),b=P(at);if(inside(b)&&a){ctx.globalAlpha=fade*.95;line(a,b,'#11191d',narrow?3.4:4.2);line(a,b,'#e1ccb0',narrow?1.8:2.3);count++;}
       // On the bumper, keep the mark on its local face; no flying hit fan.
       if(m.surface!=='pillar')for(let j=0;j<3;j++){const d=norm(m.d.x*.55+t.x*dir*(.45+j*.35),m.d.y*.55+t.y*dir*(.45+j*.35));const a=P(add(at,d,2+u*6)),b=P(add(at,d,5+u*12));ctx.globalAlpha=fade*.8;line(a,b,'#dfc69e',1.4);count++;}
      }else if(!wall){
-      const dirs=m.dirs||[],n=heavy?8:4,own=m.ownHeavy&&m.heading;for(let j=0;j<n;j++){const e=own?{d:m.heading}:dirs[j%Math.max(1,dirs.length)],angle=e?Math.atan2(e.d.y,e.d.x)+(j%3-1)*.35:j*2*Math.PI/n,d={x:Math.cos(angle),y:Math.sin(angle)};const a=P(add(m.p,d,2+u*8)),b=P(add(m.p,d,5+u*(heavy?20:10)));ctx.globalAlpha=fade*.88;line(a,b,own?'#f1d39f':heavy?'#d1d9d5':'#aab9b9',heavy?2.4:1.4);count++;}
+      const dirs=m.dirs||[],n=heavy?8:4,own=m.ownHeavy&&m.heading;for(let j=0;j<n;j++){const e=own?{d:m.heading}:dirs[j%Math.max(1,dirs.length)],angle=e?Math.atan2(e.d.y,e.d.x)+(j%4-1.5)*.24:j*2*Math.PI/n,d={x:Math.cos(angle),y:Math.sin(angle)};const a=P(add(m.p,d,1+u*8)),b=P(add(m.p,d,(heavy?17:9)+(j%4)*2+u*(heavy?14:7)));if(!a||!b)continue;ctx.globalAlpha=fade*.96;line(a,b,'#171c1d',heavy?(narrow?4:5.8):3);line(a,b,own?'#ffe0a8':heavy?'#e0e6e0':'#aab9b9',heavy?(narrow?2.4:3.3):1.6);count++;}
      }
      if(count)last.renderedEvents.push({seq:m.seq,kind:m.kind,surface:m.surface,contact:p,sparks:count,ownPair:m.ownPair,ownHeavy:m.ownHeavy,heading:m.heading,chargeSeq:m.chargeSeq,outcome:wall?(m.surface==='pillar'?'pillar-scrape':'wall-scrape'):m.outcome});
     }
