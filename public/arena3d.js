@@ -39,7 +39,7 @@ const mobile=(navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').ma
 const qualitySelect=document.getElementById('graphicsQuality'),fpsLabel=document.getElementById('graphicsFps');
 const allowedQualities=new Set(['auto','low','medium','high']);
 let qualityChoice='auto',autoTier=null,slowWindows=0,fastWindows=0;
-let stageBatch=null,lastBattleFrame=null,windowStart=performance.now(),windowFrames=0,lastProfile='';
+let pillarTrim=null,pillarQuiet=null,stageBatch=null,lastBattleFrame=null,windowStart=performance.now(),windowFrames=0,lastProfile='';
 // Adopt only after repeated same-pose timings and visual parity are reviewed.
 const GUARD_SINGLE_PASS=false;
 let cadencePaused=false;
@@ -230,7 +230,7 @@ function ringTube(radius,start,end,y,color,tube=.06,parent=battleground){const p
 function createStage(name){
  // Previous stages need GPU cleanup to avoid accumulating buffers on repeated room selection.
  battleground.traverse(o=>{if(o.isMesh||o.isLine){o.geometry?.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];for(const m of mats)if(m&&!Object.values(forgeMaterials).includes(m))m.dispose();}});
- battleground.clear();stageName=name;stageLighting(name);
+ battleground.clear();pillarTrim=null;pillarQuiet=null;stageName=name;stageLighting(name);
  const [base,hot,cyan]=palette[name]||palette.colosseum;
  // Shared FORGE ZERO architecture. The authoritative Rapier floor is flat, so use
  // the same floor surface shader/texture and markings with a flat height profile.
@@ -269,10 +269,11 @@ function createStage(name){
  laneWall.count=laneCount;laneWall.instanceMatrix.needsUpdate=true;laneWall.userData.qaTransparentGuard=true;battleground.add(laneWall);
  if(name==='colosseum')addColosseumReadability();
  else for(const sign of [-1,1]){const danger=mesh(new THREE.BoxGeometry(1.95,.07,.14),mat('#f35f44',.35,.25,'#ff4f25',1.3),battleground);danger.position.set(0,.12,sign*5.78);}
+ if(name==='colosseum')pillarTrim=mat(hot,.73,.45,hot,.65);
  const placements={colosseum:[[0,-3.2,.42],[0,3.2,.42]],vortex:[[-2.8,-2.35,.42],[2.8,2.35,.42],[-2.8,2.35,.38],[2.8,-2.35,.38]],tempest:[[0,-3.35,.46],[0,3.35,.46]],volcano:[[-2.9,-2.65,.50],[2.9,2.65,.50]],eclipse:[[-2.5,0,.44],[2.5,0,.44]]};
  for(const [x,z,r] of (placements[name]||placements.colosseum)){
    const core=mesh(new THREE.CylinderGeometry(r,r,.7,20),mat('#293c53',.74,.33),battleground);core.position.set(x,.35,z);core.castShadow=!mobile;
-   const trim=mesh(new THREE.TorusGeometry(r,.052,7,36),mat(hot,.73,.29,hot,.65),battleground);trim.rotation.x=Math.PI/2;trim.position.set(x,.7,z);
+   const trim=mesh(new THREE.TorusGeometry(r,.052,7,36),(pillarTrim||mat(hot,.73,.29,hot,.65)),battleground);trim.rotation.x=Math.PI/2;trim.position.set(x,.7,z);
  }
  const studMaterial=mat('#24435e',.72,.3,cyan,.15);for(let i=0;i<48;i++){const a=i*Math.PI*2/48;const stud=mesh(new THREE.BoxGeometry(.22,.08,.5),legacy?mat('#24435e',.72,.3,cyan,.15):studMaterial,battleground);stud.position.set(Math.cos(a)*6.22,-.19,Math.sin(a)*6.22);stud.rotation.y=-a;}
  const middle=mesh(new THREE.CylinderGeometry(1.16,1.16,.015,40),new THREE.MeshBasicMaterial({color:hot,transparent:true,opacity:.06}),battleground);middle.position.y=.029;
@@ -659,7 +660,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  // The lobby must never monopolize a software GPU before the other clients join.
  const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
  const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
- const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);
+ const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';if(name!==stageName)createStage(name);if(pillarTrim){const quiet=['playing','results'].includes(state.room?.status);if(quiet!==pillarQuiet){pillarQuiet=quiet;pillarTrim.color.set(quiet?'#77766a':palette.colosseum[1]);pillarTrim.emissiveIntensity=quiet?0:.65;pillarTrim.roughness=quiet?.53:.29;}}
  const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height)),layoutChanged=w!==baseline?.w||h!==baseline?.h;if(layoutChanged){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  const sceneStart=performance.now();updateAnomaly3D(s,dt);
  const active=new Set(),spinDrawn=[];const fighters=s?.fighters||[];updateLobbyDisplay(state);

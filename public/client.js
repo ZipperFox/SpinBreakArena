@@ -428,8 +428,10 @@ function drawGeometry(geometry,radius,t){
  }
  }
  for(const ob of geometry?.pillars||[{x:0,y:-125,r:16},{x:0,y:125,r:16}]){
-  const pulse=.55+Math.sin(t*4+ob.x)*.13;
-  ctx.save();ctx.shadowColor='#e5a96c';ctx.shadowBlur=17;ctx.fillStyle='#0b2234';pathCircle(ob.x,ob.y,ob.r+6);ctx.fill();ctx.lineWidth=5;ctx.strokeStyle=`rgba(255,184,109,${pulse})`;pathCircle(ob.x,ob.y,ob.r+2);ctx.stroke();ctx.fillStyle='#f6c382';pathCircle(ob.x,ob.y,ob.r-4);ctx.fill();ctx.fillStyle='#334050';pathCircle(ob.x,ob.y,ob.r-9);ctx.fill();ctx.restore();
+  const pulse=.55+Math.sin(t*4+ob.x)*.13,quiet=(room?.arena||'colosseum')==='colosseum'&&['playing','results'].includes(room?.status);
+  ctx.save();ctx.shadowColor='#e5a96c';ctx.shadowBlur=quiet?0:17;ctx.fillStyle=quiet?'#141d21':'#0b2234';pathCircle(ob.x,ob.y,ob.r+6);ctx.fill();ctx.lineWidth=quiet?3:5;ctx.strokeStyle=quiet?'#687476':`rgba(255,184,109,${pulse})`;pathCircle(ob.x,ob.y,ob.r+2);ctx.stroke();ctx.fillStyle=quiet?'#777261':'#f6c382';pathCircle(ob.x,ob.y,ob.r-4);ctx.fill();ctx.fillStyle=quiet?'#303b3f':'#334050';pathCircle(ob.x,ob.y,ob.r-9);ctx.fill();
+  if(quiet){ctx.strokeStyle='#192226';ctx.lineWidth=1.6;pathCircle(ob.x,ob.y,ob.r-1);ctx.stroke();}
+  ctx.restore();
  }
  ctx.restore();
 }

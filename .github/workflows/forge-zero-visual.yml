@@ -248,6 +248,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc149-rival-rematch-${{ matrix.mode }}
+          name: rc150-rival-rematch-${{ matrix.mode }}
           path: captures-nextgen/rematch-ui/
           retention-days: 7
