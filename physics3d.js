@@ -134,7 +134,7 @@ function makeEngine(tops,parts,callbacks){
    for(const c of contacts)r.physics.byCollider.set(c.handle,p.id);
    return {...p,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
       supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
-      chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
+      chargeUntil:0,counterUntil:0,braceUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
       lastHit:null,lastHitAt:-100,lastHitSpeed:0,lastContact:null,lastImpactAt:-100,chargeCount:0,flightCount:0,score:0};
@@ -155,7 +155,8 @@ function makeEngine(tops,parts,callbacks){
  }
  // RC1.29 observation only: exact body state in snapshot units, sampled before the charge impulse.
  function routeSample(r){return r.fighters.filter(f=>f.alive).map(f=>{const pos=f.body.translation(),v=f.body.linvel();return {id:f.id,x:pos.x*U,y:pos.z*U,vx:v.x*U,vy:v.z*U,rail:f.railTimer>0};});}
- function charge(r,p,id,aim=null,requestedOverride=undefined){if(!p.alive||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
+ const humanBrace=(r,p)=>r.arena==='colosseum'&&!r.practice&&!p.bot;
+ function charge(r,p,id,aim=null,requestedOverride=undefined){if(humanBrace(r,p)&&p.braceUntil>r.age)return false;if(!p.alive||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const a=p.body.translation(),b=q.body.translation(),vel=q.body.linvel();
   // Explicit human-only, one-shot compass impulse. No subsequent steering.
@@ -171,8 +172,18 @@ function makeEngine(tops,parts,callbacks){
  }
  function counter(r,p){
   if(!p.alive||p.fallen||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
+  const committed=humanBrace(r,p);
+  if(committed&&(p.chargeUntil>r.age||p.braceUntil>r.age||p.stunUntil>r.age||p.posture==='tumbling'||p.railPrep))return false;
+  const spinBefore=p.spinEnergy;
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
-  callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y});return true;
+  let brace=null;
+  if(committed){
+   const v=p.body.linvel(),pos=p.body.translation(),before=[v.x,v.z];
+   p.body.applyImpulse(V(-v.x*p.body.mass()*.18,0,-v.z*p.body.mass()*.18),true);
+   const after=p.body.linvel();p.braceUntil=p.counterUntil;
+   brace={until:p.braceUntil,spinBefore,spinAfter:p.spinEnergy,before,after:[after.x,after.z],origin:{x:pos.x*U,y:pos.z*U}};
+  }
+  callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y,...(brace?{brace}: {})});return true;
  }
  function skill(r,p){if(!p.alive||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&q.id!==p.id);
   p.cool=t.cd;p.skillCount++;
@@ -212,7 +223,7 @@ function makeEngine(tops,parts,callbacks){
    p.fallen=true;
    // An incapacitated top can still be hit and can physically recover, but
    // cannot retain an active attack, parry, boost or powered lane.
-   p.chargeUntil=p.counterUntil=p.boostUntil=p.bladeUntil=p.fortressUntil=p.phaseUntil=r.age;
+   p.chargeUntil=p.counterUntil=p.braceUntil=p.boostUntil=p.bladeUntil=p.fortressUntil=p.phaseUntil=r.age;
    p.railTimer=0;
   }
   const braking=p.fallen&&contact;
@@ -516,8 +527,8 @@ function makeEngine(tops,parts,callbacks){
     x:+p.x.toFixed(2),y:+p.y.toFixed(2),h:+(p.h||0).toFixed(2),q:p.q,spinPhase:+(p.visualPhase||0).toFixed(4),vx:Math.round(p.vx),vy:Math.round(p.vy),
     spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen,
-    railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
-    cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
+    railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&!(p.braceUntil>r.age)&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age&&!(humanBrace(r,p)&&p.braceUntil>r.age)),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
+    cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,bracing:humanBrace(r,p)&&p.braceUntil>r.age,braceUntil:humanBrace(r,p)?p.braceUntil:0,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }

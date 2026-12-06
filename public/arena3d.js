@@ -693,6 +693,9 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
    const witness=window.SPINBREAK_SYNC.spinWitness(p,s?.time,obj.spinWitness);obj.spinWitness=witness;obj.group.userData.setExposure?.(p.alive?(p.rpm||0):0,dt,time,witness);if(stageName==='colosseum'&&obj.group.visible)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:p.alive,...witness});
    if(obj.badge){obj.badge.visible=!!p.alive&&state.combatText===true&&(p.id===state.ownId||p.id===state.targetId);obj.badge.position.set(obj.group.position.x,obj.group.position.y+1.15,obj.group.position.z);}
    updateMotionLayer(obj,p,Number.isFinite(s?.time)?s.time:time);
+   // Body-mounted steel collar, not a shield or extra collision shape.
+   if(stageName==='colosseum'&&!state.room?.practice&&p.bracing&&!obj.braceRim){obj.braceRim=new THREE.Group();obj.group.add(obj.braceRim);const m=new THREE.MeshStandardMaterial({color:0xd3e5df,metalness:.65,roughness:.32});for(let i=0;i<3;i++){const rim=mesh(new THREE.TorusGeometry(.375,.026,6,24,Math.PI*2/3-.20),m,obj.braceRim);rim.rotation.set(Math.PI/2,0,i*Math.PI*2/3);rim.position.y=.13;}}
+   if(obj.braceRim){obj.braceRim.visible=stageName==='colosseum'&&p.alive&&!!p.bracing;for(const rim of obj.braceRim.children)rim.material.color.set(p.countering?0xd3e5df:0x75817e);}
    const tail=obj.group.userData.tail;if(!tail){const line=mesh(new THREE.TorusGeometry(.53,.020,6,30),mat(top?.color||'#5be2ef',.1,.7,top?.color||'#5be2ef',.8),obj.group);line.position.y=-.02;line.rotation.x=Math.PI/2;obj.group.userData.tail=line;line.visible=stageName!=='colosseum'&&(!!p.charging||!!p.boost||!!p.countering);}else tail.visible=stageName!=='colosseum'&&(!!p.charging||!!p.boost||!!p.countering);
  }
  for(const [id,obj] of models)if(!active.has(id)){releaseFighter(obj);models.delete(id);}

@@ -298,7 +298,7 @@ function sendAction(type,selectedAim=aimSelection()){
  if(type==='charge'&&room.arena==='colosseum'&&!room.practice){const requestId=String(room.round)+':'+(++chargeRequestSeq),base={code:room.code,round:room.round,requestId,requested:targetId,at:latest?.time};
   const prepare=me?.rail&&me.railPrepAvailable===true&&Number.isInteger(selectedAim)&&selectedAim>=0&&selectedAim<8;
   if(me?.railPrep||railPrepRequest?.key===room.code+':'+room.round&&latest?.time<=railPrepRequest.until)return;
-  const reason=!me?.alive?'not-alive':me.actionBlocked?'blocked':me.rail&&!prepare?'rail':!prepare&&me.chargeAvailable!==true?'not-ready':ws?.readyState!==1?'offline':null;
+  const reason=!me?.alive?'not-alive':me.actionBlocked?'blocked':me.bracing?'bracing':me.rail&&!prepare?'rail':!prepare&&me.chargeAvailable!==true?'not-ready':ws?.readyState!==1?'offline':null;
   if(reason){chargeStatus({...base,status:'rejected',reason,local:true});return;}
   if(prepare)railPrepRequest={id:requestId,key:room.code+':'+room.round,until:latest.time+1.3};
   chargeStatus({...base,status:'pending'});send({t:'input',charge:true,targetId,requestId,chargeAim:selectedAim,prepareRail:!!prepare});return;
@@ -314,15 +314,15 @@ function updateChargeUI(){
  const me=latest?.fighters?.find(p=>p.id===ownId);
  if(!me)return;
  for(const [el,cd] of [[els.touchGuard,me.chargeCd],[els.touchCounter,me.counterCd],[els.touchBurst,me.cool]]){el.classList.toggle('cooling',cd>.08);el.disabled=!me.alive||me.actionBlocked;}
- els.touchCounter.innerHTML=me.counterCd>0?`反擊 <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':'反擊 <small>PARRY</small>';
+ els.touchCounter.innerHTML=me.bracing?'架勢 <small>防守中</small>':me.counterCd>0?`反擊 <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':'反擊 <small>PARRY</small>';
  if(lastRail&&!me.rail)railReadyAt=latest.time;lastRail=me.rail;
  const duelLesson=room?.practice?.mode==='side'&&room.bots===1;
  const returnReady=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
- els.touchGuard.disabled=!me.alive||me.actionBlocked||!!me.railPrep||me.rail&&!me.railPrepAvailable;els.touchGuard.classList.toggle('return-ready',returnReady);
- els.touchGuard.innerHTML=me.railPrep?'衝鋒 <small>已預備</small>':me.rail&&me.railPrepAvailable?'衝鋒 <small>拖曳預備</small>':me.rail?'衝鋒 <small>軌道中</small>':me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:returnReady?'衝鋒 <small>回場可出手</small>':'衝鋒 <small>SPACE</small>';
- const key=$('chargeKeyText');if(key)key.textContent=me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';
+ els.touchGuard.disabled=!me.alive||me.actionBlocked||!!me.bracing||!!me.railPrep||me.rail&&!me.railPrepAvailable;els.touchGuard.classList.toggle('return-ready',returnReady);
+ els.touchGuard.innerHTML=me.bracing?'衝鋒 <small>架勢中</small>':me.railPrep?'衝鋒 <small>已預備</small>':me.rail&&me.railPrepAvailable?'衝鋒 <small>拖曳預備</small>':me.rail?'衝鋒 <small>軌道中</small>':me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:returnReady?'衝鋒 <small>回場可出手</small>':'衝鋒 <small>SPACE</small>';
+ const key=$('chargeKeyText');if(key)key.textContent=me.bracing?'架勢中':me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';
  els.touchBurst.innerHTML=me.cool>0?`必殺 <small>${me.cool.toFixed(1)}s</small>`:'必殺 <small>SKILL</small>';
- const lock=latest?.fighters?.find(p=>p.id===targetId&&p.alive);const ready=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.spin>=13&&me.chargeCd<=.08&&latest.fighters.some(p=>p.alive&&p.id!==ownId);
+ const lock=latest?.fighters?.find(p=>p.id===targetId&&p.alive);const ready=!duelLesson&&me.alive&&!me.actionBlocked&&!me.bracing&&!me.rail&&me.spin>=13&&me.chargeCd<=.08&&latest.fighters.some(p=>p.alive&&p.id!==ownId);
  els.touchTarget.textContent='◎ '+(lock?.name||'最近對手');els.touchTarget.classList.toggle('lock-ready',!!lock&&ready);const keyTarget=$('targetKeyText');if(keyTarget){keyTarget.textContent=lock?.name||'最近對手';keyTarget.classList.toggle('lock-ready',!!lock&&ready);}
 }
 window.addEventListener('keydown',e=>{
@@ -452,6 +452,7 @@ function drawTop(p,t,tm,dt){
  if(ordinary&&Math.hypot(a[0],a[2])>.20){const sx=-a[0]*8,sy=-a[2]*8;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#303c43','#9da9a9',ang,p.build,t.id);ctx.restore();}
  ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);
  drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w);
+ if(ordinary&&!room.practice&&p.bracing){ctx.save();ctx.rotate(ang);for(let i=0;i<3;i++){const a=i*TAU/3;ctx.beginPath();ctx.arc(0,0,19,a+.10,a+.10+TAU/3-.20);ctx.strokeStyle='#182023';ctx.lineWidth=5;ctx.stroke();ctx.strokeStyle=p.countering?'#d3e5df':'#75817e';ctx.lineWidth=2.8;ctx.stroke();}ctx.restore();}
  if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w});
  if(a[1]<0){ctx.fillStyle='#252c30';pathCircle(0,0,8);ctx.fill();ctx.fillStyle='#b9b7a3';pathCircle(0,0,3);ctx.fill();}
  ctx.restore();

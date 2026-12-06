@@ -224,13 +224,3 @@ emit({kind:'hit',id:'me',otherId:'q',seq:'new'},3001);assert.equal(layer.visible
 assert.equal(layer.visible({...state,room:{...room,arena:'vortex'}},3003).hint,null);
 for(const path of ['public/client.js','public/arena3d.js'])assert(fs.readFileSync(path,'utf8').includes('SPINBREAK_CUES?.draw'));
 console.log('COMBAT_READABILITY_PASS geometric-only=true real-events=true no-false-attribution=true round-reset=true shared-projection=true');
- // RC1.45 measured motion / conservative direct-corridor occlusion.
- const {interceptRead}=require('../public/combat-readability.js');
- const readingState={room:{arena:'colosseum',status:'playing',round:1,code:'TEST'},ownId:'me',targetId:'q',latest:{time:1,radius:230,geometry:{pillars:[]},fighters:[{id:'me',alive:true,x:0,y:0,vx:0,vy:0,contactRadius:20,chargeAvailable:true,posture:'upright'},{id:'q',alive:true,x:100,y:0,vx:0,vy:100,contactRadius:20}]}};
- assert.equal(interceptRead(readingState).kind,'crossing');assert.deepEqual(interceptRead(readingState).heading,{x:0,y:1});
- const blockReading={...readingState,latest:{...readingState.latest,geometry:{pillars:[{x:50,y:0,r:10}]}}};
- assert.equal(interceptRead(blockReading).kind,'blocked');assert.equal(interceptRead(blockReading).obstruction.kind,'pillar');
- const passReading={...readingState,latest:{...readingState.latest,fighters:[readingState.latest.fighters[0],{...readingState.latest.fighters[1],vx:100,vy:0}]}};
- assert.equal(interceptRead(passReading).kind,'passing');assert.equal(interceptRead({...readingState,targetId:null}),null);
- assert.equal(interceptRead({...readingState,room:{...readingState.room,practice:{mode:'side'}}}),null);
- console.log('RC145_MOTION_READ_PASS measured direction, obstacle and passing; no input changes');

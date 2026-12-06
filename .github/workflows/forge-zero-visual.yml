@@ -225,7 +225,7 @@ jobs:
           path: captures-nextgen/opening-routes/
           retention-days: 7
 
-  intercept-read:
+  brace-choice:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -238,12 +238,12 @@ jobs:
       - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-intercept-read.mjs
+      - run: node labs/forge-zero/scripts/verify-brace-choice.mjs
         env:
           QA_MODE: desktop2d
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc145-intercept-read
-          path: captures-nextgen/intercept-read/
+          name: rc146-brace-choice
+          path: captures-nextgen/brace-choice/
           retention-days: 7
