@@ -166,10 +166,11 @@ function makeEngine(tops,parts,callbacks){
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const a=p.body.translation(),b=q.body.translation(),vel=q.body.linvel();
   // Explicit human-only, one-shot compass impulse. No subsequent steering.
-  const manual=!p.bot&&!r.practice&&r.arena==='colosseum'&&Number.isInteger(aim)&&aim>=0&&aim<8;
+  const manualArena=r.arena==='colosseum'||r.arena==='vortex'&&r.players?.length===1&&r.bots===1;
+  const manual=!p.bot&&!r.practice&&manualArena&&Number.isInteger(aim)&&aim>=0&&aim<8;
   const [nx,nz]=manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
   const strength=chargeStrength(p);
-  const routeObservation=!p.bot&&!r.practice&&r.arena==='colosseum'?{requested:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:manual?0:.12,aim:manual?aim:null,mode:manual?'cut':'direct',impulse:strength*U,actors:routeSample(r)}:null;
+  const routeObservation=!p.bot&&!r.practice&&manualArena?{requested:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:manual?0:.12,aim:manual?aim:null,mode:manual?'cut':'direct',impulse:strength*U,actors:routeSample(r)}:null;
   p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
   p.chargeCd=4.0;p.chargeUntil=r.age+.75;p.chargeCount++;

@@ -121,6 +121,8 @@ const readSession=()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)|
 const clearSession=()=>{try{sessionStorage.removeItem(storageKey);}catch{}};
 try{const previousName=localStorage.getItem('spinbreak-player-name');if(previousName)els.playerName.value=previousName;const b=JSON.parse(localStorage.getItem('spinbreak-build-v4')||'null');if(b?.top)selected=b.top;if(b?.ratchet)build.ratchet=b.ratchet;if(b?.bit)build.bit=b.bit;if(b?.core)build.core=b.core;if(/^#[0-9a-f]{6}$/i.test(b?.paint||''))build.paint=b.paint;const l=JSON.parse(localStorage.getItem('spinbreak-launch-v9')||'null');if(l)launch={power:Math.max(55,Math.min(100,+l.power||85)),angle:Math.max(-40,Math.min(40,+l.angle||0)),lane:[-1,0,1].includes(+l.lane)?+l.lane:0};}catch{}
 const input={charge:false,burst:false};let targetId=null;
+const manualVortex=()=>room?.arena==='vortex'&&rivalDuel();
+const manualCharge=()=>!!room&&!room.practice&&(room.arena==='colosseum'||manualVortex());
 const aimKeys=new Set(),aimMap={arrowright:[1,0],d:[1,0],arrowleft:[-1,0],a:[-1,0],arrowup:[0,-1],w:[0,-1],arrowdown:[0,1],s:[0,1]};let aimTouch=null,chargeGesture=null,suppressChargeClick=0;
 const compass=(x,y)=>Math.hypot(x,y)>.1?(Math.round(Math.atan2(y,x)/(Math.PI/4))+8)%8:null;
 function aimSelection(){if(aimTouch!==null)return aimTouch;let x=0,y=0;for(const k of aimKeys){x+=aimMap[k][0];y+=aimMap[k][1];}return compass(x,y);}
@@ -338,7 +340,7 @@ function sendAction(type,selectedAim=aimSelection()){
  if(type==='charge'&&me.rail)return;
  if(type==='charge'&&me.chargeCd>.08){notify(`衝鋒冷卻 ${me.chargeCd.toFixed(1)} 秒`);return;}
  if(type==='burst'&&me.cool>.08){notify(`必殺冷卻 ${me.cool.toFixed(1)} 秒`);return;}
- send({t:'input',charge:type==='charge',burst:type==='burst',counter:type==='counter',targetId});
+ send({t:'input',charge:type==='charge',burst:type==='burst',counter:type==='counter',targetId,...(type==='charge'&&manualVortex()?{chargeAim:Number.isInteger(selectedAim)&&selectedAim>=0&&selectedAim<8?selectedAim:null}:{})});
 }
 function updateChargeUI(){
  const me=latest?.fighters?.find(p=>p.id===ownId);
@@ -358,14 +360,14 @@ function updateChargeUI(){
 window.addEventListener('keydown',e=>{
  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
  const k=e.key.toLowerCase();
- if(room?.status==='playing'&&room.arena==='colosseum'&&!room.practice&&aimMap[k]){e.preventDefault();aimKeys.add(k);return;}
+ if(room?.status==='playing'&&manualCharge()&&aimMap[k]){e.preventDefault();aimKeys.add(k);return;}
  if(room?.status==='playing'&&[' ','j','k','tab'].includes(k)){e.preventDefault();if(e.repeat)return;
  if(k===' ')sendAction('charge');else if(k==='tab')selectNextTarget();else if(k==='k')sendAction('counter');else sendAction('burst');}
 });
 window.addEventListener('keyup',e=>aimKeys.delete(e.key.toLowerCase()));
 // Touch uses the existing charge control: tap direct, drag and release a compass cut.
 const guard=els.touchGuard;
-guard.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||room?.status!=='playing'||room.arena!=='colosseum'||room.practice||guard.disabled)return;chargeGesture={id:e.pointerId,x:e.clientX,y:e.clientY};aimTouch=null;guard.setPointerCapture?.(e.pointerId);});
+guard.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||room?.status!=='playing'||!manualCharge()||guard.disabled)return;chargeGesture={id:e.pointerId,x:e.clientX,y:e.clientY};aimTouch=null;guard.setPointerCapture?.(e.pointerId);});
 guard.addEventListener('pointermove',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y;aimTouch=Math.hypot(x,y)>=14?compass(x,y):null;});
 guard.addEventListener('pointerup',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y,choice=Math.hypot(x,y)>=14?compass(x,y):null;chargeGesture=null;aimTouch=null;suppressChargeClick=performance.now()+500;sendAction('charge',choice);});
 for(const ev of ['pointercancel','lostpointercapture'])guard.addEventListener(ev,e=>{if(chargeGesture?.id===e.pointerId){chargeGesture=null;aimTouch=null;}});

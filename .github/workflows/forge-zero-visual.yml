@@ -245,10 +245,10 @@ jobs:
       - run: node labs/forge-zero/scripts/verify-rematch-ui.mjs
         env:
           QA_MODE: ${{ matrix.mode }}
-          QA_POLICY: vortex-meeting
+          QA_POLICY: vortex-aim
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc163-meeting-${{ matrix.mode }}
+          name: rc164-aim-${{ matrix.mode }}
           path: captures-nextgen/rematch-ui/
           retention-days: 7
