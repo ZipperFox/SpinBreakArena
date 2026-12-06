@@ -249,6 +249,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc164-aim-${{ matrix.mode }}
+          name: rc165-aim-${{ matrix.mode }}
           path: captures-nextgen/rematch-ui/
           retention-days: 7

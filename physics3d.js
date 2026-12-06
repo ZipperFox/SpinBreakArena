@@ -16,6 +16,18 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const length=(x,z)=>Math.hypot(x,z);
 const norm=(x,z)=>{const v=Math.max(.0001,length(x,z));return [x/v,z/v]};
 const quatAxis=q=>({x:2*(q.x*q.y-q.z*q.w),y:1-2*(q.x*q.x+q.z*q.z),z:2*(q.y*q.z+q.x*q.w)});
+// RC1.65 experiment: rotate existing planar momentum, never accelerate it.
+ // The original charge strength is the maximum delta-v budget, not an added boost.
+ // One command, one turn, no follow-up steering or target correction.
+ function limitedCompassTurn(vx,vz,aim,strength){
+  const speed=length(vx,vz);
+  if(speed<1e-6)return {x:vx,z:vz,turn:0,delta:0};
+  const heading=Math.atan2(vz,vx),desired=aim*Math.PI/4;
+  const diff=Math.atan2(Math.sin(desired-heading),Math.cos(desired-heading));
+  const cap=Math.min(Math.PI/3,2*Math.asin(clamp(strength/(2*speed),0,1)));
+  const turn=clamp(diff,-cap,cap),x=speed*Math.cos(heading+turn),z=speed*Math.sin(heading+turn);
+  return {x,z,turn,delta:length(x-vx,z-vz)};
+ }
 const V=(x,y,z)=>({x,y,z});
 const yaw=a=>({x:0,y:Math.sin(a/2),z:0,w:Math.cos(a/2)});
 const ANOMALIES={
@@ -171,7 +183,13 @@ function makeEngine(tops,parts,callbacks){
   const [nx,nz]=manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
   const strength=chargeStrength(p);
   const routeObservation=!p.bot&&!r.practice&&manualArena?{requested:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:manual?0:.12,aim:manual?aim:null,mode:manual?'cut':'direct',impulse:strength*U,actors:routeSample(r)}:null;
-  p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
+  if(manual&&r.arena==='vortex'){
+   const v=p.body.linvel(),turn=limitedCompassTurn(v.x,v.z,aim,strength),mass=p.body.mass();
+   // No additional lift or planar acceleration: preserve full linear speed.
+   // Retain the existing angular kick, energy cost, cooldown and collision window.
+   p.body.applyImpulse(V((turn.x-v.x)*mass,0,(turn.z-v.z)*mass),true);
+   if(routeObservation)routeObservation.turn={limitDeg:60,appliedDeg:turn.turn*180/Math.PI,deltaV:turn.delta*U,budget:strength*U,beforeSpeed:length(v.x,v.z)*U,afterSpeed:length(turn.x,turn.z)*U};
+  }else p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
   p.chargeCd=4.0;p.chargeUntil=r.age+.75;p.chargeCount++;
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
@@ -546,4 +564,4 @@ function makeEngine(tops,parts,callbacks){
  return {create,tick,charge,counter,skill,snapshot,free,stats};
 }
 async function init(){if(!initialized){await R.init();initialized=true;}return R;}
-module.exports={init,makeEngine};
+module.exports={init,makeEngine,limitedCompassTurn};
