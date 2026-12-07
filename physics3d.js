@@ -72,6 +72,7 @@ function makeEngine(tops,parts,callbacks){
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
   r.physics.firstArenaContact=null;
+  r.physics.shortTurn=!!(r.physics.openingPace&&r.shortTurn===true);r.physics.firstHumanContact=null;
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
   // acts like a ramp and can vault a fast spinning top over the barrier.
   // The two N/S pockets remain genuine ring-out openings; E/W are return-lane gates.
@@ -178,7 +179,20 @@ function makeEngine(tops,parts,callbacks){
  // RC1.29 observation only: exact body state in snapshot units, sampled before the charge impulse.
  function routeSample(r){return r.fighters.filter(f=>f.alive).map(f=>{const pos=f.body.translation(),v=f.body.linvel();return {id:f.id,x:pos.x*U,y:pos.z*U,vx:v.x*U,vy:v.z*U,rail:f.railTimer>0};});}
  function endOpeningPace(r,reason){const o=r.physics?.openingPace;if(o?.active){o.active=false;o.reason=reason;o.endedAt=r.age;}}
- function openingContact(r,c1,c2){const phy=r.physics,a=phy.byCollider.get(c1),b=phy.byCollider.get(c2);const barrier=c=>phy.pillarColliders.has(c)||phy.guardColliders.has(c)||phy.railColliders.has(c);if((a&&b&&a!==b)||((a||b)&&(barrier(c1)||barrier(c2)))){if(!phy.firstArenaContact)phy.firstArenaContact={at:r.age,kind:a&&b?'rival':'arena'};endOpeningPace(r,'contact');}}
+ function openingContact(r,c1,c2){const phy=r.physics,a=phy.byCollider.get(c1),b=phy.byCollider.get(c2);const barrier=c=>phy.pillarColliders.has(c)||phy.guardColliders.has(c)||phy.railColliders.has(c);if((a&&b&&a!==b)||((a||b)&&(barrier(c1)||barrier(c2)))){if(!phy.firstArenaContact)phy.firstArenaContact={at:r.age,kind:a&&b?'rival':'arena'};endOpeningPace(r,'contact');
+   // Observe the first real human contact, even if the rival touched a wall earlier.
+   if(phy.openingPace&&!phy.firstHumanContact){const human=r.fighters.find(p=>!p.bot&&(p.id===a||p.id===b));if(human){const pillar=phy.pillarColliders.get(c1)||phy.pillarColliders.get(c2),pos=human.body.translation();phy.firstHumanContact={at:r.age,kind:a&&b?'rival':pillar?'pillar':'wall',pillar:pillar?{x:pillar.x*U,y:pillar.z*U}:null,other:a&&b?(human.id===a?b:a):null,x:pos.x*U,y:pos.z*U};}}
+  }}
+ const SHORT_TURN_RATE=100*Math.PI/180,SHORT_TURN_BUDGET=55*Math.PI/180,SHORT_TURN_TIME=.55;
+ function shortOpeningTurn(r){const phy=r.physics;if(!phy.shortTurn||!phy.openingPace?.active||phy.firstArenaContact)return;
+  const p=r.fighters.find(p=>!p.bot);if(!p?.alive||p.fallen||p.railTimer>0||p.stunUntil>r.age||p.chargeCount>0||p.skillCount>0)return;
+  const aim=p.input?.shortAim;if(!Number.isInteger(aim)||aim<0||aim>=8||p.input.shortUntil<r.age)return;
+  const used=p.shortTurnUsed||0,time=p.shortTurnTime||0;if(used>=SHORT_TURN_BUDGET-1e-8||time>=SHORT_TURN_TIME-1e-8)return;
+  const v=p.body.linvel(),speed=length(v.x,v.z);if(speed<.12)return;
+  const current=Math.atan2(v.z,v.x),desired=aim*Math.PI/4,delta=Math.atan2(Math.sin(desired-current),Math.cos(desired-current)),dt=Math.min(TICK,SHORT_TURN_TIME-time),cap=Math.min(SHORT_TURN_RATE*dt,SHORT_TURN_BUDGET-used),turn=clamp(delta,-cap,cap);
+  p.shortTurnTime=time+dt;p.shortTurnUsed=used+Math.abs(turn);
+  if(Math.abs(turn)>1e-9)p.body.setLinvel(V(speed*Math.cos(current+turn),v.y,speed*Math.sin(current+turn)),true);
+ }
  function limitOpeningPace(r){const o=r.physics.openingPace;if(!o?.active)return;
   // RC1.68: launch speed is unchanged from B. After the launch settles,
   // pace against the existing nominal 2.2 m/s coast reference, not launch speed.
@@ -394,6 +408,7 @@ function makeEngine(tops,parts,callbacks){
   }
   // Capture approach velocity before the solver reverses it; hit feedback must follow contact, not separation.
   limitOpeningPace(r);
+  shortOpeningTurn(r);
   const preContact=new Map(r.fighters.filter(p=>p.alive).map(p=>[p.id,p.body.linvel()]));
   phy.world.step(phy.queue);
   for(const p of r.fighters){
@@ -572,12 +587,14 @@ function makeEngine(tops,parts,callbacks){
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
    geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
    openingPace:r.physics?.openingPace?{...r.physics.openingPace}:null,
+   firstHumanContact:r.physics?.firstHumanContact||null,
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
      const p=d.body.translation();return {id:d.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:d.r};
    }),
    fighters:r.fighters.map(p=>{if(p.alive)sync(p);return {id:p.id,name:p.name,top:p.top,build:p.build,bot:p.bot,
     x:+p.x.toFixed(2),y:+p.y.toFixed(2),h:+(p.h||0).toFixed(2),q:p.q,spinPhase:+(p.visualPhase||0).toFixed(4),vx:Math.round(p.vx),vy:Math.round(p.vy),
     spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
+    shortTurnUsed:+((p.shortTurnUsed||0)*180/Math.PI).toFixed(3),shortTurnTime:+(p.shortTurnTime||0).toFixed(4),
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,

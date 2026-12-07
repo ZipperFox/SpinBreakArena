@@ -17,7 +17,7 @@ await fs.mkdir(out,{recursive:true});
   const old=envelope(-112),next=envelope(-144);assert(old.firstEnvelopeSeconds>0&&next.firstEnvelopeSeconds===null&&next.clearance>0);console.log('RC166_CLEARANCE '+JSON.stringify({source:'RC1.65 NH3A2/H6UPF accepted manual charge',pos,velocity:[v.x*40,v.z*40],rotorEnvelope:23.6,pillarRadius:15.2,old,next,method:'straight planar envelope only; actual collisions in normal matches'}));
   for(const c of [[15,0,4,.1],[15,0,4,10],[0,0,2,10],[0,-6,2,10],[0,6,2,10]]){const [x,z,aim,budget]=c,v=physics.limitedCompassTurn(x,z,aim,budget);assert(Math.abs(Math.hypot(x,z)-Math.hypot(v.x,v.z))<1e-8);assert(Math.abs(v.turn)<=Math.PI/3+1e-9);assert(v.delta<=budget+1e-9);}
  }
-const report={version:'11.0-rc1.68',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.69',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let serverFile='server.js';if(vortexMeeting||vortexAim){const original=await fs.readFile('server.js','utf8'),anchor=" if(rivalDuel(r)){if(r.duelRival)";assert.equal(original.split(anchor).length,2);serverFile='.rc166-qa-server.cjs';await fs.writeFile(serverFile,original.replace(anchor," if(rivalDuel(r)&&!r.duelRival)members[1].top='unicorn';\n"+anchor));}
 const server=spawn(process.execPath,[serverFile],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
