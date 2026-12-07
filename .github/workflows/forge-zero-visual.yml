@@ -252,3 +252,42 @@ jobs:
           name: rc166-aim-${{ matrix.mode }}
           path: captures-nextgen/rematch-ui/
           retention-days: 7
+
+  opening-pace-physics:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/test-opening-pace.cjs
+
+  opening-pace-ui:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [desktop2d, phone2d]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-opening-pace-ui.mjs
+        env:
+          QA_MODE: ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc168-pace-ui-${{ matrix.mode }}
+          path: captures-nextgen/opening-pace-ui/
+          retention-days: 7

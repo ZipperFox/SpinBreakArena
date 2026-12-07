@@ -29,7 +29,9 @@ function run(mode,policy,arena='vortex'){
 module.exports=async function(){
  await init();
  const A=run('original','hold'),B=run('read','hold'),cut=run('read','cut'),direct=run('read','direct');
- console.log('RC167_PACE '+JSON.stringify({A,B,cut,direct}));
+ const brief=v=>({entered:v.entered,exited:v.exited,window:v.entered!==null&&v.exited!==null?+(v.exited-v.entered).toFixed(4):null,firstContact:v.firstContact,release:v.pace,before:v.before,after:v.after,charges:v.charges.length});
+ console.log('RC168_WINDOW '+JSON.stringify({A:brief(A),B:brief(B),cut:brief(cut),direct:brief(direct),entryDelay:+(B.entered-A.entered).toFixed(4),exitDelay:+(B.exited-A.exited).toFixed(4),gain:+((B.exited-B.entered)-(A.exited-A.entered)).toFixed(4)}));
+ console.log('RC168_PACE '+JSON.stringify({A,B,cut,direct}));
  assert.deepEqual(A.geometry,B.geometry);
  for(let i=0;i<2;i++){
   const a=A.initial[i],b=B.initial[i];assert.equal(a.x,b.x);assert.equal(a.y,b.y);assert.equal(a.rpm,b.rpm);assert.equal(a.spin,b.spin);

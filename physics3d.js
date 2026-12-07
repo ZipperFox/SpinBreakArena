@@ -180,15 +180,19 @@ function makeEngine(tops,parts,callbacks){
  function endOpeningPace(r,reason){const o=r.physics?.openingPace;if(o?.active){o.active=false;o.reason=reason;o.endedAt=r.age;}}
  function openingContact(r,c1,c2){const phy=r.physics,a=phy.byCollider.get(c1),b=phy.byCollider.get(c2);const barrier=c=>phy.pillarColliders.has(c)||phy.guardColliders.has(c)||phy.railColliders.has(c);if((a&&b&&a!==b)||((a||b)&&(barrier(c1)||barrier(c2)))){if(!phy.firstArenaContact)phy.firstArenaContact={at:r.age,kind:a&&b?'rival':'arena'};endOpeningPace(r,'contact');}}
  function limitOpeningPace(r){const o=r.physics.openingPace;if(!o?.active)return;
-  // Shared progress, not an individual handicap; no velocity is ever added.
-  // Ease the ceiling as either top traverses the opening. End on contact/action,
-  // or by a short safety ramp if both remain near their launch points.
+  // RC1.68: launch speed is unchanged from B. After the launch settles,
+  // pace against the existing nominal 2.2 m/s coast reference, not launch speed.
+  // Both participants share the same geometric release at the east/west pillar line.
   const travel=Math.max(...r.fighters.map(p=>{const pos=p.body.translation(),s=p.openingOrigin;return s?length(pos.x-s.x,pos.z-s.z):0;}));
-  const progress=clamp(Math.max(o.progress,(travel-.80)/1.15,(r.age-3)),0,1);o.progress=progress;
-  if(progress>=1){endOpeningPace(r,'travel');return;}
+  const line=Math.min(...r.physics.pillars.map(([x])=>Math.abs(x)));
+  const lateral=Math.max(...r.fighters.map(p=>Math.abs(p.body.translation().x)));
+  const progress=clamp(Math.max(o.progress,(lateral-line)/1.0,r.age-3),0,1);o.progress=progress;
+  if(progress>=1){endOpeningPace(r,lateral>=line+1?'landmark':'timeout');return;}
   const ease=progress*progress*(3-2*progress);
-  for(const p of r.fighters){if(!p.alive)continue;const v=p.body.linvel(),speed=length(v.x,v.z),cap=p.launchStrength*(READ_OPENING_SCALE+(1-READ_OPENING_SCALE)*ease);if(speed>cap)p.body.setLinvel(V(v.x*cap/speed,v.y,v.z*cap/speed),true);}
+  const settle=clamp(travel/.80,0,1),settled=settle*settle*(3-2*settle);
+  for(const p of r.fighters){if(!p.alive)continue;const v=p.body.linvel(),speed=length(v.x,v.z),coast=Math.min(p.launchStrength,2.2)*READ_OPENING_SCALE,launch=p.launchStrength*READ_OPENING_SCALE,base=launch+(coast-launch)*settled,cap=base+(p.launchStrength-base)*ease;if(speed>cap)bSet(p,v,speed,cap);}
  }
+ function bSet(p,v,speed,cap){p.body.setLinvel(V(v.x*cap/speed,v.y,v.z*cap/speed),true);}
  function charge(r,p,id,aim=null,requestedOverride=undefined){if(!p.alive||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   endOpeningPace(r,'charge');
