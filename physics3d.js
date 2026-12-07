@@ -73,6 +73,7 @@ function makeEngine(tops,parts,callbacks){
   r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
   r.physics.firstArenaContact=null;
   r.physics.firstDuelAttack=!r.practice&&r.duelExchange===true&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&['colosseum','vortex'].includes(r.arena)?{phase:'waiting',deadline:12}:null;
+  r.physics.innerLine=r.arena==='colosseum'&&r.physics.firstDuelAttack?{contactAt:null}:null;
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
   // acts like a ramp and can vault a fast spinning top over the barrier.
   // The two N/S pockets remain genuine ring-out openings; E/W are return-lane gates.
@@ -156,7 +157,7 @@ function makeEngine(tops,parts,callbacks){
    contacts.push(tip);
    for(const c of contacts)r.physics.byCollider.set(c.handle,p.id);
    return {...p,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
-      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
+      tipCollider:tip,supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
@@ -338,10 +339,33 @@ function makeEngine(tops,parts,callbacks){
   // Nothing turns anomalies into uncontrolled outward acceleration near the rim.
   const speed=length(vx,vz);if(speed>13){b.setLinvel(V(vx*13/speed,b.linvel().y,vz*13/speed),true);}
  }
+ // RC1.74 optional grounded steering: only lateral impulses, no velocity
+ // assignment, position correction, target tracking, or resource mutation.
+ function steerReady(r,p,axis=quatAxis(p.body.rotation())){
+  if(!r.physics.innerLine||r.physics.innerLine.contactAt===null||p.bot||!p.alive||p.fallen||p.posture==='tumbling'||axis.y<.45||p.railTimer>0||p.stunUntil>r.age)return false;
+  const pos=p.body.translation(),v=p.body.linvel();
+  if(length(pos.x,pos.z)>=5.3||Math.abs(pos.x)>=5.1&&Math.abs(pos.z)<1.7||length(v.x,v.z)<.45||Math.abs(v.y)>.85)return false;
+  let grounded=false;r.physics.world.contactPair(p.tipCollider,r.physics.floor,m=>{for(let i=0;i<m.numSolverContacts();i++)if(m.solverContactDist(i)<=.012)grounded=true;});
+  return grounded;
+ }
+ function steerStep(r,p,axis,v){
+  const ready=steerReady(r,p,axis);p.steerAvailable=ready;p.steerApplied=null;
+  const input=p.input.steer;
+  if(!ready||!input||input.until<r.age||!Number.isInteger(input.aim)){p.steerLevel=0;return;}
+  const speed=length(v.x,v.z),nx=-v.z/speed,nz=v.x/speed,dx=Math.cos(input.aim*Math.PI/4),dz=Math.sin(input.aim*Math.PI/4),projection=dx*nx+dz*nz;
+  // One fixed acceleration budget, eased in over 160ms; release is immediate.
+  // The perpendicular projection leaves forward acceleration to ordinary physics.
+  p.steerLevel=Math.min(1,(p.steerLevel||0)+TICK/.16);
+  const accel=9*p.steerLevel*projection;
+  if(Math.abs(accel)<.04)return;
+  const mass=p.body.mass();p.body.applyImpulse(V(nx*accel*TICK*mass,0,nz*accel*TICK*mass),true);
+  p.steerApplied={dx:nx*Math.sign(accel),dz:nz*Math.sign(accel),strength:Math.abs(accel)/9};
+ }
  function physicsStep(r){
   const phy=r.physics;
   for(const p of r.fighters){if(!p.alive)continue;
    const b=p.body,pos=b.translation(),w=b.angvel(),v=b.linvel(),axis=quatAxis(b.rotation()),st=stats(p);
+   if(phy.innerLine&&!p.bot)steerStep(r,p,axis,v);
    anomalyImpulse(r,p);
    // Real angular speed, tip friction and angular momentum: extra spin stabilization is an arcade assist.
    const spinSpeed=w.x*axis.x+w.y*axis.y+w.z*axis.z;
@@ -435,6 +459,7 @@ function makeEngine(tops,parts,callbacks){
        callbacks.event(r,'debris_hit',`${who.name} 撞上墜落碎片！`,who.id,140,{x:who.x,y:who.y});
      }
    }else if(other){
+     if(phy.innerLine&&phy.innerLine.contactAt===null)phy.innerLine.contactAt=r.age;
      // Arcade amplification on top of *real* rigid body contact impulse.
      const charged=(a.chargeUntil>r.age||b.chargeUntil>r.age);
      const bladeFactor=clamp(((topBy[a.top].blade?.reach||.39)+(topBy[b.top].blade?.reach||.39))/.78,.8,1.25);
@@ -609,6 +634,7 @@ function makeEngine(tops,parts,callbacks){
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
+    ...(r.physics.innerLine&&!p.bot?{steerAvailable:!!p.steerAvailable&&p.alive&&!p.fallen&&p.railTimer<=0,steer:p.alive&&!p.fallen&&p.railTimer<=0?p.steerApplied||null:null}:{}),
     cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};

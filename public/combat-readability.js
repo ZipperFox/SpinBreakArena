@@ -8,6 +8,9 @@
  const norm=(x,y)=>{const n=len(x,y);return n>.01?{x:x/n,y:y/n}:null;};
  // Identical fixed, directed wind-up posture in both renderers.
  function windupPose(p,time){const w=p?.windup;if(!w||!finite(time)||time<w.start||time>=w.until)return null;const d=norm(w.dx,w.dz);if(!d)return null;const u=clamp((time-w.start)/.11,0,1),progress=u*u*(3-2*u),angle=.88*progress;return {start:w.start,until:w.until,progress,held:u>=1,dx:d.x,dz:d.y,angle,lower:.085*progress};}
+ // Presentation only; show the actual applied lateral force, never input
+ // that was rejected or blocked. Preserve the existing measured tilt otherwise.
+ function steerAxis(p,a){const f=p?.steer;if(!f||!p.alive||p.rail||p.actionBlocked||!finite(f.strength))return a;const d=norm(f.dx,f.dz);if(!d)return a;const w=clamp(f.strength,0,1)*.65,angle=.56,axis=[a[0]*(1-w)+d.x*Math.sin(angle)*w,a[1]*(1-w)+Math.cos(angle)*w,a[2]*(1-w)+d.y*Math.sin(angle)*w],n=Math.hypot(...axis);return n>.01?axis.map(x=>x/n):a;}
  const fighter=(s,id)=>s?.fighters?.find(p=>p.id===id);
  const add=(p,d,n)=>({x:p.x+d.x*n,y:p.y+d.y*n});
  const labelName=p=>String(p?.name||'未知陀螺').slice(0,12);
@@ -684,5 +687,5 @@
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport,feedback:layer.feedback};
  }
- return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose};
+ return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose,steerAxis};
 });

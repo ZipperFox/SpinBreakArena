@@ -294,3 +294,6 @@
 
 /* RC1.58: reuse the compact opening buttons, with a mechanical top-view plate. */
 #launchRoutePanel[data-arena=vortex] .duel-opening button{display:flex;align-items:center;gap:6px;padding:5px;min-height:65px}#launchRoutePanel[data-arena=vortex] .duel-opening button>span{min-width:0}.vortex-route-plate{width:58px;height:58px;flex:0 0 58px;display:block}#launchRoutePanel[data-arena=vortex] .duel-opening small{margin-top:3px}@media(max-width:480px){.vortex-route-plate{width:44px;height:44px;flex-basis:44px}#launchRoutePanel[data-arena=vortex] .duel-opening button{gap:3px;padding:3px}}
+
+/* Optional direction input in the existing touch control strip, not a field overlay. */
+.steer-pad{display:none}.touch-device.round-playing.inner-line-mode .touch-controller .steer-pad{display:flex;flex:0 0 58px;min-width:58px;min-height:48px;flex-direction:column;justify-content:center;align-items:center;border:1px solid #69777c;border-radius:4px;background:#293239;color:#e0e5e5;font-size:13px;line-height:14px;touch-action:none;user-select:none;-webkit-user-select:none;pointer-events:auto}.touch-device.round-playing.inner-line-mode .touch-controller .target-zone{flex:.85 1 0}.touch-device.round-playing.inner-line-mode .touch-controller .touch-actions{flex:3 1 0}#innerLineHelp{font-size:11px;color:var(--dim)}#innerLineHelp[hidden]{display:none}
