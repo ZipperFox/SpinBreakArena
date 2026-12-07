@@ -1,0 +1,32 @@
+name: RC1.82 fixed direct KO regression (test only)
+on:
+  pull_request:
+    branches: [lab/forge-zero-candidate-rc1]
+    paths: [rc182-direct-ko.cjs, .github/workflows/rc182-direct-ko.yml]
+permissions:
+  contents: read
+jobs:
+  direct-ko:
+    if: github.head_ref == 'lab/rc182-direct-ko-regression'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          git show 663ba6a560e7e5a153488671c5360acc5faca209:physics3d.js > .rc182-baseline.cjs
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:physics3d.js | cmp - physics3d.js
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:server.js | cmp - server.js
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node rc182-direct-ko.cjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc182-fixed-direct-ko
+          path: captures-nextgen/direct-ko/
+          retention-days: 7
