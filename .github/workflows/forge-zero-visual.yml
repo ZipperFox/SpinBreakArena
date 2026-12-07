@@ -304,20 +304,19 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in physics3d.js short-score.cjs public/sync.js public/arena3d.js public/colosseum-layout.js; do git show c1b2ce8873ba7b2bd5c8aabc358a740f5327d921:$f | cmp - "$f"; done
-          node --check server.js
+          for f in short-score.cjs public/sync.js public/arena3d.js public/colosseum-layout.js public/combat-readability.js; do git show 452245dde3593d84dca418c04251a46b1bbc10f3:$f | cmp - "$f"; done
+          node --check physics3d.js
           node --check public/client.js
-          node --check public/combat-readability.js
-          node --check labs/forge-zero/scripts/verify-short-gate-finish.mjs
+          node --check labs/forge-zero/scripts/verify-short-attack-defense.mjs
           node test_short_score.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-short-gate-finish.mjs
+      - run: node labs/forge-zero/scripts/verify-short-attack-defense.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc190-short-gate-finish
-          path: captures-nextgen/short-gate-finish/
+          name: rc191-short-attack-defense
+          path: captures-nextgen/short-attack-defense/
           retention-days: 7

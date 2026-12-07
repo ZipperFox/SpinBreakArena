@@ -231,13 +231,16 @@ function makeEngine(tops,parts,callbacks){
   }else p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
   p.chargeCd=4.0;p.chargeUntil=r.age+.75;p.chargeCount++;
+  if(r.shortScore&&!p.bot)p.counterCd=Math.max(p.counterCd,p.chargeCd);
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · 極限衝鋒！`,p.id,Math.round(strength*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
  function counter(r,p){
   if(!p.alive||p.launchPending||p.fallen||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
+  if(r.shortScore&&!p.bot&&(p.chargeCd>0||p.chargeUntil>r.age||p.stunUntil>r.age||p.railPrep||p.spinEnergy<13))return false;
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
-  callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y});return true;
+  if(r.shortScore&&!p.bot)p.chargeCd=Math.max(p.chargeCd,p.counterCd);
+  callbacks.event(r,'counter_ready',`${p.name} · ${r.shortScore&&!p.bot?'穩軸':'反擊姿態'}！`,p.id,0,{x:p.x,y:p.y,...(r.shortScore&&!p.bot?{shortDefense:true,until:p.counterUntil,sharedCd:p.chargeCd}: {})});return true;
  }
  function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
@@ -486,6 +489,7 @@ function makeEngine(tops,parts,callbacks){
      let parrier=null,attacker=null;
      if(a.counterUntil>r.age&&b.chargeUntil>r.age){parrier=a;attacker=b;}
      else if(b.counterUntil>r.age&&a.chargeUntil>r.age){parrier=b;attacker=a;}
+     const shortDefense=r.shortScore&&parrier&&!parrier.bot?{id:parrier.id,attacker:attacker.id,normalExtra:extra,defenseExtra:.6}:null;
      if(parrier){
        burst(r,attacker,parrier,extra+3,clamp(rel*.12,.1,1.2));
        burst(r,parrier,attacker,.6,.10);
@@ -512,7 +516,7 @@ function makeEngine(tops,parts,callbacks){
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
      const amount=Math.round(rel*40),heavy=amount>=160;
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry()});
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry(),...(shortDefense?{shortDefense}: {})});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());

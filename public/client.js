@@ -372,6 +372,7 @@ function sendAction(type,selectedAim=aimSelection()){
  }
  if(!me?.alive||me.actionBlocked)return;
  if(type==='charge'&&room.practice?.mode==='side'&&room.bots===1){const d=window.SPINBREAK_CUES?.diagnostic?.()?.lesson;const cue=d&&d.id===targetId&&performance.now()-d.wall<=250?d:null;lessonAttempt={key:room.code+':'+room.round,phase:cue?.phase||null,sawStrike:!!cue?.sawStrike,acceptedBefore:latest.practice?.progress?.charges?.length||0,blocked:me.rail?'仍在導槽，未送出':me.chargeCd>.08?'衝鋒冷卻中，未送出':null};}
+ if(type==='counter'&&room?.shortMode&&(me.chargeCd>.08||me.counterCd>.08||me.rail||me.spin<13||me.railPrep))return;
  if(type==='charge'&&me.rail)return;
  if(type==='charge'&&me.chargeCd>.08){notify(`衝鋒冷卻 ${me.chargeCd.toFixed(1)} 秒`);return;}
  if(type==='burst'&&me.cool>.08){notify(`必殺冷卻 ${me.cool.toFixed(1)} 秒`);return;}
@@ -382,11 +383,11 @@ function updateChargeUI(){
  if(!me)return;
  if(me.launchPending){els.touchGuard.disabled=false;els.touchGuard.classList.remove('cooling','return-ready');els.touchGuard.innerHTML='發射 <small>LET IT RIP</small>';els.touchCounter.disabled=true;els.touchBurst.disabled=true;els.touchTarget.disabled=true;const key=$('chargeKeyText');if(key)key.textContent='發射';return;}els.touchTarget.disabled=false;
  for(const [el,cd] of [[els.touchGuard,me.chargeCd],[els.touchCounter,me.counterCd],[els.touchBurst,me.cool]]){el.classList.toggle('cooling',cd>.08);el.disabled=!me.alive||me.actionBlocked;}
- els.touchCounter.innerHTML=me.counterCd>0?`反擊 <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':'反擊 <small>PARRY</small>';
+ const defense=room?.shortMode?'穩軸':'反擊';els.touchCounter.innerHTML=room?.shortMode&&me.countering?'穩軸 <small>ACTIVE</small>':me.counterCd>0?`${defense} <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':`${defense} <small>${room?.shortMode?'K · 共用':'PARRY'}</small>`;if(room?.shortMode)els.touchCounter.disabled=!me.alive||me.actionBlocked||me.rail||me.chargeCd>.08||me.counterCd>.08||me.spin<13||!!me.railPrep;
  if(lastRail&&!me.rail)railReadyAt=latest.time;lastRail=me.rail;
  const duelLesson=room?.practice?.mode==='side'&&room.bots===1;
  const returnReady=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
- els.touchGuard.disabled=!me.alive||me.actionBlocked||!!me.railPrep||me.rail&&!me.railPrepAvailable;els.touchGuard.classList.toggle('return-ready',returnReady);
+ els.touchGuard.disabled=!me.alive||me.actionBlocked||!!me.railPrep||me.rail&&!me.railPrepAvailable||!!room?.shortMode&&me.chargeCd>.08;els.touchGuard.classList.toggle('return-ready',returnReady);
  els.touchGuard.innerHTML=me.railPrep?'衝鋒 <small>已預備</small>':me.rail&&me.railPrepAvailable?'衝鋒 <small>拖曳預備</small>':me.rail?'衝鋒 <small>軌道中</small>':me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:returnReady?'衝鋒 <small>回場可出手</small>':'衝鋒 <small>SPACE</small>';
  const key=$('chargeKeyText');if(key)key.textContent=me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';
  els.touchBurst.innerHTML=me.cool>0?`必殺 <small>${me.cool.toFixed(1)}s</small>`:'必殺 <small>SKILL</small>';
