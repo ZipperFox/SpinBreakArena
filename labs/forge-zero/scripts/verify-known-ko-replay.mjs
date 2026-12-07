@@ -46,7 +46,7 @@ try{
    window.addEventListener('spinbreak-impact',e=>dispatched.push({event:e.detail,wall:performance.now()}));
    cues.draw=(s,project,w,h)=>{const ret=draw(s,project,w,h),f=s.latest,d=cues.diagnostic(),r=s.room;
      if(!f||!['playing','results'].includes(r?.status))return ret;
-     const overlay=document.getElementById('centerOverlay'),row={t:f.time,wall:performance.now(),status:r.status,renderer:window.SPINBREAK_SPIN_DIAGNOSTICS?.renderer,overlay:overlay?.classList.contains('show'),actors:f.fighters.map(a=>({id:a.id,x:a.x,y:a.y,alive:a.alive})),draws:(d?.renderedEvents||[]).filter(e=>e.kind==='hit'||e.kind==='ko')};frames.push(row);
+     const overlay=document.getElementById('centerOverlay'),row={t:f.time,wall:performance.now(),status:r.status,renderer:window.SPINBREAK_SPIN_DIAGNOSTICS?.renderer,overlay:!!overlay&&!overlay.classList.contains('hidden')&&overlay.classList.contains('match-results'),actors:f.fighters.map(a=>({id:a.id,x:a.x,y:a.y,alive:a.alive})),draws:(d?.renderedEvents||[]).filter(e=>e.kind==='hit'||e.kind==='ko')};frames.push(row);
      for(const e of row.draws){const k=e.kind+':'+e.seq;if(!paint.has(k)){const source=dispatched.find(x=>x.event.seq===e.seq)?.event;paint.set(k,{draw:e,source,frame:row,contactProjection:source?project(source):null,mouthProjection:project({x:0,y:212})});}}
      return ret;
    };
@@ -54,7 +54,7 @@ try{
   await p.locator('#dynamicOverlayBtn').click();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results');await sleep(1700);
   const data=await p.evaluate(()=>({frames:window.__koQA.frames,dispatched:window.__koQA.dispatched,paint:[...window.__koQA.paint.values()],meta:window.SPINBREAK_3D_BRIDGE.getMeta().room?.status,overlay:document.getElementById('centerOverlay')?.innerText}));
   const H=hit[0].m,K=ko[0].m,h=data.paint.find(x=>x.draw.seq===H.seq&&x.draw.kind==='hit'),k=data.paint.find(x=>x.draw.seq===K.seq&&x.draw.kind==='ko');
-  const dir=(b,a)=>{const x=a[0]-b[0],y=a[1]-b[1],l=Math.hypot(x,y);return {x:x/l,y:y/l};},expected=[[H.id,dir(H.contact.before,H.contact.after)],[H.otherId,dir(H.contact.otherBefore,H.contact.otherAfter)]];
+  const recoilDirection=(b,a)=>{const x=a[0]-b[0],y=a[1]-b[1],l=Math.hypot(x,y);return {x:x/l,y:y/l};},expected=[[H.id,recoilDirection(H.contact.before,H.contact.after)],[H.otherId,recoilDirection(H.contact.otherBefore,H.contact.otherAfter)]];
   const directionOK=!!h&&expected.every(([id,d])=>h.draw.directions?.some(x=>x.id===id&&Math.hypot(x.d.x-d.x,x.d.y-d.y)<1e-6));
   const near=(a,b)=>a&&b&&Math.hypot(a.x-b.x,a.y-b.y)<1;
   const unique=data.dispatched.filter(x=>x.event.kind==='hit'||x.event.kind==='ko').map(x=>x.event.seq);
