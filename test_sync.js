@@ -36,3 +36,23 @@ const run=()=>{
  console.log('SYNC_TIMELINE_PASS identicalPose=true variedFPS=true clockSkew=true noExtrapolation=true roundReset=true continuousSpin=true');
 };
 run();
+// One fixed synthetic delivery schedule: steady 30 Hz, a 110 ms outage,
+// then a burst and steady recovery. Same server frames for old/new.
+{
+ const old=new Timeline(160),next=new Timeline(160).setLowLatency(true);
+ const start=10000,frames=[];for(let i=0;i<240;i++){const serverNow=start+i*1000/30;const arrival=serverNow+8+(i%3)*2+(i>=75&&i<79?(79-i)*33:0);frames.push({arrival,s:{round:1,seq:i,time:i/30,serverNow,fighters:[{id:'A',x:i*2,y:0,q:[0,0,0,1]},{id:'B',x:500-i*2,y:0,q:[0,0,0,1]}],hazards:[]}});}frames.sort((a,b)=>a.arrival-b.arrival||a.s.seq-b.s.seq);
+ old.pong({sentAt:start-20,serverNow:start-10},start);next.pong({sentAt:start-20,serverNow:start-10},start);
+ let at=0,prev=null,late=false,stable=[],recover=[],maxAdvance=0;
+ for(let now=start;now<start+7900;now+=1000/60){
+  while(at<frames.length&&frames[at].arrival<=now){const f=frames[at++];old.receive(f.s,f.arrival);next.receive(f.s,f.arrival);}
+  const a=old.sample(now),b=next.sample(now);if(!a||!b)continue;
+  assert(b.time<=next.latest.time+1e-9,'no extrapolation');assert(Math.abs(b.fighters[0].x+b.fighters[1].x-500)<1e-6,'same time for both');
+  if(prev!==null){const delta=b.time-prev;assert(delta>=-1e-9,'no backward cursor');assert(delta<=.022,'bounded frame advance');maxAdvance=Math.max(maxAdvance,delta);}prev=b.time;
+  if(now>start+1200&&now<start+2300)stable.push({old:old.latest.time-a.time,next:next.latest.time-b.time});
+  if(now>start+2500&&now<start+3800&&next.diagnostics().targetDelay===160)late=true;
+  if(now>start+5500)recover.push(next.diagnostics().targetDelay);
+ }
+ const mean=(a,k)=>a.reduce((s,x)=>s+x[k],0)/a.length;
+ assert(stable.length&&mean(stable,'old')-mean(stable,'next')>.045,'stable latency improvement');assert(late,'fallback activated');assert(recover.length&&Math.max(...recover)<100,'recovers low buffer');
+ console.log('RC185_JITTER '+JSON.stringify({baselineLagMs:mean(stable,'old')*1000,newLagMs:mean(stable,'next')*1000,fallback:late,recoveredTarget:Math.max(...recover),maxAdvanceMs:maxAdvance*1000,noRewind:true,noExtrapolate:true}));
+}

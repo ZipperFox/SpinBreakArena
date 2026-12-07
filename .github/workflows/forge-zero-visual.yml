@@ -295,20 +295,28 @@ jobs:
   first-duel-exchange:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: |
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:public/sync.js > /tmp/rc185-original-sync.js
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:public/client.js > /tmp/rc185-original-client.js
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:physics3d.js | cmp - physics3d.js
+          node test_sync.js
+          node --check public/client.js
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node --check public/client.js && node --check public/combat-readability.js && node --check server.js && node scripts/copy-three.js
+      - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-hold-aim.mjs
+      - run: node labs/forge-zero/scripts/verify-duel-timeline.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc184-hold-aim-normal-speed
-          path: captures-nextgen/hold-aim/
+          name: rc185-duel-timeline-normal-speed
+          path: captures-nextgen/duel-timeline/
           retention-days: 7

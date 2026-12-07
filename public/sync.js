@@ -39,14 +39,25 @@
     return {...current,time:interpolate(a.time,b.time,t),fighters,hazards,serverNow:interpolate(a.serverNow,b.serverNow,t)};
   }
   class Timeline{
-    constructor(delayMs=160){this.delayMs=delayMs;this.reset();}
-    reset(){this.frames=[];this.round=null;this.lastSeq=-1;this.offset=null;this.bestRtt=Infinity;this.visualTime=0;this.latest=null;}
+    constructor(delayMs=160){this.delayMs=delayMs;this.lowLatency=false;this.reset();}
+    reset(){this.frames=[];this.round=null;this.lastSeq=-1;this.offset=null;this.bestRtt=Infinity;this.visualTime=0;this.latest=null;this.cursor=null;this.lastSampleWall=null;this.lastArrival=null;this.lastStamp=null;this.jitter=0;this.fallbackUntil=-Infinity;this.targetDelay=this.delayMs;this.starved=false;}
+    setLowLatency(enabled){enabled=!!enabled;if(enabled!==this.lowLatency){this.lowLatency=enabled;this.cursor=null;this.lastSampleWall=null;this.targetDelay=this.delayMs;}return this;}
+    diagnostics(){return {lowLatency:this.lowLatency,targetDelay:this.targetDelay,starved:this.starved,jitter:this.jitter,visualTime:this.visualTime,latestTime:this.latest?.time};}
     receive(s,localNow=Date.now()){
       if(!s||!Number.isFinite(s.seq)||!Number.isFinite(s.serverNow))return false;
       if(this.round!==s.round){const offset=this.offset,bestRtt=this.bestRtt;this.reset();this.offset=offset;this.bestRtt=bestRtt;this.round=s.round;}
       if(s.seq<=this.lastSeq)return false;
       this.lastSeq=s.seq;
       if(this.offset===null)this.offset=s.serverNow-localNow+20; // estimate only until an RTT clock sample arrives
+      // The arrival interval is measured against the server's interval, not
+      // mistaken for one-way network latency. A gap or a late arrival requests
+      // the old buffer for one second, with no backward jump of the cursor.
+      if(this.lowLatency&&this.lastArrival!==null&&this.lastStamp!==null){
+        const gap=Math.max(0,localNow-this.lastArrival),serverGap=Math.max(0,s.serverNow-this.lastStamp),deviation=Math.abs(gap-serverGap);
+        this.jitter=this.jitter*.88+deviation*.12;
+        if(gap>85||serverGap>85||deviation>40)this.fallbackUntil=localNow+1000;
+      }
+      this.lastArrival=localNow;this.lastStamp=s.serverNow;
       this.frames.push(s);
       if(this.frames.length>36)this.frames.shift();
       this.latest=s;
@@ -62,7 +73,27 @@
     }
     sample(localNow=Date.now()){
       const frames=this.frames;if(!frames.length)return null;
-      const time=localNow+(this.offset??0)-this.delayMs;
+      let time=localNow+(this.offset??0)-this.delayMs;
+      if(this.lowLatency){
+        const newest=frames[frames.length-1].serverNow,oldest=frames[0].serverNow;
+        const stalled=this.lastArrival!==null&&localNow-this.lastArrival>85;
+        if(stalled)this.fallbackUntil=Math.max(this.fallbackUntil,localNow+1000);
+        this.targetDelay=localNow<this.fallbackUntil?this.delayMs:clamp(75+this.jitter*2,75,this.delayMs);
+        // Use a single monotone, rate-limited presentation cursor. Fall back
+        // by slowing rather than rewinding; recover by gently catching up.
+        // The cursor never goes beyond the newest received server snapshot.
+        const desired=localNow+(this.offset??0)-this.targetDelay;
+        if(this.cursor===null)this.cursor=clamp(time,oldest,newest);
+        else{
+          const dt=clamp(localNow-(this.lastSampleWall??localNow),0,50);
+          const error=desired-this.cursor;
+          const advance=dt*clamp(1+error/160,.55,1.25);
+          this.cursor=clamp(this.cursor+advance,oldest,newest);
+        }
+        this.lastSampleWall=localNow;
+        this.starved=this.cursor>=newest&&desired>newest;
+        time=this.cursor;
+      }
       if(frames.length===1||time<=frames[0].serverNow){this.visualTime=frames[0].time;return frames[0];}
       for(let i=1;i<frames.length;i++){
         const b=frames[i];if(time<=b.serverNow){const a=frames[i-1];
