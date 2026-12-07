@@ -304,11 +304,13 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in physics3d.js public/sync.js public/combat-readability.js public/arena3d.js; do git show 91892b2fcb2c976645e608659b4be9e977242b2a:$f | cmp - "$f"; done
+          for f in short-score.cjs public/sync.js public/combat-readability.js public/arena3d.js; do git show 2eac32503c8bd671342671c61b65639c1a822989:$f | cmp - "$f"; done
           node --check server.js
           node --check public/client.js
           node --check labs/forge-zero/scripts/verify-short-score.mjs
           node test_short_score.cjs
+          node test_short_steer.cjs
+          node --check physics3d.js
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
@@ -317,6 +319,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc187-short-score-normal-speed
-          path: captures-nextgen/short-score/
+          name: rc188-short-steer-normal-speed
+          path: captures-nextgen/short-steer/
           retention-days: 7
