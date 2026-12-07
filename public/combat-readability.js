@@ -6,6 +6,8 @@
  const finite=Number.isFinite,clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),len=(x,y)=>Math.hypot(x,y);
  const point=p=>p&&finite(p.x)&&finite(p.y)?{x:p.x,y:p.y}:null;
  const norm=(x,y)=>{const n=len(x,y);return n>.01?{x:x/n,y:y/n}:null;};
+ // Identical fixed, directed wind-up posture in both renderers.
+ function windupPose(p,time){const w=p?.windup;if(!w||!finite(time)||time<w.start||time>=w.until)return null;const d=norm(w.dx,w.dz);if(!d)return null;const u=clamp((time-w.start)/.11,0,1),progress=u*u*(3-2*u),angle=.88*progress;return {start:w.start,until:w.until,progress,held:u>=1,dx:d.x,dz:d.y,angle,lower:.085*progress};}
  const fighter=(s,id)=>s?.fighters?.find(p=>p.id===id);
  const add=(p,d,n)=>({x:p.x+d.x*n,y:p.y+d.y*n});
  const labelName=p=>String(p?.name||'未知陀螺').slice(0,12);
@@ -176,8 +178,9 @@
  }
  function create(){
   let roomKey=null,marks=[],seen=new Set(),last=null,activeWindow=null,windows=[],windowOverflow=0,lastSimTime=null,lastSimProgress=null,rebound=null,lessonPrepSince=null,lessonRawTime=null,lessonRawWall=null,lessonSawStrike=false,arenaRawTime=null,arenaRawWall=null,ownCharge=null,chargeWake=null,receipt=null,feedback=new Map(),attempt=null,chase=null,driveStamp=null,gateStamp=null,duelLastHit=new Map();
-  const reset=()=>{roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;duelLastHit.clear();feedback.clear();};
-  function scope(room){const key=['colosseum','vortex'].includes(room?.arena)&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;duelLastHit.clear();feedback.clear();roomKey=key;}return key!==null;}
+  let firstExchange=null;
+  const reset=()=>{firstExchange=null;roomKey=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;duelLastHit.clear();feedback.clear();};
+  function scope(room){const key=['colosseum','vortex'].includes(room?.arena)&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(key!==roomKey){firstExchange=null;marks=[];seen.clear();last=null;activeWindow=null;windows=[];windowOverflow=0;lastSimTime=null;lastSimProgress=null;rebound=null;lessonPrepSince=null;lessonRawTime=null;lessonRawWall=null;lessonSawStrike=false;arenaRawTime=null;arenaRawWall=null;ownCharge=null;chargeWake=null;receipt=null;attempt=null;chase=null;driveStamp=null;gateStamp=null;duelLastHit.clear();feedback.clear();roomKey=key;}return key!==null;}
   function stableDirection(candidate,raw,now){
    if(!candidate?.ready||!finite(raw?.time)){chase=null;return null;}
    const t=raw.time,d=candidate.heading;
@@ -196,6 +199,14 @@
   }
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
+   // Scope the new receipt to the one announced AI charge, not later combat.
+   const exchangeMode=state.room.duelExchange===true&&!state.room.practice&&state.room.players?.length===1&&state.room.bots===1;
+   if(exchangeMode&&ev.kind==='duel_windup'&&ev.targetId===state.ownId&&!firstExchange){firstExchange={attacker:ev.id,owner:ev.targetId,until:ev.until,release:null,closed:false};return;}
+   if(firstExchange&&!firstExchange.closed&&ev.kind==='charge'&&ev.id===firstExchange.attacker&&ev.targetId===firstExchange.owner&&ev.at>=firstExchange.until-.04&&ev.at<=firstExchange.until+.10)firstExchange.release=ev.at;
+   const inExchange=firstExchange&&!firstExchange.closed&&finite(firstExchange.release)&&finite(ev.at)&&ev.at>=firstExchange.release&&ev.at-firstExchange.release<=.7501;
+   if(inExchange&&ev.kind==='counter_success'&&ev.id===firstExchange.owner){feedback.set(ev.seq,{deferCounterSound:true});return;}
+   let exchangeCounter=false;
+   if(inExchange&&ev.kind==='hit'&&[ev.id,ev.otherId].includes(firstExchange.owner)&&[ev.id,ev.otherId].includes(firstExchange.attacker)&&ev.chargedIds?.includes(firstExchange.attacker)){exchangeCounter=ev.counterBy===firstExchange.owner;firstExchange.closed=true;}
    if(!['charge','hit','ko','rail','return','wall','rail_exit'].includes(ev.kind)||!point(ev))return;
    if(['rail','return'].includes(ev.kind)&&(state.room.practice||ev.id!==state.ownId||Math.abs(ev.x)<180||Math.abs(ev.y)>85))return;
    if(ev.kind==='rail_exit'&&(state.room.practice||ev.id!==state.ownId||ev.railExit!==true||!finite(ev.vx)||!finite(ev.vy)||!norm(ev.vx,ev.vy)))return;
@@ -237,10 +248,10 @@
    const prior=duel&&ev.kind==='ko'&&duelLastHit.get(ev.id);
    const attributedGate=!!(prior&&confirmed&&contact.otherId===prior.owner&&Math.abs(contact.at-prior.at)<.0002&&len(contact.x-prior.point.x,contact.y-prior.point.y)<.1);
    const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):ev.kind==='wall'?'wall-scrape':ev.kind==='rail_exit'?'rail-release':'lane-return';
-   feedback.set(key,{outcome,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
+   feedback.set(key,{outcome,exchangeCounter,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake)chargeWake=null;
-   const duration=ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
-   marks.push({kind:ev.kind,tier,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null});
+   const duration=exchangeCounter?245:ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
+   marks.push({kind:ev.kind,tier,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -281,6 +292,16 @@
    const priorityMark=data.marks.filter(m=>m.kind==='ko'||m.kind==='hit'&&m.tier==='heavy').sort((a,b)=>Number(b.kind==='ko')-Number(a.kind==='ko')||b.at-a.at)[0];
    const hint=data.hint,inside=p=>!!p&&p.x>=12&&p.x<=w-12&&p.y>=12&&p.y<=h-12;
    let drawnKind=null,drawnGate=null;
+   // A compact spray of irregular metal chips, from the true contact toward
+   // the attacker's measured post-contact movement. No ring, arrow or trail.
+   function counterChips(m){const elapsed=now-m.at,p=P(m.p);if(!m.exchangeCounter||!m.counterHeading||!inside(p)||elapsed<0||elapsed>=245)return false;
+    const u=elapsed/245,fade=(1-u)**.75,angle=Math.atan2(m.counterHeading.y,m.counterHeading.x);let count=0;
+    for(let j=0;j<7;j++){const spread=[-.44,-.30,-.14,0,.13,.28,.43][j],d={x:Math.cos(angle+spread),y:Math.sin(angle+spread)},distance=(9+u*(24+(j%3)*11))*(.76+.24*(j%2)),tip=P(add(m.p,d,distance+5+j%3)),rear=P(add(m.p,d,Math.max(0,distance-5))),t=tip&&rear&&norm(tip.x-rear.x,tip.y-rear.y);if(!t)continue;
+     const side={x:-t.y,y:t.x},width=1.4+(j%3)*.65,mid=add(rear,t,3);ctx.globalAlpha=fade;ctx.fillStyle='#161d21';ctx.beginPath();ctx.moveTo(tip.x,tip.y);ctx.lineTo(mid.x+side.x*(width+1),mid.y+side.y*(width+1));ctx.lineTo(rear.x,rear.y);ctx.lineTo(mid.x-side.x*(width+1),mid.y-side.y*(width+1));ctx.closePath();ctx.fill();ctx.fillStyle=j%3===0?'#ffe1a1':'#e4f5f1';ctx.beginPath();ctx.moveTo(tip.x,tip.y);ctx.lineTo(mid.x+side.x*width,mid.y+side.y*width);ctx.lineTo(rear.x,rear.y);ctx.lineTo(mid.x-side.x*width,mid.y-side.y*width);ctx.closePath();ctx.fill();count++;}
+    if(elapsed<65){ctx.globalAlpha=1-elapsed/65;line({x:p.x-3,y:p.y},{x:p.x+3,y:p.y},'#fff8df',3);}
+    if(count){last.renderedEvents.push({seq:m.seq,kind:'hit',contact:p,sparks:count,outcome:'exchange-counter',heading:m.counterHeading,ownCounter:true});last.drawn++;}
+    return count>0;
+   }
    if(state.room?.arena==='vortex'){
     // Quiet shared 2D/3D presentation. No predicted route, orbit/charge
     // glow or floating prompt. Only real contact witnesses.
@@ -288,6 +309,7 @@
     if(me?.alive&&state.room.status==='playing')for(const sign of [-1,1]){const a=P({x:me.x+sign*29,y:me.y-7}),b=P({x:me.x+sign*29,y:me.y+7});if(inside(a)&&inside(b)){line(a,b,'#171c22',4);line(a,b,'#d3d5ce',2);}}
     const narrow=w<550;
     for(const m of data.marks.filter(m=>m.kind==='hit'||m.kind==='wall').slice(-4)){
+     if(m.exchangeCounter){counterChips(m);continue;}
      const p=P(m.p),elapsed=now-m.at;if(!inside(p))continue;
      const wall=m.kind==='wall',heavy=m.tier==='heavy',life=wall?230:heavy?185:115;
      if(elapsed>=life)continue;const u=elapsed/life,fade=1-u;let count=0;
@@ -504,6 +526,7 @@
    const directionOwners=new Set();
    for(const m of hits){
     if(!selectedHits.has(m))continue;
+    if(m.exchangeCounter){counterChips(m);continue;}
     const p=P(m.p);if(!inside(p))continue;
     const elapsed=now-m.at,heavy=duel?m.tier==='heavy':ordinary?m.ownHeavy:m.tier==='heavy',medium=m.tier==='medium',sparkLife=duel?(m.ownHeavy?230:heavy?145:medium?105:80):ordinary?(heavy?230:medium?115:90):heavy?165:medium?120:85;
     const playerHeavy=ordinary&&currentHeavy.some(x=>x.ownHeavy);
@@ -661,5 +684,5 @@
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport,feedback:layer.feedback};
  }
- return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections};
+ return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose};
 });

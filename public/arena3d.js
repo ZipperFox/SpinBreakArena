@@ -697,10 +697,11 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
         obj.targetQ.copy(tilt).multiply(spin);
       }else obj.targetQ.copy(q);
    }
-   if(p.windup&&Number.isFinite(s?.time)){const weight=Math.max(0,Math.min(1,(s.time-p.windup.start)/.18)),axis=new THREE.Vector3(p.windup.dz,0,-p.windup.dx).normalize();obj.targetQ.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,-.40*weight));}
+   const tell=window.SPINBREAK_COMBAT_READABILITY.windupPose(p,s?.time);
+   if(tell){const axis=new THREE.Vector3(tell.dz,0,-tell.dx).normalize(),tilt=new THREE.Quaternion().setFromAxisAngle(axis,tell.angle),spin=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),p.spinPhase||0);obj.targetQ.copy(tilt).multiply(spin);obj.targetP.y=Math.max(.065,obj.targetP.y-tell.lower);}
    if(!obj.group.userData.init){obj.group.position.copy(obj.targetP);obj.group.quaternion.copy(obj.targetQ);obj.group.userData.init=true;}
    else{obj.group.position.copy(obj.targetP);obj.group.quaternion.copy(obj.targetQ);}
-   const witness=window.SPINBREAK_SYNC.spinWitness(p,s?.time,obj.spinWitness);obj.spinWitness=witness;obj.group.userData.setExposure?.(p.alive?(p.rpm||0):0,dt,time,witness);if(stageName==='colosseum'&&obj.group.visible)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:p.alive,...witness});
+   const witness=window.SPINBREAK_SYNC.spinWitness(p,s?.time,obj.spinWitness);obj.spinWitness=witness;obj.group.userData.setExposure?.(p.alive?(p.rpm||0):0,dt,time,witness);if(stageName==='colosseum'&&obj.group.visible)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:p.alive,...witness,windupVisible:tell});
    if(obj.badge){obj.badge.visible=!!p.alive&&state.combatText===true&&(p.id===state.ownId||p.id===state.targetId);obj.badge.position.set(obj.group.position.x,obj.group.position.y+1.15,obj.group.position.z);}
    updateMotionLayer(obj,p,Number.isFinite(s?.time)?s.time:time);
    const tail=obj.group.userData.tail;if(!tail){const line=mesh(new THREE.TorusGeometry(.53,.020,6,30),mat(top?.color||'#5be2ef',.1,.7,top?.color||'#5be2ef',.8),obj.group);line.position.y=-.02;line.rotation.x=Math.PI/2;obj.group.userData.tail=line;line.visible=stageName!=='colosseum'&&(!!p.charging||!!p.boost||!!p.countering);}else tail.visible=stageName!=='colosseum'&&(!!p.charging||!!p.boost||!!p.countering);
