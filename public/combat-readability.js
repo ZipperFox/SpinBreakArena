@@ -207,7 +207,8 @@
    if(inExchange&&ev.kind==='counter_success'&&ev.id===firstExchange.owner){feedback.set(ev.seq,{deferCounterSound:true});return;}
    let exchangeCounter=false;
    if(inExchange&&ev.kind==='hit'&&[ev.id,ev.otherId].includes(firstExchange.owner)&&[ev.id,ev.otherId].includes(firstExchange.attacker)&&ev.chargedIds?.includes(firstExchange.attacker)){exchangeCounter=ev.counterBy===firstExchange.owner;firstExchange.closed=true;}
-   if(!['charge','hit','ko','rail','return','wall','rail_exit'].includes(ev.kind)||!point(ev))return;
+   if(!['charge','hit','ko','rail','return','wall','rail_exit','recover'].includes(ev.kind)||!point(ev))return;
+   if(ev.kind==='recover'&&(!state.room.recoveryTest||ev.id!==state.ownId||ev.grounded!==true||!finite(ev.dx)||!finite(ev.dz)))return;
    if(['rail','return'].includes(ev.kind)&&(state.room.practice||ev.id!==state.ownId||Math.abs(ev.x)<180||Math.abs(ev.y)>85))return;
    if(ev.kind==='rail_exit'&&(state.room.practice||(ev.id!==state.ownId&&!(state.room.arena==='colosseum'&&state.room.players?.length===1&&state.room.bots===1))||ev.railExit!==true||!finite(ev.vx)||!finite(ev.vy)||!norm(ev.vx,ev.vy)))return;
    if(ev.kind==='wall'&&(state.room.practice||!finite(ev.contact?.tangent)||!finite(ev.dx)||!finite(ev.dz)||(state.room.arena!=='vortex'&&(ev.id!==state.ownId||ev.contact.tangent<1.15))))return;
@@ -250,7 +251,7 @@
    const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):ev.kind==='wall'?'wall-scrape':ev.kind==='rail_exit'?'rail-release':'lane-return';
    feedback.set(key,{outcome,exchangeCounter,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake)chargeWake=null;
-   const duration=exchangeCounter?245:duel&&ev.kind==='hit'?(tier==='heavy'?285:135):duel&&ev.kind==='rail_exit'?300:ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
+   const duration=ev.kind==='recover'?150:exchangeCounter?245:duel&&ev.kind==='hit'?(tier==='heavy'?285:135):duel&&ev.kind==='rail_exit'?300:ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
    marks.push({kind:ev.kind,tier,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
@@ -637,6 +638,7 @@
    // At the existing inner return lip, reflect a real guided return. The fixed
    // short bevel is local architecture, not an extrapolated trajectory. The
    // following scrape samples the last observed positions during the rail exit.
+   if(duel){for(const m of data.marks.filter(m=>m.kind==='recover')){const n=m.d;if(!n)continue;const age=now-m.at,u=clamp(age/150,0,1);if(age<0||u>=1)continue;let count=0;const t={x:-n.y,y:n.x};for(const k of [-1,0,1]){const p=add(add(m.p,n,-8-u*10),t,k*3),a=P(p),b=P(add(p,n,-4-u*5));if(!inside(a)||!b)continue;ctx.globalAlpha=(1-u)*.85;line(a,b,'#e3cda1',1.4);count++;}if(count)last.renderedEvents.push({seq:m.seq,kind:'recover',sparks:count,shape:'grounded-brake-scrape'});}}
    if(duel){for(const m of data.marks.filter(m=>m.kind==='rail_exit')){const n=m.releaseDir,sign=m.releaseSide;if(!n||Math.abs(sign)!==1)continue;const age=now-m.at,fade=clamp(1-age/280,0,1);if(!fade)continue;let strokes=0;
     // The short light travels along the actual fixed return bevel, outer to inner.
     // A release, never mere rail entry, owns this transient.

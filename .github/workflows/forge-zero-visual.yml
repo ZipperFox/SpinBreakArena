@@ -305,10 +305,10 @@ jobs:
       - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs && node scripts/test-opening-pace.cjs
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-launch-landmark.mjs
+      - run: node labs/forge-zero/scripts/verify-recovery-choice.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc179-launch-landmark-normal-speed
-          path: captures-nextgen/launch-landmark/
+          name: rc180-recovery-choice-normal-speed
+          path: captures-nextgen/recovery-choice/
           retention-days: 7

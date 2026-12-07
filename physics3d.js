@@ -50,6 +50,7 @@ const PLACES={
  eclipse:[[-2.5,0,.44],[2.5,0,.44]],
 };
 const OBSERVE_LAUNCH_SECONDS=2;
+const RECOVERY={cost:3,retain:.40,window:1.2,minOutward:1.5,minRadius:1.25,maxRadius:5.1};
 function makeEngine(tops,parts,callbacks){
  const topBy=Object.fromEntries(tops.map(t=>[t.id,t]));
  const rats=Object.fromEntries(parts.ratchets.map(t=>[t.id,t]));
@@ -162,7 +163,7 @@ function makeEngine(tops,parts,callbacks){
    const launchState=launchPending?{v:body.linvel(),w:body.angvel()}:null;
    if(launchPending){body.setEnabled(false);}
    return {...p,launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
-      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
+      supportColliders:contacts.slice(0,-1),recoveryTip:tip,posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
@@ -180,6 +181,29 @@ function makeEngine(tops,parts,callbacks){
   p.physicalSpin=clamp(topSpin/p.initialSpin*100,0,105);
   p.spin=clamp(p.spinEnergy,0,100);
   p.wobble=clamp(Math.acos(clamp(ax.y,-1,1))*100/1.2,0,100);
+ }
+ // Single optional brake, available only after the first real heavy collision.
+ // Keep tangential and vertical velocity unchanged. No position, angular
+ // pose, collider, opponent, damage, steering or KO changes.
+ function recoveryMode(r){return !r.practice&&r.arena==='colosseum'&&r.players?.length===1&&r.bots===1&&r.recoveryTest===true&&!r.launchObserve&&!r.duelExchange;}
+ function recoveryStatus(r,p){
+  if(!recoveryMode(r)||p.bot||!p.alive||p.launchPending||p.fallen||p.posture==='tumbling'||p.railTimer>0||p.spinEnergy<13||p.stunUntil>r.age||p.recoveryUsed||!p.recoveryFirst||p.recoveryFirst.closed||r.age-p.recoveryFirst.at>RECOVERY.window)return null;
+  const b=p.body,pos=b.translation(),vel=b.linvel(),radius=length(pos.x,pos.z);if(radius<RECOVERY.minRadius||radius>=RECOVERY.maxRadius||pos.y<0)return null;
+  const nx=pos.x/radius,nz=pos.z/radius,outward=vel.x*nx+vel.z*nz;
+  if(outward<RECOVERY.minOutward)return null;
+  return {pos,vel,radius,nx,nz,outward};
+ }
+ function recover(r,p){
+  if(r.status!=='playing'||!p)return false;
+  const a=recoveryStatus(r,p);if(!a)return false;
+  const {pos,vel,nx,nz,outward}=a,delta=outward*(1-RECOVERY.retain),b=p.body,spinBefore=p.spinEnergy;
+  // Friction accent is authorized by the actual tip/support floor manifold.
+  let grounded=false;for(const col of [...p.supportColliders,p.recoveryTip]){if(!col)continue;r.physics.world.contactPair(col,r.physics.floor,m=>{for(let i=0;i<m.numSolverContacts();i++)if(m.solverContactDist(i)<=.012)grounded=true;});}
+  b.setLinvel(V(vel.x-delta*nx,vel.y,vel.z-delta*nz),true);
+  p.recoveryUsed=true;p.recoveryFirst.closed=true;p.spinEnergy=Math.max(0,spinBefore-RECOVERY.cost);
+  const after=b.linvel(),post=b.translation();
+  callbacks.event(r,'recover',p.name+' · 收勢',p.id,0,{x:pos.x*U,y:pos.z*U,dx:nx,dz:nz,grounded,firstHeavyAt:p.recoveryFirst.at,before:[vel.x,vel.y,vel.z],after:[after.x,after.y,after.z],positionBefore:[pos.x,pos.y,pos.z],positionAfter:[post.x,post.y,post.z],outwardBefore:outward,outwardAfter:after.x*nx+after.z*nz,spinBefore,spinAfter:p.spinEnergy});
+  return true;
  }
  function target(r,p,id){return r.fighters.find(f=>f.alive&&!f.launchPending&&f.id!==p.id&&f.id===id)||r.fighters.filter(f=>f.alive&&!f.launchPending&&f.id!==p.id).sort((a,b)=>length(a.x-p.x,a.y-p.y)-length(b.x-p.x,b.y-p.y))[0];}
  function burst(r,p,other,strength,lift=.2){if(!p?.alive)return;const pos=p.body.translation();let dx=pos.x, dz=pos.z;if(other){const from=other.body.translation();dx=pos.x-from.x;dz=pos.z-from.z;}const [nx,nz]=norm(dx,dz);const mass=p.body.mass();
@@ -480,11 +504,16 @@ function makeEngine(tops,parts,callbacks){
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
      const amount=Math.round(rel*40),heavy=amount>=160;
+     if(recoveryMode(r))for(const rotor of [a,b])if(!rotor.bot){
+      if(rotor.recoveryFirst){if(r.age-rotor.recoveryFirst.at>.04)rotor.recoveryFirst.closed=true;}
+      else if(heavy)rotor.recoveryFirst={at:r.age,closed:false};
+     }
      callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry()});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
      const laneWall=phy.railColliders.has(c.collider1())||phy.railColliders.has(c.collider2());
+     if((guard||laneWall)&&who.recoveryFirst)who.recoveryFirst.closed=true;
      if((guard||laneWall)&&r.age-(who.lastGuardAt??-99)>.11){
        who.lastGuardAt=r.age;
        const wp=who.body.translation(),wv=who.body.linvel(),rad=Math.max(.01,length(wp.x,wp.z));
@@ -621,13 +650,14 @@ function makeEngine(tops,parts,callbacks){
     spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
+    ...(recoveryMode(r)&&!p.bot?{recoveryAvailable:!!recoveryStatus(r,p),recoveryUsed:!!p.recoveryUsed,recoveryFirst:p.recoveryFirst?{...p.recoveryFirst}:null}:{}),
     windup:p.windup?{...p.windup}:null,
     cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}
- return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch};
+ return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,recover};
 }
 async function init(){if(!initialized){await R.init();initialized=true;}return R;}
 module.exports={init,makeEngine,limitedCompassTurn};
