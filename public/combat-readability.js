@@ -8,9 +8,6 @@
  const norm=(x,y)=>{const n=len(x,y);return n>.01?{x:x/n,y:y/n}:null;};
  // Identical fixed, directed wind-up posture in both renderers.
  function windupPose(p,time){const w=p?.windup;if(!w||!finite(time)||time<w.start||time>=w.until)return null;const d=norm(w.dx,w.dz);if(!d)return null;const u=clamp((time-w.start)/.11,0,1),progress=u*u*(3-2*u),angle=.88*progress;return {start:w.start,until:w.until,progress,held:u>=1,dx:d.x,dz:d.y,angle,lower:.085*progress};}
- // Presentation only; show the actual applied lateral force, never input
- // that was rejected or blocked. Preserve the existing measured tilt otherwise.
- function steerAxis(p,a){const f=p?.steer;if(!f||!p.alive||p.rail||p.actionBlocked||!finite(f.strength))return a;const d=norm(f.dx,f.dz);if(!d)return a;const w=clamp(f.strength,0,1)*.65,angle=.56,axis=[a[0]*(1-w)+d.x*Math.sin(angle)*w,a[1]*(1-w)+Math.cos(angle)*w,a[2]*(1-w)+d.y*Math.sin(angle)*w],n=Math.hypot(...axis);return n>.01?axis.map(x=>x/n):a;}
  const fighter=(s,id)=>s?.fighters?.find(p=>p.id===id);
  const add=(p,d,n)=>({x:p.x+d.x*n,y:p.y+d.y*n});
  const labelName=p=>String(p?.name||'未知陀螺').slice(0,12);
@@ -675,6 +672,30 @@
   }
   return {reset,event,action,visible,paint,diagnostic:()=>last,windowReport,feedback:seq=>feedback.get(seq)||null};
  }
+ // Fixed arena inscriptions, and a short true initial-heading plate in lobby.
+ // No projected flight line, no prediction of hits or rail entry.
+ function paintDuelPlate(ctx,state,project,w,h){
+  const r=state.room;if(r?.arena!=='colosseum'||r.practice||r.players?.length!==1||r.bots!==1)return;
+  const P=(x,y)=>project({x:x*40,y:y*40});
+  ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+  for(const sign of [-1,1]){
+   for(const [x,y,label,color] of [[sign*6.02,0,'回場','#c4e0da'],[0,sign*6.13,'出界','#efbe7b']]){
+    const p=P(x,y);if(!p||p.x<22||p.x>w-22||p.y<9||p.y>h-9)continue;
+    ctx.font='700 '+(w<500?10:12)+'px system-ui,sans-serif';ctx.strokeStyle='#11191b';ctx.lineWidth=3;ctx.strokeText(label,p.x,p.y);ctx.fillStyle=color;ctx.fillText(label,p.x,p.y);
+   }
+  }
+  if(r.status==='lobby'){
+   const l=state.launch||r.players[0]?.launch,central=l?.power===100&&l.angle===35&&l.lane===0,side=l?.power===100&&l.angle===-30&&l.lane===1;
+   if(central||side){
+    const theta=-Math.PI/2+.48+(side?.22:0),x=central?-2.65:2.14*Math.cos(theta),y=central?-.78:2.14*Math.sin(theta),heading=central?.08:theta+Math.PI/2-Math.PI/6;
+    const p=P(x,y),q=P(x+Math.cos(heading)*.55,y+Math.sin(heading)*.55);
+    if(p&&q){ctx.strokeStyle='#161c1e';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.strokeStyle='#e8cc91';ctx.lineWidth=2.5;ctx.stroke();ctx.fillStyle='#d6ad67';ctx.strokeStyle='#f3dec0';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(p.x,p.y,w<500?5:7,0,Math.PI*2);ctx.fill();ctx.stroke();
+     ctx.font='700 '+(w<500?10:12)+'px system-ui,sans-serif';ctx.strokeStyle='#11191b';ctx.lineWidth=3;ctx.strokeText('發射位',p.x,p.y-13);ctx.fillStyle='#f0dfbd';ctx.fillText('發射位',p.x,p.y-13);}
+    if(central){const b=P(2.65,.78);if(b){ctx.fillStyle='#7aa3a8';ctx.strokeStyle='#bfd9d9';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(b.x,b.y,w<500?5:7,0,Math.PI*2);ctx.fill();ctx.stroke();}}
+   }
+  }
+  ctx.restore();
+ }
  function attach(root){
   if(!root||!root.document)return null;
   const canvas=root.document.getElementById('combatCues');if(!canvas)return null;
@@ -683,9 +704,9 @@
   root.addEventListener('spinbreak-impact',e=>layer.event(e.detail,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now()));
   return {draw(state,project,w,h){if(!(w>0&&h>0))return;const dpr=Math.min(root.devicePixelRatio||1,2);
     if(w!==width||h!==height||dpr!==ratio){width=w;height=h;ratio=dpr;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));}
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());},
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();paintDuelPlate(ctx,{...state,launch:meta?.launch},project,w,h);layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());},
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport,feedback:layer.feedback};
  }
- return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose,steerAxis};
+ return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose};
 });
