@@ -294,11 +294,3 @@
 
 /* RC1.58: reuse the compact opening buttons, with a mechanical top-view plate. */
 #launchRoutePanel[data-arena=vortex] .duel-opening button{display:flex;align-items:center;gap:6px;padding:5px;min-height:65px}#launchRoutePanel[data-arena=vortex] .duel-opening button>span{min-width:0}.vortex-route-plate{width:58px;height:58px;flex:0 0 58px;display:block}#launchRoutePanel[data-arena=vortex] .duel-opening small{margin-top:3px}@media(max-width:480px){.vortex-route-plate{width:44px;height:44px;flex-basis:44px}#launchRoutePanel[data-arena=vortex] .duel-opening button{gap:3px;padding:3px}}
-
-/* RC1.69: actual direction controls, outside the arena; no combat overlay. */
-#shortTurnLabel[hidden],#shortDirection[hidden]{display:none!important}
-.touch-device.round-playing .touch-controller:has(#shortDirection:not([hidden])){flex-wrap:wrap}
-.short-direction{display:none}
-.touch-device.round-playing .short-direction:not([hidden]){order:3;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:0 0 100%;gap:5px}
-.short-direction button{touch-action:none;user-select:none;min-height:44px;border:1px solid #596369;border-radius:4px;background:#293239;color:#edf0f2;font-size:20px}
-.short-direction button:active{background:#48565d}

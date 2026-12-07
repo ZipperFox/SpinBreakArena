@@ -49,6 +49,7 @@
   function pick(kind,details){
    if(kind==='hit'&&details.industrial)return details.impactTier==='heavy'?'hit_heavy':details.impactTier==='light'?'hit_light':'hit_heavy';
    if(kind==='hit'){const amount=Number(details.amount)||0;return amount>=190?'hit_critical':amount>=100?'hit_heavy':'hit_light';}
+   if(kind==='duel_windup')return 'charge';
    if(kind==='counter_success')return 'counter';
    if(kind==='anomaly_warning')return 'warning';
    if(kind==='anomaly_start')return 'anomaly';

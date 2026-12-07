@@ -697,6 +697,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
         obj.targetQ.copy(tilt).multiply(spin);
       }else obj.targetQ.copy(q);
    }
+   if(p.windup&&Number.isFinite(s?.time)){const weight=Math.max(0,Math.min(1,(s.time-p.windup.start)/.18)),axis=new THREE.Vector3(p.windup.dz,0,-p.windup.dx).normalize();obj.targetQ.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,-.40*weight));}
    if(!obj.group.userData.init){obj.group.position.copy(obj.targetP);obj.group.quaternion.copy(obj.targetQ);obj.group.userData.init=true;}
    else{obj.group.position.copy(obj.targetP);obj.group.quaternion.copy(obj.targetQ);}
    const witness=window.SPINBREAK_SYNC.spinWitness(p,s?.time,obj.spinWitness);obj.spinWitness=witness;obj.group.userData.setExposure?.(p.alive?(p.rpm||0):0,dt,time,witness);if(stageName==='colosseum'&&obj.group.visible)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:p.alive,...witness});

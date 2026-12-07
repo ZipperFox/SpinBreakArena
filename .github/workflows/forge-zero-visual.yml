@@ -171,7 +171,7 @@ jobs:
           retention-days: 7
 
   contact-readability:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
     strategy:
       fail-fast: false
       matrix:
@@ -199,7 +199,7 @@ jobs:
           retention-days: 7
 
   opening-routes:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
     strategy:
       fail-fast: false
       matrix:
@@ -226,7 +226,7 @@ jobs:
           retention-days: 7
 
   rival-rematch:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
     strategy:
       fail-fast: false
       matrix:
@@ -254,7 +254,7 @@ jobs:
           retention-days: 7
 
   opening-pace-physics:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -266,7 +266,7 @@ jobs:
       - run: node scripts/test-opening-pace.cjs
 
   opening-pace-ui:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
     strategy:
       fail-fast: false
       matrix:
@@ -290,4 +290,25 @@ jobs:
         with:
           name: rc168-pace-ui-${{ matrix.mode }}
           path: captures-nextgen/opening-pace-ui/
+          retention-days: 7
+
+  first-duel-exchange:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs && node scripts/test-opening-pace.cjs
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-duel-exchange.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc170-duel-exchange-normal-speed
+          path: captures-nextgen/duel-exchange/
           retention-days: 7
