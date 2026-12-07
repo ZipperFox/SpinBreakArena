@@ -673,7 +673,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  duelEdgeLight.visible=stageQuietDuel;
  const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height)),layoutChanged=w!==baseline?.w||h!==baseline?.h;if(layoutChanged){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  const sceneStart=performance.now();updateAnomaly3D(s,dt);
- const active=new Set(),spinDrawn=[];const fighters=s?.fighters||[];updateLobbyDisplay(state);
+ const active=new Set(),spinDrawn=[];const fighters=(s?.fighters||[]).filter(p=>!p.launchPending);updateLobbyDisplay(state);
  for(const [index,p] of fighters.entries()){active.add(p.id);let obj=models.get(p.id);
    // Never silently lose a competitor merely because a top definition arrives late.
    const top=state.tops?.find(t=>t.id===p.top)||state.tops?.[0]||{id:p.top,color:'#72d9ed',accent:'#ffffff',blade:{lobes:5,shape:'wave'}};

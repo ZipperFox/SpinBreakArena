@@ -174,7 +174,7 @@ function onMessage(m){switch(m.t){
  case 'error':practiceBusy(false);if(rematchPending){clearRematch();renderLobby();if(room?.status==='results'){gameOverShown=false;showResults(room.results);}}renderPractice();showMsg(m.msg,'error');notify(m.msg);if(queryRoom&&!room)inviteOverlay();return;
  case 'pong':timeline.pong(m);return;
 }}
-function refreshBattleHUD(){const t=performance.now();lastHudUpdate=t;hudPending=false;renderAnomaly();const timer=formatTime((room?.practice?.seconds||90)-latest.time);if(els.gameTimer.textContent!==timer)els.gameTimer.textContent=timer;if(els.roundState.textContent!=='BATTLE LIVE')els.roundState.textContent='BATTLE LIVE';renderScores();renderHud();updateChargeUI();if(room?.practice)renderPractice();perf?.mark('battleHUD',performance.now()-t);}
+function refreshBattleHUD(){const t=performance.now();lastHudUpdate=t;hudPending=false;renderAnomaly();const timer=formatTime((room?.practice?.seconds||90)-latest.time);if(els.gameTimer.textContent!==timer)els.gameTimer.textContent=timer;const launchWait=latest.fighters?.some(p=>p.id===ownId&&p.launchPending),roundLabel=launchWait?'待發射 · SPACE':'BATTLE LIVE';if(els.roundState.textContent!==roundLabel)els.roundState.textContent=roundLabel;renderScores();renderHud();updateChargeUI();if(room?.practice)renderPractice();perf?.mark('battleHUD',performance.now()-t);}
 function renderAnomaly(){
  const a=latest?.anomaly;
  if(!els.anomalyStatus)return;
@@ -230,7 +230,7 @@ function witnessDuel(e){
 }
 function syncProductDuel(){
  const duel=productDuel(),dock=$('duelRouteDock'),panel=$('launchRoutePanel'),home=$('launchRouteHome'),lobby=duel&&room.status==='lobby';
- document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;
+ document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;
  if(lobby&&panel.parentNode!==dock)dock.append(panel);
  else if(!lobby&&panel.parentNode===dock)home.after(panel);
  const key=duel?room.code+':'+room.round:null;if(key!==duelWitness.key){duelWitness={key,normal:null,heavy:null,return:null,exit:null};$('duelCause').textContent='';}
@@ -257,7 +257,7 @@ function syncOpeningRoute(){
   select.innerHTML=vortex?'<option value="custom">自訂發射</option><option value="bank">借墩折返 · −35°</option><option value="gap">穿過墩間 · 0°</option>':'<option value="custom">自訂發射</option><option value="central">中央切入 · +35°</option><option value="side">側導槽迴旋 · −30°</option>';
   choices.innerHTML=vortex?'<button type="button" data-route="bank" aria-pressed="false">'+vortexLaunchPlate(-35)+'<span><strong>借墩折返</strong><small>−35° · 朝東北墩</small></span></button><button type="button" data-route="gap" aria-pressed="false">'+vortexLaunchPlate(0)+'<span><strong>穿過墩間</strong><small>0° · 朝東側空隙</small></span></button>':'<button type="button" data-route="central" aria-pressed="false"><strong>中央切入</strong><small>+35° · 面向中央直接交鋒</small></button><button type="button" data-route="side" aria-pressed="false"><strong>側導槽迴旋</strong><small>−30° · 借外側導槽回場</small></button>';
  }
- select.value=mode;if(choices){choices.classList.toggle('hidden',!visible||!rivalDuel());for(const b of choices.querySelectorAll('button')){b.classList.toggle('chosen',b.dataset.route===mode);b.setAttribute('aria-pressed',String(b.dataset.route===mode));}}select.classList.toggle('duel-native-hidden',visible&&rivalDuel());$('launchRouteHint').textContent=mode==='bank'?'100% · −35° · 中央道｜朝墩借力，可能較早折返，也可能被截。':mode==='gap'?'100% · 0° · 中央道｜朝兩墩空隙，保留外線；不保證避碰。':mode==='central'?'100% · +35° · 中央道｜向中央切入，爭取早期接觸。':mode==='side'?'100% · −30° · 右道｜向外側起步，嘗試入槽再回場。':'保留手動發射設定；兩條預設皆不保證路徑或命中。';if(productDuel()&&room.rivalStart)$('launchRouteHint').textContent='烈焰機神從東側直切中央；正面迎戰，或側線先避開再回場。';
+ select.value=mode;if(choices){choices.classList.toggle('hidden',!visible||!rivalDuel());for(const b of choices.querySelectorAll('button')){b.classList.toggle('chosen',b.dataset.route===mode);b.setAttribute('aria-pressed',String(b.dataset.route===mode));}}select.classList.toggle('duel-native-hidden',visible&&rivalDuel());$('launchRouteHint').textContent=mode==='bank'?'100% · −35° · 中央道｜朝墩借力，可能較早折返，也可能被截。':mode==='gap'?'100% · 0° · 中央道｜朝兩墩空隙，保留外線；不保證避碰。':mode==='central'?'100% · +35° · 中央道｜向中央切入，爭取早期接觸。':mode==='side'?'100% · −30° · 右道｜向外側起步，嘗試入槽再回場。':'保留手動發射設定；兩條預設皆不保證路徑或命中。';
 }
 function syncGarageControls(){
  if(!els.launchPower)return;
@@ -275,6 +275,7 @@ for(const id of ['launchPower','launchAngle','launchLane'])els[id].addEventListe
  if(room?.status==='playing'||room?.practice){syncGarageControls();return;}
  launch={power:+els.launchPower.value,angle:+els.launchAngle.value,lane:+els.launchLane.value};applyGarage();
 });
+$('launchObserve').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange)send({t:'launch_observe',enabled:e.target.checked});});
 $('duelOpeningChoices').addEventListener('click',e=>{const b=e.target.closest('button[data-route]');if(!b||!rivalDuel()||room.status!=='lobby')return;$('launchRoute').value=b.dataset.route;$('launchRoute').dispatchEvent(new Event('change'));});
 $('launchRoute').addEventListener('change',()=>{if(room?.status!=='lobby'||room.practice||!(room.arena==='colosseum'||room.arena==='vortex'&&rivalDuel())){syncOpeningRoute();return;}const preset=roomRoutes()[$('launchRoute').value];if(preset){launch={...preset};applyGarage();}else syncOpeningRoute();});
 const presetStorage='spinbreak-presets-v9';
@@ -339,7 +340,7 @@ function updateRosterStatus(){
  el.classList.toggle('warn',warning);
 }
 function renderScores(){updateRosterStatus();if(!latest?.fighters)return;const markup=[...latest.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin).map(p=>{const t=getTop(p.top);return `<div class="score-item ${p.alive?'':'dead'}" style="--sc:${t?.color||'#fff'}"><span class="score-name">${escapeHTML(p.name)}${p.id===ownId?' (你)':''}</span><span class="score-value">${p.alive?p.spin+'% SPIN':'OUT'}</span></div>`;}).join('');if(legacy||els.scoreboard.dataset.lastMarkup!==markup){els.scoreboard.innerHTML=markup;els.scoreboard.dataset.lastMarkup=markup;}}
-function renderHud(){if(!latest?.fighters)return;const live=latest.fighters.filter(p=>p.alive);soundEngine?.speed?.(live.reduce((n,p)=>n+(p.rpm||0),0)/Math.max(1,live.length));els.fightHud.innerHTML=latest.fighters.map(p=>{const t=getTop(p.top);return `<div class="hud-card ${p.id===ownId?'me':''} ${p.alive?'':'dead'}" style="--pcolor:${t?.color||'#fff'}"><div class="hud-name">${p.id===ownId?'★ ':''}${escapeHTML(p.name)}</div><div class="hud-meters"><div class="hud-meter spin"><i style="width:${p.spin}%"></i></div></div><div class="hud-nums"><span>${Number.isFinite(p.rpm)?Math.round(p.rpm)+' RPM':'轉速 '+p.spin+'%'}</span><span>${p.alive?(p.wobble>45?'不穩定':'旋轉中'):(p.reason||'淘汰')}</span></div></div>`;}).join('');}
+function renderHud(){if(!latest?.fighters)return;const live=latest.fighters.filter(p=>p.alive);soundEngine?.speed?.(live.reduce((n,p)=>n+(p.rpm||0),0)/Math.max(1,live.length));els.fightHud.innerHTML=latest.fighters.map(p=>{const t=getTop(p.top);return `<div class="hud-card ${p.id===ownId?'me':''} ${p.alive?'':'dead'}" style="--pcolor:${t?.color||'#fff'}"><div class="hud-name">${p.id===ownId?'★ ':''}${escapeHTML(p.name)}</div><div class="hud-meters"><div class="hud-meter spin"><i style="width:${p.spin}%"></i></div></div><div class="hud-nums"><span>${p.launchPending?'待發射':Number.isFinite(p.rpm)?Math.round(p.rpm)+' RPM':'轉速 '+p.spin+'%'}</span><span>${p.launchPending?'尚未入場':p.alive?(p.wobble>45?'不穩定':'旋轉中'):(p.reason||'淘汰')}</span></div></div>`;}).join('');}
 // V5: no movement controls. Each command is a one-shot, server-authoritative skill.
 function selectNextTarget(){
  const alive=latest?.fighters?.filter(p=>p.alive&&p.id!==ownId&&!p.rail)||[];
@@ -353,6 +354,7 @@ function chargeStatus(d){window.SPINBREAK_CUES?.action?.(d);}
 function sendAction(type,selectedAim=aimSelection()){
  if(room?.status!=='playing')return;
  const me=latest?.fighters?.find(p=>p.id===ownId);
+ if(me?.launchPending){if(type==='charge')send({t:'start',round:room.round});return;}
  if(type==='charge'&&room.arena==='colosseum'&&!room.practice){const requestId=String(room.round)+':'+(++chargeRequestSeq),base={code:room.code,round:room.round,requestId,requested:targetId,at:latest?.time};
   const prepare=me?.rail&&me.railPrepAvailable===true&&Number.isInteger(selectedAim)&&selectedAim>=0&&selectedAim<8;
   if(me?.railPrep||railPrepRequest?.key===room.code+':'+room.round&&latest?.time<=railPrepRequest.until)return;
@@ -371,6 +373,7 @@ function sendAction(type,selectedAim=aimSelection()){
 function updateChargeUI(){
  const me=latest?.fighters?.find(p=>p.id===ownId);
  if(!me)return;
+ if(me.launchPending){els.touchGuard.disabled=false;els.touchGuard.classList.remove('cooling','return-ready');els.touchGuard.innerHTML='發射 <small>LET IT RIP</small>';els.touchCounter.disabled=true;els.touchBurst.disabled=true;els.touchTarget.disabled=true;const key=$('chargeKeyText');if(key)key.textContent='發射';return;}els.touchTarget.disabled=false;
  for(const [el,cd] of [[els.touchGuard,me.chargeCd],[els.touchCounter,me.counterCd],[els.touchBurst,me.cool]]){el.classList.toggle('cooling',cd>.08);el.disabled=!me.alive||me.actionBlocked;}
  els.touchCounter.innerHTML=me.counterCd>0?`反擊 <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':'反擊 <small>PARRY</small>';
  if(lastRail&&!me.rail)railReadyAt=latest.time;lastRail=me.rail;
@@ -510,6 +513,7 @@ function drawWaves(dt){for(let i=shockwaves.length-1;i>=0;i--){const p=shockwave
 const spinSamples=new Map();let spinRound=null,spinDrawn=[];
 function witnessFor(p,sim){const key=room?.code+':'+room?.round;if(key!==spinRound){spinSamples.clear();spinRound=key;}const w=window.SPINBREAK_SYNC.spinWitness(p,sim,spinSamples.get(p.id));spinSamples.set(p.id,w);return w;}
 function drawTop(p,t,tm,dt){
+ if(p.launchPending)return;
  const ordinary=['colosseum','vortex'].includes(room?.arena),w=ordinary?witnessFor(p,presentationState()?.time):null;
  if(!p.alive){
   if(['colosseum','vortex'].includes(room?.arena)&&p.reason==='擊出場外')return;

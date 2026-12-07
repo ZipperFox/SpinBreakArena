@@ -280,6 +280,7 @@
   // One shared screen-space canvas. The two renderers provide only projection.
   function paint(ctx,w,h,project,state,now){
    const data=visible(state,now),s=state.latest,showText=state.combatText===true;
+   if(s?.fighters?.some(p=>p.id===state.ownId&&p.launchPending)){last={renderedEvents:[],drawn:0,textEnabled:showText};return;}
    if(finite(s?.time)){if(s.time!==lastSimTime){lastSimTime=s.time;lastSimProgress=now;}if(now-lastSimProgress>250)data.hint=null;}
    last={lesson:null,arenaAngle:null,insideRoute:null,ownerMark:null,room:roomKey,hint:data.hint?.kind||null,targetId:data.hint?.targetId||null,marks:data.marks.map(m=>({kind:m.kind,tier:m.tier,id:m.id,otherId:m.otherId,confirmed:m.confirmed,seq:m.seq})),drawn:0,focusCue:null,renderedEvents:[],textEnabled:showText,targetMark:null,rebound:null,targetReceipt:null,chargeDirection:null,chargeAction:null,chargeWait:null,chargeAim:null,driveStamp:null,gateDrive:null,railPrep:null};
    const P=p=>{if(!p)return null;const v=project(p);return v&&finite(v.x)&&finite(v.y)?v:null;};
@@ -696,18 +697,13 @@
    }
   }
   if(r.status==='lobby'){
-   const start=r.rivalStart;
-   if(start&&[start.x,start.z,start.heading].every(finite)){
-    const b=P(start.x,start.z),q=P(start.x+Math.cos(start.heading)*.55,start.z+Math.sin(start.heading)*.55);
-    if(b&&q){ctx.strokeStyle='#161c1e';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.strokeStyle='#b4d5d6';ctx.lineWidth=2.5;ctx.stroke();ctx.fillStyle='#709ca1';ctx.strokeStyle='#c3dfdf';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(b.x,b.y,w<500?5:7,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.font='700 '+(w<500?10:12)+'px system-ui,sans-serif';ctx.strokeStyle='#11191b';ctx.lineWidth=3;ctx.strokeText('對手',b.x,b.y-13);ctx.fillStyle='#c4dddd';ctx.fillText('對手',b.x,b.y-13);}
-   }
    const l=state.launch||r.players[0]?.launch,central=l?.power===100&&l.angle===35&&l.lane===0,side=l?.power===100&&l.angle===-30&&l.lane===1;
    if(central||side){
     const theta=-Math.PI/2+.48+(side?.22:0),x=central?-2.65:2.14*Math.cos(theta),y=central?-.78:2.14*Math.sin(theta),heading=central?.08:theta+Math.PI/2-Math.PI/6;
     const p=P(x,y),q=P(x+Math.cos(heading)*.55,y+Math.sin(heading)*.55);
     if(p&&q){ctx.strokeStyle='#161c1e';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.strokeStyle='#e8cc91';ctx.lineWidth=2.5;ctx.stroke();ctx.fillStyle='#d6ad67';ctx.strokeStyle='#f3dec0';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(p.x,p.y,w<500?5:7,0,Math.PI*2);ctx.fill();ctx.stroke();
      ctx.font='700 '+(w<500?10:12)+'px system-ui,sans-serif';ctx.strokeStyle='#11191b';ctx.lineWidth=3;ctx.strokeText('發射位',p.x,p.y-13);ctx.fillStyle='#f0dfbd';ctx.fillText('發射位',p.x,p.y-13);}
-
+    if(central){const b=P(2.65,.78);if(b){ctx.fillStyle='#7aa3a8';ctx.strokeStyle='#bfd9d9';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(b.x,b.y,w<500?5:7,0,Math.PI*2);ctx.fill();ctx.stroke();}}
    }
   }
   ctx.restore();
