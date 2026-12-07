@@ -73,6 +73,7 @@ function makeEngine(tops,parts,callbacks){
   r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
   r.physics.firstArenaContact=null;
   r.physics.firstDuelAttack=!r.practice&&r.duelExchange===true&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&['colosseum','vortex'].includes(r.arena)?{phase:'waiting',deadline:12}:null;
+  r.physics.returnExchange=r.arena==='colosseum'&&r.physics.firstDuelAttack?{phase:'waiting',exit:null,firstContact:false}:null;
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
   // acts like a ramp and can vault a fast spinning top over the barrier.
   // The two N/S pockets remain genuine ring-out openings; E/W are return-lane gates.
@@ -435,6 +436,8 @@ function makeEngine(tops,parts,callbacks){
        callbacks.event(r,'debris_hit',`${who.name} 撞上墜落碎片！`,who.id,140,{x:who.x,y:who.y});
      }
    }else if(other){
+     // The follow-up is eligible only after the first deliberate charge actually contacts the player.
+     if(phy.returnExchange&&phy.firstDuelAttack?.phase==='released'&&[a,b].some(f=>f.bot&&f.chargeUntil>r.age))phy.returnExchange.firstContact=true;
      // Arcade amplification on top of *real* rigid body contact impulse.
      const charged=(a.chargeUntil>r.age||b.chargeUntil>r.age);
      const bladeFactor=clamp(((topBy[a.top].blade?.reach||.39)+(topBy[b.top].blade?.reach||.39))/.78,.8,1.25);
@@ -553,6 +556,7 @@ function makeEngine(tops,parts,callbacks){
     if(!p.alive||p.fallen||r.age-release.enteredAt>1.65)p.railExitObservation=null;
     else if(p.railTimer<=0&&Math.hypot(nowPos.x,nowPos.z)<5.35&&Math.abs(nowPos.x)<5.3&&Math.hypot(v.x,v.z)>.35){
      p.railExitObservation=null;
+     const follow=phy.returnExchange;if(follow?.phase==='waiting'&&follow.firstContact)follow.exit={id:p.id,side:release.side,at:r.age};
      callbacks.event(r,'rail_exit',p.name+' · 導槽回場',p.id,Math.round(Math.hypot(v.x,v.z)*U),{x:nowPos.x*U,y:nowPos.z*U,vx:v.x*U,vy:v.z*U,side:release.side,enteredAt:release.enteredAt,railExit:true});
     }
    }
@@ -585,11 +589,43 @@ function makeEngine(tops,parts,callbacks){
   const accepted=charge(r,p,q.id);
   plan.phase=accepted?'released':'done';plan.resumeAt=r.age+.75;return accepted;
  }
+ // Reuse one announced direct charge at an actual return crossing.
+ // Until a crossing is present, do not interrupt the existing random AI.
+ // Relative-motion projection is only an eligibility test, never a force,
+ // destination, homing path, or promise that the released charge will hit.
+ function returnDuelAttack(r,p){
+  const plan=r.physics.returnExchange,first=r.physics.firstDuelAttack;if(!plan||!plan.firstContact||first?.phase!=='done'||plan.phase==='done')return false;
+  const q=r.fighters.find(f=>!f.bot&&f.alive);
+  if(!q){plan.phase='done';p.windup=null;return false;}
+  if(plan.phase==='released'){if(r.age>=plan.resumeAt){plan.phase='done';return false;}return true;}
+  const a=p.body.translation(),b=q.body.translation(),av=p.body.linvel(),bv=q.body.linvel(),dx=b.x-a.x,dz=b.z-a.z,distance=length(dx,dz),[nx,nz]=norm(dx,dz);
+  const ready=p.alive&&!p.fallen&&p.railTimer<=0&&p.stunUntil<=r.age&&p.chargeCd<=0&&p.spin>=13;
+  if(plan.phase==='waiting'){
+   const exit=plan.exit;if(!exit||r.age-exit.at>1.65||!ready||q.fallen||q.railTimer>0||distance<2.2||distance>4.4)return false;
+   const ret=exit.id===p.id?a:b,rv=exit.id===p.id?av:bv,other=exit.id===p.id?b:a;
+   // Actual E/W mouth return, inward travel and a crossing of the natural
+   // approach lines. A player changing course can make the charge miss.
+   if(ret.x*exit.side<1.1||Math.abs(ret.z)>3.3||other.x*exit.side<-.8||rv.x*exit.side>=-.15)return false;
+   const vx=bv.x-av.x,vz=bv.z-av.z,relative2=vx*vx+vz*vz;
+   if(relative2<.25)return false;
+   const closest=-(dx*vx+dz*vz)/relative2;
+   if(closest<.15||closest>1.35||length(dx+vx*closest,dz+vz*closest)>1.65)return false;
+   plan.phase='windup';plan.start=r.age;plan.until=r.age+.72;
+   p.windup={start:plan.start,until:plan.until,dx:nx,dz:nz,targetId:q.id};
+   callbacks.event(r,'duel_windup',p.name+' · 蓄力',p.id,80,{x:a.x*U,y:a.z*U,dx:nx,dz:nz,targetId:q.id,until:plan.until,exchange:'return',returnSide:exit.side,returnActor:exit.id,returnAt:exit.at});
+   return true;
+  }
+  if(!ready){p.windup=null;plan.phase='done';return false;}
+  p.windup={start:plan.start,until:plan.until,dx:nx,dz:nz,targetId:q.id};
+  if(r.age<plan.until)return true;
+  p.windup=null;
+  const accepted=charge(r,p,q.id);plan.phase=accepted?'released':'done';plan.resumeAt=r.age+.75;return accepted;
+ }
  function tick(r,dt){if(r.status!=='playing')return;r.age+=dt;
   updateAnomaly(r);
   for(const p of r.fighters){if(!p.alive)continue;
    p.cool=Math.max(0,p.cool-dt);p.chargeCd=Math.max(0,p.chargeCd-dt);p.counterCd=Math.max(0,p.counterCd-dt);
-   if(p.bot){if(firstDuelAttack(r,p))continue;p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
+   if(p.bot){if(firstDuelAttack(r,p)||returnDuelAttack(r,p))continue;p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
       if(r.age>2.6&&Math.random()<.56)charge(r,p,p.input.targetId);if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
   }
   for(let i=0;i<3&&r.status==='playing';i++)physicsStep(r);
