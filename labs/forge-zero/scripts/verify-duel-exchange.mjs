@@ -33,7 +33,7 @@ try{
   const wind=events.find(e=>e.round===round&&e.kind==='duel_windup');assert(wind);assert.equal(wind.targetId,host);
   await p.screenshot({path:path.join(out,mode+'-windup.png')});
   if(defend){await wait(()=>{const d=window.SPINBREAK_SPIN_DIAGNOSTICS,f=d?.actors?.find(f=>f.id==='bot0');return !!f?.windupVisible&&d.time-f.windupVisible.start>=.56;},undefined,3000);await p.keyboard.press('k');}
-  await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.time>=seen.actor.until+1.0,undefined,6000);
+  await wait(until=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.time>=until,seen.actor.until+1.0,6000);
   const charge=events.find(e=>e.round===round&&e.kind==='charge'&&e.id==='bot0'&&e.at>=wind.at);
   const accepted=events.find(e=>e.round===round&&e.kind==='counter_ready'&&e.id===host),success=events.find(e=>e.round===round&&e.kind==='counter_success'&&e.id===host);
   const contact=charge&&events.find(e=>e.round===round&&e.kind==='hit'&&[e.id,e.otherId].includes(host)&&e.at>=charge.at&&e.at-charge.at<=.7501&&e.chargedIds?.includes('bot0'));
