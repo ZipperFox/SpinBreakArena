@@ -128,7 +128,19 @@ const manualCharge=()=>!!room&&!room.practice&&(room.arena==='colosseum'||manual
 const aimKeys=new Set(),aimMap={arrowright:[1,0],d:[1,0],arrowleft:[-1,0],a:[-1,0],arrowup:[0,-1],w:[0,-1],arrowdown:[0,1],s:[0,1]};let aimTouch=null,chargeGesture=null,suppressChargeClick=0;
 const compass=(x,y)=>Math.hypot(x,y)>.1?(Math.round(Math.atan2(y,x)/(Math.PI/4))+8)%8:null;
 function aimSelection(){if(aimTouch!==null)return aimTouch;let x=0,y=0;for(const k of aimKeys){x+=aimMap[k][0];y+=aimMap[k][1];}return compass(x,y);}
-const clearAim=()=>{aimKeys.clear();aimTouch=null;chargeGesture=null;};
+let lightSent=null,lightKey=null;
+function syncLightControl(heartbeat=false){
+ const on=room?.shortMode&&room.status==='playing'&&ws?.readyState===WebSocket.OPEN;
+ const key=on?room.code+':'+room.round:null;
+ if(key!==lightKey){lightKey=key;lightSent=null;}
+ if(!on)return;
+ let x=0,y=0;for(const k of aimKeys){x+=aimMap[k][0];y+=aimMap[k][1];}
+ const a=document.hidden||!document.hasFocus()?null:compass(x,y);
+ if(a===lightSent&&!(heartbeat&&a!==null))return;
+ lightSent=a;send({t:'light_control',round:room.round,aim:a});
+}
+const clearAim=()=>{aimKeys.clear();aimTouch=null;chargeGesture=null;syncLightControl();};
+setInterval(()=>syncLightControl(true),80);
 window.addEventListener('blur',clearAim);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAim();});
 window.SPINBREAK_3D_BRIDGE={getMeta:()=>({latest,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection()}),getState:()=>{recordShortGatePaint();const visual=presentationState();showSyncedEvents();return {latest:visual,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection()};},setTarget:id=>{if(latest?.fighters?.some(p=>p.id===id&&p.alive&&id!==ownId)){targetId=id;reportPracticeTarget(id);notify('鎖定 '+latest.fighters.find(p=>p.id===id).name);updateChargeUI();}}};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -146,7 +158,7 @@ function network(){
  ws=sock;
  connectTimer=setTimeout(()=>{if(ws===sock&&sock.readyState===WebSocket.CONNECTING){bootUpdate({network:'offline',detail:'伺服器握手逾時，正在自動重試。'});sock.close();}},10000);
  sock.onopen=()=>{if(ws!==sock)return;clearTimeout(connectTimer);status='online';everConnected=true;lastServerSeen=Date.now();netUI();bootUpdate({network:'socket',detail:'WebSocket 已連線，等待陀螺及零件資料。'});send({t:'ping',sentAt:Date.now()});helloTimer=setTimeout(()=>{if(ws!==sock||helloSocket===sock)return;bootUpdate({detail:'伺服器未送達陀螺資料，重新請求選單。'});send({t:'catalog'});helloTimer=setTimeout(()=>{if(ws===sock&&helloSocket!==sock){bootUpdate({detail:'陀螺資料仍未到達，正在重連。'});sock.close();}},5000);},3500);};
- sock.onclose=()=>{if(ws!==sock)return;clearTimeout(helloTimer);clearTimeout(connectTimer);status='offline';clearRematch();renderLobby();netUI();bootUpdate({network:'offline',detail:'伺服器連線已中斷，正在重試。'});if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
+ sock.onclose=()=>{if(ws!==sock)return;if(room?.shortMode)clearAim();clearTimeout(helloTimer);clearTimeout(connectTimer);status='offline';clearRematch();renderLobby();netUI();bootUpdate({network:'offline',detail:'伺服器連線已中斷，正在重試。'});if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
  else if(!everConnected)showMsg('伺服器啟動中，正在自動重試…','error');
  reconnectTimer=setTimeout(network,2300);
  };
@@ -168,7 +180,7 @@ function onMessage(m){switch(m.t){
  if(room.practice){hideOverlay();}else if(room.status==='lobby'){showOverlay(m.resumed?'歡迎回到競技場！':'集結！準備開戰','分享邀請連結給朋友，所有玩家選好陀螺後由房主開戰',room.host===ownId?'開始戰鬥':'等待房主開始',()=>room?.host===ownId?(productDuel()?els.btnStart.click():send({t:'start'})):notify('等待房主開始戰鬥'));}
  else if(room.status==='playing')hideOverlay();else if(room.status==='results'){gameOverShown=false;showResults(room.results);}
  showMsg((m.resumed?'已恢復連線：':'已進入房間：')+room.code,'success');return;
- case 'room':{const oldStatus=room?.status,oldRound=room?.round,wasPractice=!!room?.practice;room=m.room;if(rematchPending&&room.status!=='results')clearRematch();if(wasPractice||room.practice){practiceBusy(false);syncPracticeMember();}if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}if(room.status==='playing'&&oldRound!==room.round){const mine=room.players.find(p=>p.id===ownId);if(mine?.launch){launch={...mine.launch};syncGarageControls();}clearAim();timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;targetId=null;lastRail=false;railReadyAt=null;lessonAttempt=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}renderLobby();if(room.status==='playing')hideOverlay();else if(wasPractice&&!room.practice)showOverlay('準備正式對戰','保留練習配裝與發射設定；三 AI、關閉異變。','開始戰鬥',()=>els.btnStart.click());else if(oldStatus==='results'&&room.status==='lobby'&&!room.practice){clearTimeout(resultTimer);gameOverShown=false;showOverlay('再戰準備','房間、配裝及發射設定已保留。','開始下一局',()=>els.btnStart.click());}return;}
+ case 'room':{const oldStatus=room?.status,oldRound=room?.round,wasPractice=!!room?.practice;room=m.room;if(room.shortMode&&room.status!=='playing')clearAim();if(rematchPending&&room.status!=='results')clearRematch();if(wasPractice||room.practice){practiceBusy(false);syncPracticeMember();}if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}if(room.status==='playing'&&oldRound!==room.round){const mine=room.players.find(p=>p.id===ownId);if(mine?.launch){launch={...mine.launch};syncGarageControls();}clearAim();timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;targetId=null;lastRail=false;railReadyAt=null;lessonAttempt=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}renderLobby();if(room.status==='playing')hideOverlay();else if(wasPractice&&!room.practice)showOverlay('準備正式對戰','保留練習配裝與發射設定；三 AI、關閉異變。','開始戰鬥',()=>els.btnStart.click());else if(oldStatus==='results'&&room.status==='lobby'&&!room.practice){clearTimeout(resultTimer);gameOverShown=false;showOverlay('再戰準備','房間、配裝及發射設定已保留。','開始下一局',()=>els.btnStart.click());}return;}
  case 'tick':timeline.setLowLatency(closeDuelTimeline());if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){const first=lastHudUpdate===-Infinity;refreshBattleHUD();if(first)entryBounds('entry-first-tick-hud');}}}return;
  case 'charge_ack':if(room?.code===m.code&&room?.round===m.round){if(railPrepRequest?.id===m.requestId){if(m.prepared)railPrepRequest.until=m.expiresAt;else railPrepRequest=null;}chargeStatus({...m,status:m.prepared?'prepared':m.cancelled?'cancelled':m.accepted?'accepted':'rejected'});}return;
  case 'event':if(m.kind==='start'){handleEvent(m);return;}if(Number.isFinite(m.at)&&Number.isFinite(m.round)){pendingEvents.push({...m,receivedAt:Date.now()});}else handleEvent(m);return;
@@ -372,7 +384,6 @@ function sendAction(type,selectedAim=aimSelection()){
  }
  if(!me?.alive||me.actionBlocked)return;
  if(type==='charge'&&room.practice?.mode==='side'&&room.bots===1){const d=window.SPINBREAK_CUES?.diagnostic?.()?.lesson;const cue=d&&d.id===targetId&&performance.now()-d.wall<=250?d:null;lessonAttempt={key:room.code+':'+room.round,phase:cue?.phase||null,sawStrike:!!cue?.sawStrike,acceptedBefore:latest.practice?.progress?.charges?.length||0,blocked:me.rail?'仍在導槽，未送出':me.chargeCd>.08?'衝鋒冷卻中，未送出':null};}
- if(type==='counter'&&room?.shortMode&&(me.chargeCd>.08||me.counterCd>.08||me.rail||me.spin<13||me.railPrep))return;
  if(type==='charge'&&me.rail)return;
  if(type==='charge'&&me.chargeCd>.08){notify(`衝鋒冷卻 ${me.chargeCd.toFixed(1)} 秒`);return;}
  if(type==='burst'&&me.cool>.08){notify(`必殺冷卻 ${me.cool.toFixed(1)} 秒`);return;}
@@ -383,11 +394,11 @@ function updateChargeUI(){
  if(!me)return;
  if(me.launchPending){els.touchGuard.disabled=false;els.touchGuard.classList.remove('cooling','return-ready');els.touchGuard.innerHTML='發射 <small>LET IT RIP</small>';els.touchCounter.disabled=true;els.touchBurst.disabled=true;els.touchTarget.disabled=true;const key=$('chargeKeyText');if(key)key.textContent='發射';return;}els.touchTarget.disabled=false;
  for(const [el,cd] of [[els.touchGuard,me.chargeCd],[els.touchCounter,me.counterCd],[els.touchBurst,me.cool]]){el.classList.toggle('cooling',cd>.08);el.disabled=!me.alive||me.actionBlocked;}
- const defense=room?.shortMode?'穩軸':'反擊';els.touchCounter.innerHTML=room?.shortMode&&me.countering?'穩軸 <small>ACTIVE</small>':me.counterCd>0?`${defense} <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':`${defense} <small>${room?.shortMode?'K · 共用':'PARRY'}</small>`;if(room?.shortMode)els.touchCounter.disabled=!me.alive||me.actionBlocked||me.rail||me.chargeCd>.08||me.counterCd>.08||me.spin<13||!!me.railPrep;
+ els.touchCounter.innerHTML=me.counterCd>0?`反擊 <small>${me.counterCd.toFixed(1)}s</small>`:me.countering?'反擊 <small>ACTIVE</small>':'反擊 <small>PARRY</small>';
  if(lastRail&&!me.rail)railReadyAt=latest.time;lastRail=me.rail;
  const duelLesson=room?.practice?.mode==='side'&&room.bots===1;
  const returnReady=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
- els.touchGuard.disabled=!me.alive||me.actionBlocked||!!me.railPrep||me.rail&&!me.railPrepAvailable||!!room?.shortMode&&me.chargeCd>.08;els.touchGuard.classList.toggle('return-ready',returnReady);
+ els.touchGuard.disabled=!me.alive||me.actionBlocked||!!me.railPrep||me.rail&&!me.railPrepAvailable;els.touchGuard.classList.toggle('return-ready',returnReady);
  els.touchGuard.innerHTML=me.railPrep?'衝鋒 <small>已預備</small>':me.rail&&me.railPrepAvailable?'衝鋒 <small>拖曳預備</small>':me.rail?'衝鋒 <small>軌道中</small>':me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:returnReady?'衝鋒 <small>回場可出手</small>':'衝鋒 <small>SPACE</small>';
  const key=$('chargeKeyText');if(key)key.textContent=me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';
  els.touchBurst.innerHTML=me.cool>0?`必殺 <small>${me.cool.toFixed(1)}s</small>`:'必殺 <small>SKILL</small>';
@@ -397,11 +408,11 @@ function updateChargeUI(){
 window.addEventListener('keydown',e=>{
  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
  const k=e.key.toLowerCase();
- if(room?.status==='playing'&&manualCharge()&&aimMap[k]){e.preventDefault();aimKeys.add(k);return;}
+ if(room?.status==='playing'&&manualCharge()&&aimMap[k]){e.preventDefault();aimKeys.add(k);if(room.shortMode&&!e.repeat)syncLightControl();return;}
  if(room?.status==='playing'&&[' ','j','k','tab'].includes(k)){e.preventDefault();if(e.repeat)return;
  if(k===' ')sendAction('charge');else if(k==='tab')selectNextTarget();else if(k==='k')sendAction('counter');else sendAction('burst');}
 });
-window.addEventListener('keyup',e=>aimKeys.delete(e.key.toLowerCase()));
+window.addEventListener('keyup',e=>{aimKeys.delete(e.key.toLowerCase());if(room?.shortMode)syncLightControl();});
 // Touch uses the existing charge control: tap direct, drag and release a compass cut.
 const guard=els.touchGuard;
 guard.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||room?.status!=='playing'||!manualCharge()||guard.disabled)return;chargeGesture={id:e.pointerId,x:e.clientX,y:e.clientY};aimTouch=null;guard.setPointerCapture?.(e.pointerId);});
