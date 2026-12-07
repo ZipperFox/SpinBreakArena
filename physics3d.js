@@ -87,7 +87,11 @@ function makeEngine(tops,parts,callbacks){
    const guard=fixed(r,R.ColliderDesc.cylinder(1.68,.225),5.75*Math.cos(a),1.50,5.75*Math.sin(a),.58,.10);
    r.physics.guardColliders.add(guard.handle);
   }
-  for(const [x,z,rad] of r.physics.pillars){const c=fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,.86,.27);if(r.physics.trace)r.physics.trace.fixed.push({label:z<0?'north-pillar':'south-pillar',col:c,center:[x,.38,z]});if(r.arena==='vortex'){c.setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);r.physics.pillarColliders.set(c.handle,{x,z,rad});}}
+  // RC1.82: only the existing two Colosseum pillars in a normal 1v1.
+  // Min is stronger than the default Average rule on the unchanged rotor
+  // colliders. No geometry, friction, floor, gate, AI or velocity override.
+  const dampedPillars=!r.practice&&r.arena==='colosseum'&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1;
+  for(const [x,z,rad] of r.physics.pillars){const c=fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,dampedPillars?.10:.86,.27);if(dampedPillars)c.setRestitutionCombineRule(R.CoefficientCombineRule.Min);if(r.physics.trace){callbacks.diagnostic({kind:'pillar-material',x,z,restitution:c.restitution(),rule:c.restitutionCombineRule(),min:R.CoefficientCombineRule.Min,friction:c.friction()});}if(r.physics.trace)r.physics.trace.fixed.push({label:z<0?'north-pillar':'south-pillar',col:c,center:[x,.38,z]});if(r.arena==='vortex'){c.setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);r.physics.pillarColliders.set(c.handle,{x,z,rad});}}
   // The return lanes also have genuinely tall outer walls so fast tops cannot
   // jump their low spherical bumpers or escape the outer lane at speed.
   for(const side of [-1,1])for(let i=0;i<22;i++){
@@ -158,7 +162,7 @@ function makeEngine(tops,parts,callbacks){
      .setTranslation(0,-.25,0).setDensity(st.mass*.7).setFriction(.40*st.grip).setRestitution(.18),body);
    contacts.push(tip);
    for(const c of contacts)r.physics.byCollider.set(c.handle,p.id);
-   if(r.physics.trace){const names=['rim','core',...Array.from({length:shape.lobes},(_,j)=>'blade-'+j),'ratchet',...Array.from({length:ratchetCount},(_,j)=>'tooth-'+j),'tip'];r.physics.trace.actors.set(p.id,contacts.map((col,i)=>({col,label:p.id+':'+names[i]})));}
+   if(r.physics.trace){callbacks.diagnostic({kind:'rotor-material',id:p.id,blade:contacts[2].restitution(),rule:contacts[2].restitutionCombineRule(),average:R.CoefficientCombineRule.Average});const names=['rim','core',...Array.from({length:shape.lobes},(_,j)=>'blade-'+j),'ratchet',...Array.from({length:ratchetCount},(_,j)=>'tooth-'+j),'tip'];r.physics.trace.actors.set(p.id,contacts.map((col,i)=>({col,label:p.id+':'+names[i]})));}
    // The reserved launcher is not a combat body until release. The ordinary
    // spawn, initial velocities, collider and spin are identical on release.
    const launchPending=!!(!p.bot&&!r.practice&&!r.duelExchange&&r.launchObserve&&r.arena==='colosseum'&&membersCount===2&&members.filter(f=>!f.bot).length===1&&members.filter(f=>f.bot).length===1);
