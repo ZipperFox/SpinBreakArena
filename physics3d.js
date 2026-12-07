@@ -487,9 +487,12 @@ function makeEngine(tops,parts,callbacks){
      let extra=clamp((rel*.32+(charged&&rel>2?2.4:0)+impulse*.000055)*bladeFactor,.35,6.2);
      // Counter rewards reading a charge, not button spamming.
      let parrier=null,attacker=null;
-     if(a.counterUntil>r.age&&b.chargeUntil>r.age){parrier=a;attacker=b;}
-     else if(b.counterUntil>r.age&&a.chargeUntil>r.age){parrier=b;attacker=a;}
-     const shortDefense=r.shortScore&&parrier&&!parrier.bot?{id:parrier.id,attacker:attacker.id,normalExtra:extra,defenseExtra:.6}:null;
+     // Short-mode human K is a one-contact stabilizer, not the old
+     // charge-only parry. AI and ordinary rooms retain the old branch.
+     const stable=p=>!!(r.shortScore&&!p.bot);
+     if(!stable(a)&&a.counterUntil>r.age&&b.chargeUntil>r.age){parrier=a;attacker=b;}
+     else if(!stable(b)&&b.counterUntil>r.age&&a.chargeUntil>r.age){parrier=b;attacker=a;}
+     let shortDefense=null,stabilizer=null;
      if(parrier){
        burst(r,attacker,parrier,extra+3,clamp(rel*.12,.1,1.2));
        burst(r,parrier,attacker,.6,.10);
@@ -499,8 +502,20 @@ function makeEngine(tops,parts,callbacks){
      }else{
        const precision=charged&&rel>5.2&&length(a.x-b.x,a.y-b.y)<3.5*U;
        if(precision){extra=Math.min(7.2,extra+1.0);(a.chargeUntil>r.age?a:b).precisionCount++;}
-       burst(r,a,b,extra,clamp(rel*.13+(charged?1.0:0),.12,2.6));
-       burst(r,b,a,extra,clamp(rel*.13+(charged?1.0:0),.12,2.6));
+       // Use the existing heavy threshold exactly. Reduce only this
+       // actor's arcade horizontal rebound; never undo the solver impulse,
+       // add attraction, alter the opponent burst, or alter vertical lift.
+       if(Math.round(rel*40)>=160){
+         stabilizer=[a,b].find(p=>stable(p)&&p.counterUntil>r.age)||null;
+         if(stabilizer){
+           const until=stabilizer.counterUntil,absorbed=Math.min(extra*.35,1.5);
+           shortDefense={id:stabilizer.id,otherId:stabilizer===a?b.id:a.id,until,normalExtra:extra,defenseExtra:extra-absorbed,absorbed};
+           stabilizer.counterUntil=0;stabilizer.counterCount++;
+         }
+       }
+       const lift=clamp(rel*.13+(charged?1.0:0),.12,2.6);
+       burst(r,a,b,stabilizer===a?shortDefense.defenseExtra:extra,lift);
+       burst(r,b,a,stabilizer===b?shortDefense.defenseExtra:extra,lift);
        if(precision)callbacks.event(r,'precision',`強力碰撞！`,(a.chargeUntil>r.age?a:b).id,Math.round(rel*40),{x:(a.x+b.x)/2,y:(a.y+b.y)/2});
      }
      // Off-axis opposing impulses add visible tipping/gyro reaction (not health damage).
@@ -516,7 +531,7 @@ function makeEngine(tops,parts,callbacks){
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
      const amount=Math.round(rel*40),heavy=amount>=160;
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry(),...(shortDefense?{shortDefense}: {})});
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||stabilizer?.id||null,contact:contactTelemetry(),...(shortDefense?{shortDefense}: {})});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
