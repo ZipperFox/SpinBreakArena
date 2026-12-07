@@ -1,0 +1,35 @@
+name: RC1.85 known true KO replay (test only)
+on:
+  pull_request:
+    branches: [lab/forge-zero-candidate-rc1]
+    paths: [labs/forge-zero/scripts/rc185-ko-fixture.cjs, labs/forge-zero/scripts/verify-known-ko-replay.mjs, .github/workflows/rc185-known-ko.yml]
+permissions:
+  contents: read
+jobs:
+  known-ko:
+    if: github.head_ref == 'lab/rc185-known-ko-replay'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:public/sync.js > /tmp/rc185-original-sync.js
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:public/client.js > /tmp/rc185-original-client.js
+          for f in public/sync.js public/client.js public/combat-readability.js public/index.html physics3d.js server.js; do git show 2a585829268232a6299ee076a1fd69fff442d5ac:$f | cmp - "$f"; done
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-known-ko-replay.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc185-known-ko-2d-replay
+          path: captures-nextgen/known-ko/
+          retention-days: 7
