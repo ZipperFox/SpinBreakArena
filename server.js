@@ -91,7 +91,7 @@ const dist = (x,y) => Math.hypot(x,y);
 const now = () => Date.now();
 function safeName(v) { return String(v || '挑戰者').replace(/[<>\\\r\n\t]/g,'').slice(0,16).trim() || '挑戰者'; }
 function code() { let s; do { s = [...crypto.randomBytes(5)].slice(0,5).map(v=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[v%32]).join(''); } while(rooms.has(s)); return s; }
-function publicRoom(r) {return {code:r.code,host:r.host,status:r.status,arena:r.arena,chaos:r.chaos!==false,bots:r.bots,players:r.players.map(p=>({id:p.id,name:p.name,top:p.top,build:p.build,launch:p.launch,bot:p.bot,connected:p.connected!==false,ready:p.connected!==false})),results:r.results||null,round:r.round,practice:r.practice?{mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress,comparison:r.practice.comparison||{},launch:PRACTICE.playerLaunch(r.practice.mode,practicePlan)}:null};}
+function publicRoom(r) {return {code:r.code,host:r.host,status:r.status,arena:r.arena,chaos:r.chaos!==false,openingPace:r.openingPace==='read'?'read':'original',bots:r.bots,players:r.players.map(p=>({id:p.id,name:p.name,top:p.top,build:p.build,launch:p.launch,bot:p.bot,connected:p.connected!==false,ready:p.connected!==false})),results:r.results||null,round:r.round,practice:r.practice?{mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress,comparison:r.practice.comparison||{},launch:PRACTICE.playerLaunch(r.practice.mode,practicePlan)}:null};}
 function send(ws, obj) { if (!ws || ws.closed) return; if(ws.sock.writableLength>1024*1024)return disconnect(ws); const data = Buffer.from(JSON.stringify(obj)); let head; if (data.length<126) {head=Buffer.from([0x81,data.length]);} else if(data.length<65536){head=Buffer.alloc(4);head[0]=0x81;head[1]=126;head.writeUInt16BE(data.length,2);}else {head=Buffer.alloc(10);head[0]=0x81;head[1]=127;head.writeBigUInt64BE(BigInt(data.length),2);} try{ws.sock.write(Buffer.concat([head,data]));}catch{disconnect(ws);} }
 function broadcast(r,obj){for(const p of r.players){if(!p.bot)send(p.ws,obj);}}
 function updateLobby(r){ r.updated=now();broadcast(r,{t:'room',room:publicRoom(r)}); }
@@ -141,7 +141,7 @@ function purgeAbsent(r){
 function createRoom(ws, msg, joinCode) {
   exitRoom(ws);let r;
   if(joinCode){r=rooms.get(String(joinCode).trim().toUpperCase());if(!r)return error(ws,'找不到房間，請確認房間代碼');if(r.practice)return error(ws,'這是私人發射練習，不開放加入');if(r.status!=='lobby')return error(ws,'對戰進行中，請等待下一場');if(r.players.length>=MAX_PLAYERS)return error(ws,'房間人數已滿');while(r.players.length+1+r.bots>MAX_PLAYERS)r.bots--;}
-  else {if(rooms.size>=MAX_ROOMS)return error(ws,'伺服器房間已達上限，稍後再試');r={code:code(),host:ws.id,status:'lobby',arena:'colosseum',chaos:CHAOS_DEFAULT,bots:1,players:[],fighters:[],events:[],results:null,round:0,updated:now(),age:0,hitPairs:new Map()};rooms.set(r.code,r);}
+  else {if(rooms.size>=MAX_ROOMS)return error(ws,'伺服器房間已達上限，稍後再試');r={code:code(),host:ws.id,status:'lobby',arena:'colosseum',chaos:CHAOS_DEFAULT,openingPace:'read',bots:1,players:[],fighters:[],events:[],results:null,round:0,updated:now(),age:0,hitPairs:new Map()};rooms.set(r.code,r);}
   const token=crypto.randomBytes(32).toString('hex');
   ws.room=r;r.players.push({id:ws.id,name:safeName(msg.name),top:TOP_BY_ID[msg.top]?msg.top:'phoenix',build:validBuild(msg.build),launch:validLaunch(msg.launch),bot:false,ws,connected:true,lostAt:0,token});
   send(ws,{t:'joined',id:ws.id,room:publicRoom(r),token,resumed:false});updateLobby(r);
@@ -249,7 +249,7 @@ function practiceExit(ws,r){
 function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;const r=ws.room;
  switch(msg.t){
   case 'resume':return resume(ws,msg.token);
-  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.66'});
+  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.67'});
   case 'ping':return send(ws,{t:'pong',sentAt:Number.isFinite(msg.sentAt)?msg.sentAt:null,serverNow:now()});
   case 'practice_start':ws.practiceName=msg.name;return practiceStart(ws,msg.mode);
   case 'practice_exit':return practiceExit(ws,r);
@@ -260,6 +260,7 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
   case 'set':if(!r||r.practice||r.status!=='lobby')return;{const p=r.players.find(p=>p.id===ws.id);if(p){if(TOP_BY_ID[msg.top])p.top=msg.top;if(msg.build)p.build=validBuild(msg.build);if(msg.launch)p.launch=validLaunch(msg.launch);if(msg.name)p.name=safeName(msg.name);updateLobby(r);}}return;
   case 'arena':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||!ARENA_IDS.has(msg.id))return; r.arena=msg.id;return updateLobby(r);
   case 'chaos':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.chaos=msg.enabled;return updateLobby(r);
+  case 'opening_pace':if(!r||!rivalDuel(r)||r.arena!=='vortex'||r.host!==ws.id||r.status!=='lobby'||!['original','read'].includes(msg.mode))return;r.openingPace=msg.mode;return updateLobby(r);
   case 'bots':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby')return;r.bots=clamp(Math.floor(Number(msg.count)||0),0,MAX_PLAYERS-r.players.filter(p=>!p.bot).length);return updateLobby(r);
   case 'start':if(!r||r.host!==ws.id){startTrace(r,'rejected',{reason:!r?'no-room':'not-host',requester:ws.id});return;}return start(r);
   case 'again':if(!r||r.practice||r.host!==ws.id||r.status!=='results')return error(ws,'目前不能再戰：必須由一般房房主在結算後操作');{
@@ -284,7 +285,7 @@ function parseFrames(ws,chunk){ws.buffer=Buffer.concat([ws.buffer,chunk]);if(ws.
  } }
 const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.wav':'audio/wav','.ogg':'audio/ogg'};
 const server=http.createServer((req,res)=>{
-  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.66',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
+  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.67',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end('Method not allowed');return;}
   let uri;try{uri=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);res.end('Invalid path');return;}const file=path.resolve(ROOT,'.'+(uri==='/'?'/index.html':uri));
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
@@ -299,7 +300,7 @@ server.on('upgrade',(req,sock,head)=>{
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\n\r\n');
   const ws={id:'P'+(++nextClient),sock,closed:false,buffer:Buffer.alloc(0),room:null,rateStart:now(),rateCount:0};sockets.add(ws);
   sock.on('data',c=>{if(!ws.closed)parseFrames(ws,c);});sock.on('close',()=>disconnect(ws));sock.on('error',()=>disconnect(ws));sock.setNoDelay(true);if(head.length)parseFrames(ws,head);
-  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.66' });
+  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.67' });
 });
 if (require.main === module) {
   PHYSICS.init().then(()=>{engine=PHYSICS.makeEngine(TOPS,PARTS,{event,ko,finish});console.log('[SPIN//BREAK] RAPier 3D engine initialized');}) .catch(e=>{console.error('[SPIN//BREAK] Rapier initialization failed:',e);process.exit(1);});

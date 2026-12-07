@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import physics from '../../../physics3d.js';
 const mode=process.env.QA_MODE||'desktop2d',railChoice=process.env.QA_POLICY==='rail-choice',centralChoice=process.env.QA_POLICY==='central-choice',openingChoice=process.env.QA_POLICY==='opening-choice',arenaChoice=['arena-choice','pillar-witness'].includes(process.env.QA_POLICY),pillarWitness=process.env.QA_POLICY==='pillar-witness',vortexMeeting=process.env.QA_POLICY==='vortex-meeting',vortexAim=process.env.QA_POLICY==='vortex-aim',vortexRoutes=['vortex-routes','vortex-meeting','vortex-aim'].includes(process.env.QA_POLICY),mobile=mode==='phone2d',webgl=mode==='desktop3d',out=path.resolve('captures-nextgen/rematch-ui',mode),url='http://127.0.0.1:31863';
 await fs.mkdir(out,{recursive:true});
+if(vortexAim)await (await import('../../../scripts/test-opening-pace.cjs')).default();
  // Same recorded RC1.66 acceptance states (desktop NV7R3, phone MHFGD),
  // not another simulation or an optimum-frame search. Units converted from
  // world units to metres for the same production function.
@@ -17,7 +18,7 @@ await fs.mkdir(out,{recursive:true});
   const old=envelope(-112),next=envelope(-144);assert(old.firstEnvelopeSeconds>0&&next.firstEnvelopeSeconds===null&&next.clearance>0);console.log('RC166_CLEARANCE '+JSON.stringify({source:'RC1.65 NH3A2/H6UPF accepted manual charge',pos,velocity:[v.x*40,v.z*40],rotorEnvelope:23.6,pillarRadius:15.2,old,next,method:'straight planar envelope only; actual collisions in normal matches'}));
   for(const c of [[15,0,4,.1],[15,0,4,10],[0,0,2,10],[0,-6,2,10],[0,6,2,10]]){const [x,z,aim,budget]=c,v=physics.limitedCompassTurn(x,z,aim,budget);assert(Math.abs(Math.hypot(x,z)-Math.hypot(v.x,v.z))<1e-8);assert(Math.abs(v.turn)<=Math.PI/3+1e-9);assert(v.delta<=budget+1e-9);}
  }
-const report={version:'11.0-rc1.66',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const report={version:'11.0-rc1.67',mode,practice:null,rounds:[],screens:[],errors:[]},save=()=>fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2)),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let serverFile='server.js';if(vortexMeeting||vortexAim){const original=await fs.readFile('server.js','utf8'),anchor=" if(rivalDuel(r)){if(r.duelRival)";assert.equal(original.split(anchor).length,2);serverFile='.rc166-qa-server.cjs';await fs.writeFile(serverFile,original.replace(anchor," if(rivalDuel(r)&&!r.duelRival)members[1].top='unicorn';\n"+anchor));}
 const server=spawn(process.execPath,[serverFile],{env:{...process.env,PORT:'31863',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 try{
@@ -47,6 +48,7 @@ try{
  await p.locator('.settings-fold summary').click();await p.locator('#combatText').uncheck();await p.locator('.settings-fold summary').click();
  await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');await p.locator('.workshop-fold summary').click();
  if(vortexRoutes){
+  if(vortexAim){await p.locator('#openingPace').selectOption('original');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.openingPace==='original');await p.locator('#openingPace').selectOption('read');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.openingPace==='read');}
   await tap('#duelOpeningChoices button[data-route="bank"]');
   await wait(()=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta(),l=s.room?.players[0]?.launch;return s.room?.bots===1&&s.room.chaos===false&&l?.power===100&&l.angle===-35&&l.lane===0;});
   assert(await p.locator('#duelOpeningChoices button[data-route="gap"] svg').isVisible());
@@ -61,7 +63,7 @@ try{
   if(arenaChoice||i===0||(!railChoice&&!centralChoice&&i===2))await tap('#btnStart');
   await wait(n=>{const s=window.SPINBREAK_3D_BRIDGE.getMeta();return s.room?.status==='playing'&&s.latest?.fighters?.length===n;},count,35000);
   await portrait();const start=await read(),round=start.room.round;
-  assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,build);assert.equal(start.room.practice,null);assert.equal(start.combatText,false);
+  assert.equal(start.room.code,code);assert.equal(start.ownId,host);assert.deepEqual(start.build,build);assert.equal(start.room.practice,null);assert.equal(start.combatText,false);if(vortexAim){assert.equal(start.room.openingPace,'read');assert.equal(await p.locator('#openingPacePanel').isVisible(),false);}
   if(vortexRoutes)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,{power:100,angle:vortexAim||i===0?-35:0,lane:0});else if(arenaChoice)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,{power:100,angle:-35,lane:0});else if(railChoice||i<2)assert.deepEqual(start.latest.fighters.find(f=>f.id===host).launch,plans[railChoice?1:centralChoice||openingChoice?0:i]);
   if(railChoice||i<2){const q=start.latest.fighters.find(f=>f.id==='bot0'),v={top:q.top,build:q.build,launch:q.launch};if(rival)assert.deepEqual(v,rival);else rival=v;}
   const row={round,code,host,build,rival,geometry:start.latest.geometry,arena:start.room.arena,launch:start.launch,layout:await checkLayout(),roster:start.latest.fighters.map(f=>({id:f.id,top:f.top,launch:f.launch})),result:null};report.rounds.push(row);

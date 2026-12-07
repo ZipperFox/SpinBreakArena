@@ -4,6 +4,7 @@
 const R = require('@dimforge/rapier3d-compat');
 let initialized = false;
 const U=40, RING=5.75, TICK=1/90, TAU=Math.PI*2;
+const READ_OPENING_SCALE=.60; // RC1.67 B: same planar launch fraction for both participants.
 // V9.2: the lethal N/S gates are narrow, and a confirmed opponent impact is
 // required for a gate KO. This reduces unforced accidents without removing KOs.
 const EXIT_HALF_ANGLE=.185;
@@ -69,6 +70,8 @@ function makeEngine(tops,parts,callbacks){
   r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),pillarColliders:new Map(),pillarTimes:new Map(),rails:[],pillars};
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
+  r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
+  r.physics.firstArenaContact=null;
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
   // acts like a ramp and can vault a fast spinning top over the barrier.
   // The two N/S pockets remain genuine ring-out openings; E/W are return-lane gates.
@@ -109,7 +112,7 @@ function makeEngine(tops,parts,callbacks){
    const lean=.025+(i%3)*.01;
    const body=r.physics.world.createRigidBody(R.RigidBodyDesc.dynamic()
      .setTranslation(x,.39,z).setRotation({x:Math.cos(a)*Math.sin(lean/2),y:0,z:Math.sin(a)*Math.sin(lean/2),w:Math.cos(lean/2)})
-     .setLinvel(Math.cos(direct)*launchSpeed,.18,Math.sin(direct)*launchSpeed)
+     .setLinvel(Math.cos(direct)*launchSpeed*(r.physics.openingPace?READ_OPENING_SCALE:1),.18,Math.sin(direct)*launchSpeed*(r.physics.openingPace?READ_OPENING_SCALE:1))
      .setAngvel(V(.6,spinRate,.6))
      .setLinearDamping(.18).setAngularDamping(.055).setCcdEnabled(true).setCanSleep(false));
    const events=R.ActiveEvents.COLLISION_EVENTS|R.ActiveEvents.CONTACT_FORCE_EVENTS;
@@ -152,7 +155,7 @@ function makeEngine(tops,parts,callbacks){
    contacts.push(tip);
    for(const c of contacts)r.physics.byCollider.set(c.handle,p.id);
    return {...p,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
-      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
+      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
@@ -174,8 +177,21 @@ function makeEngine(tops,parts,callbacks){
  }
  // RC1.29 observation only: exact body state in snapshot units, sampled before the charge impulse.
  function routeSample(r){return r.fighters.filter(f=>f.alive).map(f=>{const pos=f.body.translation(),v=f.body.linvel();return {id:f.id,x:pos.x*U,y:pos.z*U,vx:v.x*U,vy:v.z*U,rail:f.railTimer>0};});}
+ function endOpeningPace(r,reason){const o=r.physics?.openingPace;if(o?.active){o.active=false;o.reason=reason;o.endedAt=r.age;}}
+ function openingContact(r,c1,c2){const phy=r.physics,a=phy.byCollider.get(c1),b=phy.byCollider.get(c2);const barrier=c=>phy.pillarColliders.has(c)||phy.guardColliders.has(c)||phy.railColliders.has(c);if((a&&b&&a!==b)||((a||b)&&(barrier(c1)||barrier(c2)))){if(!phy.firstArenaContact)phy.firstArenaContact={at:r.age,kind:a&&b?'rival':'arena'};endOpeningPace(r,'contact');}}
+ function limitOpeningPace(r){const o=r.physics.openingPace;if(!o?.active)return;
+  // Shared progress, not an individual handicap; no velocity is ever added.
+  // Ease the ceiling as either top traverses the opening. End on contact/action,
+  // or by a short safety ramp if both remain near their launch points.
+  const travel=Math.max(...r.fighters.map(p=>{const pos=p.body.translation(),s=p.openingOrigin;return s?length(pos.x-s.x,pos.z-s.z):0;}));
+  const progress=clamp(Math.max(o.progress,(travel-.80)/1.15,(r.age-3)),0,1);o.progress=progress;
+  if(progress>=1){endOpeningPace(r,'travel');return;}
+  const ease=progress*progress*(3-2*progress);
+  for(const p of r.fighters){if(!p.alive)continue;const v=p.body.linvel(),speed=length(v.x,v.z),cap=p.launchStrength*(READ_OPENING_SCALE+(1-READ_OPENING_SCALE)*ease);if(speed>cap)p.body.setLinvel(V(v.x*cap/speed,v.y,v.z*cap/speed),true);}
+ }
  function charge(r,p,id,aim=null,requestedOverride=undefined){if(!p.alive||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
+  endOpeningPace(r,'charge');
   const a=p.body.translation(),b=q.body.translation(),vel=q.body.linvel();
   // Explicit human-only, one-shot compass impulse. No subsequent steering.
   const manualArena=r.arena==='colosseum'||r.arena==='vortex'&&r.players?.length===1&&r.bots===1;
@@ -201,7 +217,7 @@ function makeEngine(tops,parts,callbacks){
   callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y});return true;
  }
  function skill(r,p){if(!p.alive||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&q.id!==p.id);
-  p.cool=t.cd;p.skillCount++;
+  endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   switch(t.power){
    case 'blast':near(3.4,q=>burst(r,q,p,6.0,1.5));break;
@@ -373,6 +389,7 @@ function makeEngine(tops,parts,callbacks){
    b.applyTorqueImpulse(V(-w.x*.003*TICK,-w.y*decay*TICK,-w.z*.003*TICK),true);
   }
   // Capture approach velocity before the solver reverses it; hit feedback must follow contact, not separation.
+  limitOpeningPace(r);
   const preContact=new Map(r.fighters.filter(p=>p.alive).map(p=>[p.id,p.body.linvel()]));
   phy.world.step(phy.queue);
   for(const p of r.fighters){
@@ -382,6 +399,7 @@ function makeEngine(tops,parts,callbacks){
   }
   // Contact force events and real velocity impulses measured by Rapier.
   phy.queue.drainContactForceEvents(c=>{
+   openingContact(r,c.collider1(),c.collider2());
    const aid=phy.byCollider.get(c.collider1()),bid=phy.byCollider.get(c.collider2());
    if(!aid&&!bid)return;
    const fallingDebris=phy.debrisColliders.has(c.collider1())||phy.debrisColliders.has(c.collider2());
@@ -467,6 +485,7 @@ function makeEngine(tops,parts,callbacks){
   // angular energy and the force callback has already missed the approach.
   // This is presentation telemetry only: no impulses, contacts or state changes.
   phy.queue.drainCollisionEvents((c1,c2,started)=>{
+   if(started)openingContact(r,c1,c2);
    if(!started||r.arena!=='vortex')return;
    const pillar=phy.pillarColliders.get(c1)||phy.pillarColliders.get(c2);
    const id=phy.pillarColliders.has(c1)?phy.byCollider.get(c2):phy.byCollider.get(c1),p=r.fighters.find(f=>f.id===id);
@@ -548,6 +567,7 @@ function makeEngine(tops,parts,callbacks){
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
    geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
+   openingPace:r.physics?.openingPace?{...r.physics.openingPace}:null,
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
      const p=d.body.translation();return {id:d.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:d.r};
    }),
