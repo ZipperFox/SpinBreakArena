@@ -12,7 +12,7 @@ try{
  const p=await ctx.newPage();await p.bringToFront();const events=[],results=[],sent=[],ticks=[],acks=[];p.on('pageerror',e=>{if(!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(String(e));});
  p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)));}catch{}});ws.on('framereceived',f=>{try{const m=JSON.parse(String(f.payload));if(m.t==='event')events.push(m);if(m.t==='result')results.push(m);if(m.t==='tick')ticks.push(m);if(m.t==='charge_ack')acks.push(m);}catch{}});});
  const read=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta()),visual=()=>p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getState()),wait=(f,a,t=35000)=>p.waitForFunction(f,a,{timeout:t,polling:25}),tap=id=>p.locator(id).click({timeout:10000});
- const setDirection=async(old,next)=>{for(const k of keys[old]||[])await p.keyboard.up(k);for(const k of keys[next])await p.keyboard.down(k);};
+ const setDirection=async(old,next)=>{for(const n of [old,next])if(n!==null&&(!Number.isInteger(n)||n<0||n>7))throw new RangeError('Invalid compass direction: '+String(n));if(old!==null)for(const k of keys[old])await p.keyboard.up(k);if(next!==null)for(const k of keys[next])await p.keyboard.down(k);};
  await p.goto(url);await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&!document.getElementById('btnCreate').disabled);
  await tap('#overlayPlay');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
  await p.selectOption('#botCount','1');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');await p.selectOption('#cameraMode','arena');
