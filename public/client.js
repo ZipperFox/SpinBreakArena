@@ -514,15 +514,43 @@ function drawParticles(dt){for(let i=particles.length-1;i>=0;i--){const p=partic
 function drawWaves(dt){for(let i=shockwaves.length-1;i>=0;i--){const p=shockwaves[i];p.life-=dt;p.r+=dt*230;if(p.life<=0){shockwaves.splice(i,1);continue;}ctx.globalAlpha=clamp(p.life/p.max,0,1);ctx.strokeStyle=p.c;ctx.lineWidth=3;pathCircle(CX+p.x,CY+p.y,p.r);ctx.stroke();ctx.globalAlpha=1;}}
 const spinSamples=new Map();let spinRound=null,spinDrawn=[];
 function witnessFor(p,sim){const key=room?.code+':'+room?.round;if(key!==spinRound){spinSamples.clear();spinRound=key;}const w=window.SPINBREAK_SYNC.spinWitness(p,sim,spinSamples.get(p.id));spinSamples.set(p.id,w);return w;}
+// RC1.86: identity is material, not a targeting indicator. Scope to the
+// actual AI rotor in the ordinary Colosseum pair. Never recolor the player.
+function rotorIdentity(p,t){
+ if(!productDuel()||!p.bot||p.id===ownId||!ownId)return false;
+ const me=presentationState()?.fighters?.find(f=>f.id===ownId);
+ if(!me)return false;
+ if(me.top===p.top)return true;
+ const rgb=x=>/^#[0-9a-f]{6}$/i.test(x||'')?[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)):null;
+ const a=rgb(me.build?.paint||getTop(me.top)?.color),b=rgb(p.build?.paint||t.color);
+ return !!a&&!!b&&Math.hypot(...a.map((v,i)=>v-b[i]))<=90;
+}
+function identityEdge(r){
+ const edge=ctx.createLinearGradient(-r,-r,r,r);
+ edge.addColorStop(0,'#f2f4ef');edge.addColorStop(.28,'#b8d1d7');
+ edge.addColorStop(.55,'#869fa9');edge.addColorStop(.79,'#c6d9dc');edge.addColorStop(1,'#e7eeed');
+ return edge;
+}
+// Dark machined land and six pale inlaid pads: all inside the existing
+// face, same tilt and spin transform, no additional silhouette or glow.
+function drawIdentityPads(r){
+ ctx.save();ctx.lineCap='butt';
+ pathCircle(0,0,r*.53);ctx.strokeStyle='#18252b';ctx.lineWidth=r*.235;ctx.stroke();
+ for(let i=0;i<6;i++){
+  const a=i*TAU/6;ctx.beginPath();ctx.arc(0,0,r*.53,a+.12,a+.75);
+  ctx.strokeStyle='#dce9e7';ctx.lineWidth=r*.17;ctx.stroke();
+ }
+ ctx.restore();
+}
 function drawTop(p,t,tm,dt){
  if(p.launchPending)return;
- const ordinary=['colosseum','vortex'].includes(room?.arena),w=ordinary?witnessFor(p,presentationState()?.time):null;
+ const ordinary=['colosseum','vortex'].includes(room?.arena),w=ordinary?witnessFor(p,presentationState()?.time):null,identity=rotorIdentity(p,t);
  if(!p.alive){
   if(['colosseum','vortex'].includes(room?.arena)&&p.reason==='擊出場外')return;
   const x=CX+p.x,y=CY+p.y;
   ctx.save();ctx.globalAlpha=ordinary?.82:p.reason==='擊出場外'?.25:.42;ctx.translate(x,y);
   if(ordinary&&w){const a=w.axis,lean=Math.atan2(a[2],a[0]);ctx.rotate(lean);ctx.scale(Math.max(.22,Math.min(1,Math.abs(a[1]))),1);ctx.rotate(-lean);}else if(p.reason!=='擊出場外')ctx.scale(1,p.posture==='stopped'?.65:.36);
-  drawTopBody(0,0,22,ordinary?(p.build?.paint||t.color):p.posture==='stopped'?'#485159':t.color,ordinary?t.accent:p.posture==='stopped'?'#b9b7a3':t.accent,p.spinPhase||0,p.build,t.id,w);ctx.restore();if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:false,...w});return;
+  drawTopBody(0,0,22,ordinary?(p.build?.paint||t.color):p.posture==='stopped'?'#485159':t.color,ordinary?t.accent:p.posture==='stopped'?'#b9b7a3':t.accent,p.spinPhase||0,p.build,t.id,w,identity);ctx.restore();if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:false,...w,identity:identity?'steel-six-pad':null,paint:p.build?.paint||t.color});return;
  }let x=CX+p.x,y=CY+p.y;const col=p.build?.paint||t.color,acc=t.accent,ang=Number.isFinite(p.spinPhase)?p.spinPhase:0,r=22;const wobble=(p.wobble||0)/100; if(!['colosseum','vortex'].includes(room?.arena)){x+=Math.sin(tm*23)*wobble*3;y+=Math.cos(tm*27)*wobble*3;}let tr=trails[p.id]||(trails[p.id]=[]);const poseTime=presentationState()?.time;if(['colosseum','vortex'].includes(room?.arena)){const prev=tr.at(-1);if(prev&&(!Number.isFinite(poseTime)||poseTime<prev.t||poseTime-prev.t>.28||Math.hypot(p.x-prev.px,p.y-prev.py)>112))tr.length=0;if(Number.isFinite(poseTime)&&(!tr.length||poseTime-tr.at(-1).t>.035)&&(!tr.length||Math.hypot(p.x-tr.at(-1).px,p.y-tr.at(-1).py)>1.8))tr.push({x:CX+p.x,y:CY+p.y,px:p.x,py:p.y,t:poseTime});while(tr.length&&poseTime-tr[0].t>.28)tr.shift();}else tr.push({x,y,alpha:1});if(tr.length>15)tr.shift();if(tr.length>1){ctx.save();ctx.lineCap='round';for(let i=1;i<tr.length;i++){ctx.strokeStyle=color(col,i/tr.length*(['colosseum','vortex'].includes(room?.arena)?.25:.35));ctx.lineWidth=['colosseum','vortex'].includes(room?.arena)?1+i/tr.length*3:2+i/tr.length*7;ctx.beginPath();ctx.moveTo(tr[i-1].x,tr[i-1].y);ctx.lineTo(tr[i].x,tr[i].y);ctx.stroke();}ctx.restore();}
  if(!['colosseum','vortex'].includes(room?.arena)&&p.boost&&Math.random()<.28)spawnBurst(p.x,p.y,col,2,40);
  if(p.phase&&!['colosseum','vortex'].includes(room?.arena)){ctx.save();ctx.globalAlpha=.33;drawTopBody(x-17,y+10,r,col,acc,ang-.4);drawTopBody(x+18,y-8,r,col,acc,ang+.4);ctx.restore();}
@@ -542,8 +570,8 @@ function drawTop(p,t,tm,dt){
  // The visible thickness follows the measured axis, not a cosmetic wobble oscillator.
  if(ordinary&&Math.hypot(a[0],a[2])>.20){const sx=-a[0]*8,sy=-a[2]*8;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#303c43','#9da9a9',ang,p.build,t.id);ctx.restore();}
  ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);
- drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w);
- if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w,windupVisible:tell});
+ drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w,identity);
+ if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w,windupVisible:tell,identity:identity?'steel-six-pad':null,paint:p.build?.paint||t.color});
  if(a[1]<0){ctx.fillStyle='#252c30';pathCircle(0,0,8);ctx.fill();ctx.fillStyle='#b9b7a3';pathCircle(0,0,3);ctx.fill();}
  ctx.restore();
  // fighter callout
@@ -552,19 +580,19 @@ function drawTop(p,t,tm,dt){
  if(p.cool===0){ctx.fillStyle=color(acc,.8);ctx.fillRect(x-13,y+30,26,3);}else{ctx.fillStyle='#101a2b';ctx.fillRect(x-13,y+30,26,3);ctx.fillStyle=color(col,.8);ctx.fillRect(x-13,y+30,26*clamp(1-p.cool/(t.cd||10),0,1),3);}
 }
 // Four representative attack-ring silhouettes, independent of ratchet teeth.
-function drawColosseumRotor(x,y,r,col,acc,ang,build,id,w){
+function drawColosseumRotor(x,y,r,col,acc,ang,build,id,w,identity=false){
  const styles={phoenix:{lobes:3,root:.70,tip:1.27,land:.72,segments:3},solar:{lobes:5,root:1.01,tip:1.11,land:.83,segments:0},glacier:{lobes:8,root:1.03,tip:1.14,land:.89,segments:0},leviathan:{lobes:6,root:.79,tip:1.20,land:.68,segments:6}};
  const s=styles[id];if(!s)return false;
  ctx.save();ctx.translate(x,y);ctx.rotate(ang);
  const contour=(factor=1)=>{ctx.beginPath();for(let i=0;i<=144;i++){const a=i*TAU/144,u=(a*s.lobes/TAU)%1;let p=id==='phoenix'?(u<.72?u/.72:(1-u)/.28):id==='glacier'?Math.pow(Math.sin(Math.PI*u),.45):Math.sin(Math.PI*u)**(id==='leviathan'?.72:1.8);p=Math.max(0,p);const rr=r*factor*(s.root+(s.tip-s.root)*p);if(i)ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);else ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);}ctx.closePath();};
  contour();ctx.fillStyle='#11191e';ctx.fill();ctx.strokeStyle='#10171a';ctx.lineWidth=productDuel()?1.5:3;ctx.stroke();
- contour(.94);if(productDuel()){const edge=ctx.createLinearGradient(-r,-r,r,r);edge.addColorStop(0,'#e5e9e1');edge.addColorStop(.24,'#b0b9b7');edge.addColorStop(.55,'#707e82');edge.addColorStop(.78,'#a6b4b4');edge.addColorStop(1,'#e0d4bb');ctx.fillStyle=edge;}else ctx.fillStyle='#a5b0b1';ctx.fill();contour(.83);ctx.fillStyle=col;ctx.fill();
+ contour(.94);if(productDuel()){const edge=ctx.createLinearGradient(-r,-r,r,r);edge.addColorStop(0,'#e5e9e1');edge.addColorStop(.24,'#b0b9b7');edge.addColorStop(.55,'#707e82');edge.addColorStop(.78,'#a6b4b4');edge.addColorStop(1,'#e0d4bb');ctx.fillStyle=identity?identityEdge(r):edge;}else ctx.fillStyle='#a5b0b1';ctx.fill();contour(.83);ctx.fillStyle=col;ctx.fill();
  // Distinct radial masses remain recognizable even when rotational phase blurs.
  pathCircle(0,0,r*s.land);ctx.fillStyle='#202a30';ctx.fill();
  if(id==='solar'){pathCircle(0,0,r*.76);ctx.strokeStyle=acc;ctx.lineWidth=r*.23;ctx.stroke();pathCircle(0,0,r*.38);ctx.fillStyle=col;ctx.fill();}
  else if(id==='glacier'){pathCircle(0,0,r*.89);ctx.strokeStyle='#c7d0ce';ctx.lineWidth=r*.18;ctx.stroke();pathCircle(0,0,r*.53);ctx.strokeStyle='#64787c';ctx.lineWidth=r*.15;ctx.stroke();}
  else {for(let i=0;i<s.segments;i++){const a=i*TAU/s.segments;ctx.beginPath();ctx.arc(0,0,r*(id==='phoenix'?.82:.91),a+.13,a+TAU/s.segments-(id==='phoenix'?.47:.29));ctx.strokeStyle=id==='phoenix'?acc:'#bccdca';ctx.lineWidth=r*(id==='phoenix'?.19:.15);ctx.stroke();}pathCircle(0,0,r*.43);ctx.strokeStyle=id==='leviathan'?col:acc;ctx.lineWidth=r*.13;ctx.stroke();}
- drawSpinEtch(r,id,w);pathCircle(0,0,r*.20);ctx.fillStyle='#10181b';ctx.fill();pathCircle(0,0,r*.105);ctx.fillStyle='#c3c9c4';ctx.fill();
+ drawSpinEtch(r,id,w);if(identity)drawIdentityPads(r);pathCircle(0,0,r*.20);ctx.fillStyle='#10181b';ctx.fill();pathCircle(0,0,r*.105);ctx.fillStyle='#c3c9c4';ctx.fill();
  ctx.restore();return true;
 }
 // Off-centre machined notch, attached to the same transform as the rotor.
@@ -576,12 +604,12 @@ function drawSpinEtch(r,id,w){
  ctx.beginPath();ctx.arc(0,0,rad,from,to);ctx.strokeStyle='#10191f';ctx.lineWidth=r*.23;ctx.stroke();
  ctx.beginPath();ctx.arc(0,0,rad+r*.066,from,to);ctx.strokeStyle='#d4d9cf';ctx.lineWidth=r*.085;ctx.stroke();ctx.restore();
 }
-function drawTopBody(x,y,r,col,acc,ang,build,id,w){if((room?.arena||'colosseum')==='colosseum'&&drawColosseumRotor(x,y,r,col,acc,ang,build,id,w))return;ctx.save();ctx.translate(x,y);ctx.rotate(ang);ctx.shadowColor='#000';ctx.shadowBlur=3;ctx.fillStyle='#202a30';pathCircle(0,3,r+3);ctx.fill();ctx.shadowBlur=0;
+function drawTopBody(x,y,r,col,acc,ang,build,id,w,identity=false){if((room?.arena||'colosseum')==='colosseum'&&drawColosseumRotor(x,y,r,col,acc,ang,build,id,w,identity))return;ctx.save();ctx.translate(x,y);ctx.rotate(ang);ctx.shadowColor='#000';ctx.shadowBlur=3;ctx.fillStyle='#202a30';pathCircle(0,3,r+3);ctx.fill();ctx.shadowBlur=0;
  // Cutting teeth and outer chassis
  const teeth=Math.max(2,Math.min(9,+(parts.ratchets.find(x=>x.id===build?.ratchet)?.gear||5)));for(let i=0;i<teeth;i++){const a=i*TAU/teeth;ctx.save();ctx.rotate(a);ctx.fillStyle=i%2?col:acc;ctx.beginPath();ctx.moveTo(r-2,-6);ctx.lineTo(r+7,-5);ctx.lineTo(r+5,5);ctx.lineTo(r-2,6);ctx.closePath();ctx.fill();if(productDuel()){ctx.strokeStyle='#182124';ctx.lineWidth=1;ctx.stroke();ctx.beginPath();ctx.moveTo(r+5.8,-4);ctx.lineTo(r+4,4);ctx.strokeStyle='#c9d4d3';ctx.lineWidth=1.2;ctx.stroke();}ctx.restore();}
- const g=ctx.createRadialGradient(-6,-7,1,0,0,r);g.addColorStop(0,acc);g.addColorStop(.32,col);g.addColorStop(.55,'#1b2741');g.addColorStop(.82,col);g.addColorStop(1,'#0d1528');ctx.fillStyle=g;pathCircle(0,0,r);ctx.fill();ctx.strokeStyle=acc;ctx.lineWidth=2;pathCircle(0,0,r-2);ctx.stroke();if(productDuel()){const edge=ctx.createLinearGradient(-r,-r,r,r);edge.addColorStop(0,'#eef1e9');edge.addColorStop(.55,'#75868a');edge.addColorStop(1,'#d3dedb');ctx.strokeStyle=edge;ctx.lineWidth=1.4;pathCircle(0,0,r-1);ctx.stroke();}ctx.strokeStyle='#dceef0aa';ctx.lineWidth=1;pathCircle(0,0,r-8);ctx.stroke();
+ const g=ctx.createRadialGradient(-6,-7,1,0,0,r);g.addColorStop(0,acc);g.addColorStop(.32,col);g.addColorStop(.55,'#1b2741');g.addColorStop(.82,col);g.addColorStop(1,'#0d1528');ctx.fillStyle=g;pathCircle(0,0,r);ctx.fill();ctx.strokeStyle=acc;ctx.lineWidth=2;pathCircle(0,0,r-2);ctx.stroke();if(productDuel()){const edge=ctx.createLinearGradient(-r,-r,r,r);edge.addColorStop(0,'#eef1e9');edge.addColorStop(.55,'#75868a');edge.addColorStop(1,'#d3dedb');ctx.strokeStyle=identity?identityEdge(r):edge;ctx.lineWidth=1.4;pathCircle(0,0,r-1);ctx.stroke();}ctx.strokeStyle='#dceef0aa';ctx.lineWidth=1;pathCircle(0,0,r-8);ctx.stroke();
  for(let i=0;i<5;i++){const a=i*TAU/5;ctx.save();ctx.rotate(a);ctx.fillStyle=acc;ctx.beginPath();ctx.moveTo(-3,-8);ctx.lineTo(0,-17);ctx.lineTo(5,-8);ctx.closePath();ctx.fill();ctx.restore();}
- ctx.fillStyle='#16253a';pathCircle(0,0,8);ctx.fill();const bitId=build?.bit||'taper';ctx.fillStyle=bitId==='gear'?'#8ef5ff':bitId==='rubber'?'#ffbb66':acc;if(bitId==='needle'){ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(8,5);ctx.lineTo(-8,5);ctx.closePath();ctx.fill();}else if(bitId==='flat'||bitId==='rush'){ctx.fillRect(-6,-6,12,12);}else{pathCircle(0,0,bitId==='ball'?6.6:5.3);ctx.fill();}glowCircle(0,0,2.3,'#fff8e8',5);drawSpinEtch(r,id,w);ctx.restore();}
+ ctx.fillStyle='#16253a';pathCircle(0,0,8);ctx.fill();const bitId=build?.bit||'taper';ctx.fillStyle=bitId==='gear'?'#8ef5ff':bitId==='rubber'?'#ffbb66':acc;if(bitId==='needle'){ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(8,5);ctx.lineTo(-8,5);ctx.closePath();ctx.fill();}else if(bitId==='flat'||bitId==='rush'){ctx.fillRect(-6,-6,12,12);}else{pathCircle(0,0,bitId==='ball'?6.6:5.3);ctx.fill();}glowCircle(0,0,2.3,'#fff8e8',5);drawSpinEtch(r,id,w);if(identity)drawIdentityPads(r);ctx.restore();}
 function introDuel(t){const top=getTop(selected)||getTop('phoenix'),rival=tops.find(p=>p.id==='raptor'&&p.id!==top?.id)||tops.find(p=>p.id!==top?.id);if(!top||!rival)return;drawTopBody(CX-74,CY+40,22,build.paint||top.color,top.accent,.35,build,top.id);drawTopBody(CX+74,CY-22,22,rival.color,rival.accent,1.1,{ratchet:'wide7',bit:'taper',core:'alloy'},rival.id);}
 function frame(now){if(window.SPIN3D_READY){requestAnimationFrame(frame);return;}if(closeDuelTimeline()){frameVisual=presentationState();frameSampling=true;}showSyncedEvents();const dt=clamp((now-renderLast)/1000,0,.055);renderLast=now;playTime+=dt;canvasResize();ctx.save();ctx.setTransform(scale,0,0,scale,0,0);ctx.clearRect(0,0,W,H);const offs=shake>0?(Math.random()-.5)*shake:0;ctx.translate(offs,offs*.7);shake=Math.max(0,shake-dt*24);bg(playTime);drawArena(playTime,room?.arena||'colosseum',presentationState()?.radius||235,presentationState()?.time||0);drawGeometry(presentationState()?.geometry||null,presentationState()?.radius||235,playTime);
  const visual=presentationState();spinDrawn=[];if(visual?.fighters&&(room?.status==='playing'||room?.status==='results')){const ids=new Set();for(const p of visual.fighters){ids.add(p.id);let v=vis[p.id];if(!v){v=vis[p.id]={x:p.x,y:p.y};}v.x=p.x;v.y=p.y;const t=getTop(p.top);if(t)drawTop({...p,x:v.x,y:v.y},t,playTime,dt);}

@@ -304,19 +304,19 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:public/sync.js > /tmp/rc185-original-sync.js
-          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:public/client.js > /tmp/rc185-original-client.js
-          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:physics3d.js | cmp - physics3d.js
-          node test_sync.js
+          git show 2a585829268232a6299ee076a1fd69fff442d5ac:public/client.js > /tmp/rc186-original-client.js
+          for f in physics3d.js public/sync.js public/combat-readability.js public/arena3d.js; do git show 2a585829268232a6299ee076a1fd69fff442d5ac:$f | cmp - "$f"; done
           node --check public/client.js
+          node --check labs/forge-zero/scripts/verify-rotor-identity.mjs
+          node --check labs/forge-zero/scripts/rc186-identity-preload.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-duel-timeline.mjs
+      - run: node labs/forge-zero/scripts/verify-rotor-identity.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc185-duel-timeline-normal-speed
-          path: captures-nextgen/duel-timeline/
+          name: rc186-rotor-identity-normal-speed
+          path: captures-nextgen/rotor-identity/
           retention-days: 7
