@@ -1,5 +1,4 @@
 'use strict';
-const STEER=require('./short-steer.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -231,7 +230,6 @@ function makeEngine(tops,parts,callbacks){
    if(routeObservation)routeObservation.turn={limitDeg:60,appliedDeg:turn.turn*180/Math.PI,deltaV:turn.delta*U,budget:strength*U,beforeSpeed:length(v.x,v.z)*U,afterSpeed:length(turn.x,turn.z)*U};
   }else p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
-  if(r.shortScore&&!p.bot)STEER.cancel(p,r.age);
   p.chargeCd=4.0;p.chargeUntil=r.age+.75;p.chargeCount++;
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · 極限衝鋒！`,p.id,Math.round(strength*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
@@ -432,7 +430,6 @@ function makeEngine(tops,parts,callbacks){
    if(r.arena==='tempest')b.applyImpulse(V(-pos.z*.002,0,pos.x*.002),true);
    if(r.arena==='volcano'&&r.age%8>6&&r.age%8<7&&Math.abs(pos.x)<2) b.applyImpulse(V(.045,.06,.025),true);
    const speed=length(v.x,v.z),max=15;if(speed>max){const s=max/speed;b.setLinvel(V(v.x*s,v.y,v.z*s),true);}
-   if(r.shortScore&&!p.bot)STEER.step(p,r.age,TICK);
    const decay=(.005+(p.bladeUntil>r.age?.002:0)+Math.max(0,1-st.stamina*.11)*.003)*st.drain;
    b.applyTorqueImpulse(V(-w.x*.003*TICK,-w.y*decay*TICK,-w.z*.003*TICK),true);
   }
@@ -658,7 +655,7 @@ function makeEngine(tops,parts,callbacks){
    fighters:r.fighters.map(p=>{if(p.alive)sync(p);return {id:p.id,name:p.name,top:p.top,build:p.build,bot:p.bot,
     x:+p.x.toFixed(2),y:+p.y.toFixed(2),h:+(p.h||0).toFixed(2),q:p.q,spinPhase:+(p.visualPhase||0).toFixed(4),vx:p.launchPending?0:Math.round(p.vx),vy:p.launchPending?0:Math.round(p.vy),
     ...(p.launchPending?{launchPending:true,launchDeadline:OBSERVE_LAUNCH_SECONDS}:p.launchedAt!==undefined?{launchedAt:p.launchedAt}:{}),
-    ...(r.shortScore&&!p.bot?{steer:STEER.snapshot(p)}:{}),spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
+    spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,

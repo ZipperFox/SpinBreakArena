@@ -128,13 +128,7 @@ const manualCharge=()=>!!room&&!room.practice&&(room.arena==='colosseum'||manual
 const aimKeys=new Set(),aimMap={arrowright:[1,0],d:[1,0],arrowleft:[-1,0],a:[-1,0],arrowup:[0,-1],w:[0,-1],arrowdown:[0,1],s:[0,1]};let aimTouch=null,chargeGesture=null,suppressChargeClick=0;
 const compass=(x,y)=>Math.hypot(x,y)>.1?(Math.round(Math.atan2(y,x)/(Math.PI/4))+8)%8:null;
 function aimSelection(){if(aimTouch!==null)return aimTouch;let x=0,y=0;for(const k of aimKeys){x+=aimMap[k][0];y+=aimMap[k][1];}return compass(x,y);}
-let steerSent=0,steerTouch=0,steerSuppressed=false;
-const steerMode=()=>!!room?.shortMode&&room.status==='playing';
-function steerDirection(){if(steerTouch)return steerTouch;return Number(aimKeys.has('arrowright')||aimKeys.has('d'))-Number(aimKeys.has('arrowleft')||aimKeys.has('a'));}
-function updateSteer(force=false){const d=steerMode()&&!document.hidden&&document.hasFocus()&&!steerSuppressed?steerDirection():0;if(d!==steerSent||force&&d){steerSent=d;if(room?.shortMode)send({t:'steer',round:room.round,dir:d});}}
-function releaseSteer(){steerTouch=0;steerSuppressed=true;updateSteer();}
-const clearAim=()=>{releaseSteer();aimKeys.clear();aimTouch=null;chargeGesture=null;steerSuppressed=false;};
-setInterval(()=>updateSteer(true),80);
+const clearAim=()=>{aimKeys.clear();aimTouch=null;chargeGesture=null;};
 window.addEventListener('blur',clearAim);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAim();});
 window.SPINBREAK_3D_BRIDGE={getMeta:()=>({latest,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection()}),getState:()=>{const visual=presentationState();showSyncedEvents();return {latest:visual,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection()};},setTarget:id=>{if(latest?.fighters?.some(p=>p.id===id&&p.alive&&id!==ownId)){targetId=id;reportPracticeTarget(id);notify('鎖定 '+latest.fighters.find(p=>p.id===id).name);updateChargeUI();}}};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -152,7 +146,7 @@ function network(){
  ws=sock;
  connectTimer=setTimeout(()=>{if(ws===sock&&sock.readyState===WebSocket.CONNECTING){bootUpdate({network:'offline',detail:'伺服器握手逾時，正在自動重試。'});sock.close();}},10000);
  sock.onopen=()=>{if(ws!==sock)return;clearTimeout(connectTimer);status='online';everConnected=true;lastServerSeen=Date.now();netUI();bootUpdate({network:'socket',detail:'WebSocket 已連線，等待陀螺及零件資料。'});send({t:'ping',sentAt:Date.now()});helloTimer=setTimeout(()=>{if(ws!==sock||helloSocket===sock)return;bootUpdate({detail:'伺服器未送達陀螺資料，重新請求選單。'});send({t:'catalog'});helloTimer=setTimeout(()=>{if(ws===sock&&helloSocket!==sock){bootUpdate({detail:'陀螺資料仍未到達，正在重連。'});sock.close();}},5000);},3500);};
- sock.onclose=()=>{if(ws!==sock)return;clearAim();clearTimeout(helloTimer);clearTimeout(connectTimer);status='offline';clearRematch();renderLobby();netUI();bootUpdate({network:'offline',detail:'伺服器連線已中斷，正在重試。'});if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
+ sock.onclose=()=>{if(ws!==sock)return;clearTimeout(helloTimer);clearTimeout(connectTimer);status='offline';clearRematch();renderLobby();netUI();bootUpdate({network:'offline',detail:'伺服器連線已中斷，正在重試。'});if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
  else if(!everConnected)showMsg('伺服器啟動中，正在自動重試…','error');
  reconnectTimer=setTimeout(network,2300);
  };
@@ -174,7 +168,7 @@ function onMessage(m){switch(m.t){
  if(room.practice){hideOverlay();}else if(room.status==='lobby'){showOverlay(m.resumed?'歡迎回到競技場！':'集結！準備開戰','分享邀請連結給朋友，所有玩家選好陀螺後由房主開戰',room.host===ownId?'開始戰鬥':'等待房主開始',()=>room?.host===ownId?(productDuel()?els.btnStart.click():send({t:'start'})):notify('等待房主開始戰鬥'));}
  else if(room.status==='playing')hideOverlay();else if(room.status==='results'){gameOverShown=false;showResults(room.results);}
  showMsg((m.resumed?'已恢復連線：':'已進入房間：')+room.code,'success');return;
- case 'room':{const oldStatus=room?.status,oldRound=room?.round,wasPractice=!!room?.practice;room=m.room;if(room.status!=='playing')clearAim();if(rematchPending&&room.status!=='results')clearRematch();if(wasPractice||room.practice){practiceBusy(false);syncPracticeMember();}if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}if(room.status==='playing'&&oldRound!==room.round){const mine=room.players.find(p=>p.id===ownId);if(mine?.launch){launch={...mine.launch};syncGarageControls();}clearAim();timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;targetId=null;lastRail=false;railReadyAt=null;lessonAttempt=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}renderLobby();if(room.status==='playing')hideOverlay();else if(wasPractice&&!room.practice)showOverlay('準備正式對戰','保留練習配裝與發射設定；三 AI、關閉異變。','開始戰鬥',()=>els.btnStart.click());else if(oldStatus==='results'&&room.status==='lobby'&&!room.practice){clearTimeout(resultTimer);gameOverShown=false;showOverlay('再戰準備','房間、配裝及發射設定已保留。','開始下一局',()=>els.btnStart.click());}return;}
+ case 'room':{const oldStatus=room?.status,oldRound=room?.round,wasPractice=!!room?.practice;room=m.room;if(rematchPending&&room.status!=='results')clearRematch();if(wasPractice||room.practice){practiceBusy(false);syncPracticeMember();}if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}if(room.status==='playing'&&oldRound!==room.round){const mine=room.players.find(p=>p.id===ownId);if(mine?.launch){launch={...mine.launch};syncGarageControls();}clearAim();timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;targetId=null;lastRail=false;railReadyAt=null;lessonAttempt=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}renderLobby();if(room.status==='playing')hideOverlay();else if(wasPractice&&!room.practice)showOverlay('準備正式對戰','保留練習配裝與發射設定；三 AI、關閉異變。','開始戰鬥',()=>els.btnStart.click());else if(oldStatus==='results'&&room.status==='lobby'&&!room.practice){clearTimeout(resultTimer);gameOverShown=false;showOverlay('再戰準備','房間、配裝及發射設定已保留。','開始下一局',()=>els.btnStart.click());}return;}
  case 'tick':timeline.setLowLatency(closeDuelTimeline());if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){const first=lastHudUpdate===-Infinity;refreshBattleHUD();if(first)entryBounds('entry-first-tick-hud');}}}return;
  case 'charge_ack':if(room?.code===m.code&&room?.round===m.round){if(railPrepRequest?.id===m.requestId){if(m.prepared)railPrepRequest.until=m.expiresAt;else railPrepRequest=null;}chargeStatus({...m,status:m.prepared?'prepared':m.cancelled?'cancelled':m.accepted?'accepted':'rejected'});}return;
  case 'event':if(m.kind==='start'){handleEvent(m);return;}if(Number.isFinite(m.at)&&Number.isFinite(m.round)){pendingEvents.push({...m,receivedAt:Date.now()});}else handleEvent(m);return;
@@ -401,17 +395,17 @@ function updateChargeUI(){
 window.addEventListener('keydown',e=>{
  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
  const k=e.key.toLowerCase();
- if(room?.status==='playing'&&manualCharge()&&aimMap[k]){e.preventDefault();aimKeys.add(k);if(steerMode()&&!e.repeat)updateSteer();return;}
+ if(room?.status==='playing'&&manualCharge()&&aimMap[k]){e.preventDefault();aimKeys.add(k);return;}
  if(room?.status==='playing'&&[' ','j','k','tab'].includes(k)){e.preventDefault();if(e.repeat)return;
- if(k===' '){if(steerMode())releaseSteer();sendAction('charge');}else if(k==='tab')selectNextTarget();else if(k==='k')sendAction('counter');else sendAction('burst');}
+ if(k===' ')sendAction('charge');else if(k==='tab')selectNextTarget();else if(k==='k')sendAction('counter');else sendAction('burst');}
 });
-window.addEventListener('keyup',e=>{aimKeys.delete(e.key.toLowerCase());if(!steerDirection())steerSuppressed=false;if(steerMode())updateSteer();});
+window.addEventListener('keyup',e=>aimKeys.delete(e.key.toLowerCase()));
 // Touch uses the existing charge control: tap direct, drag and release a compass cut.
 const guard=els.touchGuard;
 guard.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||room?.status!=='playing'||!manualCharge()||guard.disabled)return;chargeGesture={id:e.pointerId,x:e.clientX,y:e.clientY};aimTouch=null;guard.setPointerCapture?.(e.pointerId);});
-guard.addEventListener('pointermove',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y;aimTouch=Math.hypot(x,y)>=14?compass(x,y):null;if(steerMode()&&(chargeGesture.steering||Math.abs(x)>=14&&Math.abs(x)>Math.abs(y)*1.3)){chargeGesture.steering=true;steerSuppressed=false;steerTouch=Math.abs(x)>=14?Math.sign(x):0;updateSteer();}});
-guard.addEventListener('pointerup',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y,choice=Math.hypot(x,y)>=14?compass(x,y):null;const wasSteering=chargeGesture.steering;chargeGesture=null;aimTouch=null;suppressChargeClick=performance.now()+500;if(wasSteering){steerTouch=0;updateSteer();steerSuppressed=false;return;}sendAction('charge',choice);});
-for(const ev of ['pointercancel','lostpointercapture'])guard.addEventListener(ev,e=>{if(chargeGesture?.id===e.pointerId){chargeGesture=null;aimTouch=null;steerTouch=0;updateSteer();}});
+guard.addEventListener('pointermove',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y;aimTouch=Math.hypot(x,y)>=14?compass(x,y):null;});
+guard.addEventListener('pointerup',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y,choice=Math.hypot(x,y)>=14?compass(x,y):null;chargeGesture=null;aimTouch=null;suppressChargeClick=performance.now()+500;sendAction('charge',choice);});
+for(const ev of ['pointercancel','lostpointercapture'])guard.addEventListener(ev,e=>{if(chargeGesture?.id===e.pointerId){chargeGesture=null;aimTouch=null;}});
 guard.addEventListener('click',()=>{if(performance.now()>=suppressChargeClick)sendAction('charge');});els.touchCounter.addEventListener('click',()=>sendAction('counter'));
 els.touchBurst.addEventListener('click',()=>sendAction('burst'));
 els.touchTarget.addEventListener('click',selectNextTarget);
