@@ -225,7 +225,7 @@ function witnessDuel(e){
   else{kind='normal';phrase='碰撞｜兩顆陀螺接觸後改變滑行方向。';}
  }
  if(e.kind==='ko'){kind='exit';phrase=e.gateConfirmed===true?n(e.id)+'穿過'+(e.y<0?'北':'南')+'側出界口，遭淘汰。':e.reason==='擊出場外'?n(e.id)+'離開競技場，遭淘汰。':n(e.id)+'因'+(e.reason||'淘汰')+'結束對戰。';}
- if(kind){duelWitness[kind]=phrase;const el=$('duelCause');el.textContent=phrase;}
+ if(kind){if(kind!=='return')duelWitness[kind]=phrase;else if(!duelWitness.return||(e.id===ownId&&duelWitness.returnActor!==ownId)){duelWitness.return=phrase;duelWitness.returnActor=e.id;}const el=$('duelCause');el.textContent=phrase;}
  return phrase;
 }
 function syncProductDuel(){
