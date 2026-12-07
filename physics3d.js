@@ -50,7 +50,6 @@ const PLACES={
  eclipse:[[-2.5,0,.44],[2.5,0,.44]],
 };
 const OBSERVE_LAUNCH_SECONDS=2;
-const RECOVERY={cost:3,retain:.40,window:1.2,minOutward:1.5,minRadius:1.25,maxRadius:5.1};
 function makeEngine(tops,parts,callbacks){
  const topBy=Object.fromEntries(tops.map(t=>[t.id,t]));
  const rats=Object.fromEntries(parts.ratchets.map(t=>[t.id,t]));
@@ -70,8 +69,10 @@ function makeEngine(tops,parts,callbacks){
   // Solver stabilization and accurate fast impact collision.
   world.numSolverIterations=10;
   r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),pillarColliders:new Map(),pillarTimes:new Map(),rails:[],pillars};
+  if(typeof callbacks.diagnostic==='function')r.physics.trace={step:0,actors:new Map(),fixed:[]};
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
+  r.physics.trace?.fixed.push({label:'floor',col:r.physics.floor});
   r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
   r.physics.firstArenaContact=null;
   r.physics.firstDuelAttack=!r.practice&&r.duelExchange===true&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&['colosseum','vortex'].includes(r.arena)?{phase:'waiting',deadline:12}:null;
@@ -86,7 +87,7 @@ function makeEngine(tops,parts,callbacks){
    const guard=fixed(r,R.ColliderDesc.cylinder(1.68,.225),5.75*Math.cos(a),1.50,5.75*Math.sin(a),.58,.10);
    r.physics.guardColliders.add(guard.handle);
   }
-  for(const [x,z,rad] of r.physics.pillars){const c=fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,.86,.27);if(r.arena==='vortex'){c.setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);r.physics.pillarColliders.set(c.handle,{x,z,rad});}}
+  for(const [x,z,rad] of r.physics.pillars){const c=fixed(r,R.ColliderDesc.cylinder(.35,rad),x,.38,z,.86,.27);if(r.physics.trace)r.physics.trace.fixed.push({label:z<0?'north-pillar':'south-pillar',col:c,center:[x,.38,z]});if(r.arena==='vortex'){c.setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);r.physics.pillarColliders.set(c.handle,{x,z,rad});}}
   // The return lanes also have genuinely tall outer walls so fast tops cannot
   // jump their low spherical bumpers or escape the outer lane at speed.
   for(const side of [-1,1])for(let i=0;i<22;i++){
@@ -157,13 +158,14 @@ function makeEngine(tops,parts,callbacks){
      .setTranslation(0,-.25,0).setDensity(st.mass*.7).setFriction(.40*st.grip).setRestitution(.18),body);
    contacts.push(tip);
    for(const c of contacts)r.physics.byCollider.set(c.handle,p.id);
+   if(r.physics.trace){const names=['rim','core',...Array.from({length:shape.lobes},(_,j)=>'blade-'+j),'ratchet',...Array.from({length:ratchetCount},(_,j)=>'tooth-'+j),'tip'];r.physics.trace.actors.set(p.id,contacts.map((col,i)=>({col,label:p.id+':'+names[i]})));}
    // The reserved launcher is not a combat body until release. The ordinary
    // spawn, initial velocities, collider and spin are identical on release.
    const launchPending=!!(!p.bot&&!r.practice&&!r.duelExchange&&r.launchObserve&&r.arena==='colosseum'&&membersCount===2&&members.filter(f=>!f.bot).length===1&&members.filter(f=>f.bot).length===1);
    const launchState=launchPending?{v:body.linvel(),w:body.angvel()}:null;
    if(launchPending){body.setEnabled(false);}
    return {...p,launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
-      supportColliders:contacts.slice(0,-1),recoveryTip:tip,posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
+      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
@@ -181,29 +183,6 @@ function makeEngine(tops,parts,callbacks){
   p.physicalSpin=clamp(topSpin/p.initialSpin*100,0,105);
   p.spin=clamp(p.spinEnergy,0,100);
   p.wobble=clamp(Math.acos(clamp(ax.y,-1,1))*100/1.2,0,100);
- }
- // Single optional brake, available only after the first real heavy collision.
- // Keep tangential and vertical velocity unchanged. No position, angular
- // pose, collider, opponent, damage, steering or KO changes.
- function recoveryMode(r){return !r.practice&&r.arena==='colosseum'&&r.players?.length===1&&r.bots===1&&r.recoveryTest===true&&!r.launchObserve&&!r.duelExchange;}
- function recoveryStatus(r,p){
-  if(!recoveryMode(r)||p.bot||!p.alive||p.launchPending||p.fallen||p.posture==='tumbling'||p.railTimer>0||p.spinEnergy<13||p.stunUntil>r.age||p.recoveryUsed||!p.recoveryFirst||p.recoveryFirst.closed||r.age-p.recoveryFirst.at>RECOVERY.window)return null;
-  const b=p.body,pos=b.translation(),vel=b.linvel(),radius=length(pos.x,pos.z);if(radius<RECOVERY.minRadius||radius>=RECOVERY.maxRadius||pos.y<0)return null;
-  const nx=pos.x/radius,nz=pos.z/radius,outward=vel.x*nx+vel.z*nz;
-  if(outward<RECOVERY.minOutward)return null;
-  return {pos,vel,radius,nx,nz,outward};
- }
- function recover(r,p){
-  if(r.status!=='playing'||!p)return false;
-  const a=recoveryStatus(r,p);if(!a)return false;
-  const {pos,vel,nx,nz,outward}=a,delta=outward*(1-RECOVERY.retain),b=p.body,spinBefore=p.spinEnergy;
-  // Friction accent is authorized by the actual tip/support floor manifold.
-  let grounded=false;for(const col of [...p.supportColliders,p.recoveryTip]){if(!col)continue;r.physics.world.contactPair(col,r.physics.floor,m=>{for(let i=0;i<m.numSolverContacts();i++)if(m.solverContactDist(i)<=.012)grounded=true;});}
-  b.setLinvel(V(vel.x-delta*nx,vel.y,vel.z-delta*nz),true);
-  p.recoveryUsed=true;p.recoveryFirst.closed=true;p.spinEnergy=Math.max(0,spinBefore-RECOVERY.cost);
-  const after=b.linvel(),post=b.translation();
-  callbacks.event(r,'recover',p.name+' · 收勢',p.id,0,{x:pos.x*U,y:pos.z*U,dx:nx,dz:nz,grounded,firstHeavyAt:p.recoveryFirst.at,before:[vel.x,vel.y,vel.z],after:[after.x,after.y,after.z],positionBefore:[pos.x,pos.y,pos.z],positionAfter:[post.x,post.y,post.z],outwardBefore:outward,outwardAfter:after.x*nx+after.z*nz,spinBefore,spinAfter:p.spinEnergy});
-  return true;
  }
  function target(r,p,id){return r.fighters.find(f=>f.alive&&!f.launchPending&&f.id!==p.id&&f.id===id)||r.fighters.filter(f=>f.alive&&!f.launchPending&&f.id!==p.id).sort((a,b)=>length(a.x-p.x,a.y-p.y)-length(b.x-p.x,b.y-p.y))[0];}
  function burst(r,p,other,strength,lift=.2){if(!p?.alive)return;const pos=p.body.translation();let dx=pos.x, dz=pos.z;if(other){const from=other.body.translation();dx=pos.x-from.x;dz=pos.z-from.z;}const [nx,nz]=norm(dx,dz);const mass=p.body.mass();
@@ -373,8 +352,30 @@ function makeEngine(tops,parts,callbacks){
   // Nothing turns anomalies into uncontrolled outward acceleration near the rim.
   const speed=length(vx,vz);if(speed>13){b.setLinvel(V(vx*13/speed,b.linvel().y,vz*13/speed),true);}
  }
+ // Read-only diagnosis, used only by a standalone replay. No collision
+ // event flags, force thresholds, solver parameters or gameplay state altered.
+ const vec=v=>[v.x,v.y,v.z];
+ function traceBody(p){return {id:p.id,alive:p.alive,position:vec(p.body.translation()),velocity:vec(p.body.linvel()),angular:vec(p.body.angvel()),rotation:p.body.rotation(),lastHitAt:p.lastHitAt,lastHitSpeed:p.lastHitSpeed,posture:p.posture};}
+ function tracePairs(r){
+  const tr=r.physics.trace,own=tr.actors.get('P1')||[],others=[...tr.fixed,...(tr.actors.get('bot0')||[])],pairs=[];
+  for(const a of own)for(const b of others){
+   const manifolds=[];
+   r.physics.world.contactPair(a.col,b.col,(m,flipped)=>{
+    const contacts=[],solver=[];
+    for(let j=0;j<m.numContacts();j++)contacts.push({dist:m.contactDist(j),impulse:m.contactImpulse(j),local1:vec(m.localContactPoint1(j)),local2:vec(m.localContactPoint2(j))});
+    for(let j=0;j<m.numSolverContacts();j++)solver.push({dist:m.solverContactDist(j),point:vec(m.solverContactPoint(j))});
+    manifolds.push({flipped,normal:vec(m.normal()),contacts,solver});
+   });
+   if(manifolds.length)pairs.push({a:a.label,b:b.label,handles:[a.col.handle,b.col.handle],manifolds});
+  }
+  return pairs;
+ }
+ function traceStage(r,stage,pairs=false){
+  const tr=r.physics.trace;if(!tr||tr.step*TICK<1.42||tr.step*TICK>1.56)return;
+  callbacks.diagnostic({kind:'stage',step:tr.step,physicalTime:tr.step*TICK,roomAge:r.age,stage,actors:r.fighters.map(traceBody),...(pairs?{pairs:tracePairs(r)}:{})});
+ }
  function physicsStep(r){
-  const phy=r.physics;
+  const phy=r.physics;if(phy.trace){phy.trace.step++;traceStage(r,'step-entry',true);}
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    const b=p.body,pos=b.translation(),w=b.angvel(),v=b.linvel(),axis=quatAxis(b.rotation()),st=stats(p);
    anomalyImpulse(r,p);
@@ -431,7 +432,9 @@ function makeEngine(tops,parts,callbacks){
   // Capture approach velocity before the solver reverses it; hit feedback must follow contact, not separation.
   limitOpeningPace(r);
   const preContact=new Map(r.fighters.filter(p=>p.alive).map(p=>[p.id,p.body.linvel()]));
+  if(phy.trace)traceStage(r,'pre-solver',true);
   phy.world.step(phy.queue);
+  if(phy.trace)traceStage(r,'post-solver',true);
   for(const p of r.fighters){
    if(!p.alive||p.launchPending)continue;
    const q=p.body.rotation(),w=p.body.angvel(),axis=quatAxis(q);
@@ -439,6 +442,7 @@ function makeEngine(tops,parts,callbacks){
   }
   // Contact force events and real velocity impulses measured by Rapier.
   phy.queue.drainContactForceEvents(c=>{
+   if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-force',step:phy.trace.step,roomAge:r.age,handles:[c.collider1(),c.collider2()],maxForce:c.maxForceMagnitude?.(),totalForce:vec(c.totalForce()),totalMagnitude:c.totalForceMagnitude?.()});
    openingContact(r,c.collider1(),c.collider2());
    const aid=phy.byCollider.get(c.collider1()),bid=phy.byCollider.get(c.collider2());
    if(!aid&&!bid)return;
@@ -504,16 +508,11 @@ function makeEngine(tops,parts,callbacks){
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
      const amount=Math.round(rel*40),heavy=amount>=160;
-     if(recoveryMode(r))for(const rotor of [a,b])if(!rotor.bot){
-      if(rotor.recoveryFirst){if(r.age-rotor.recoveryFirst.at>.04)rotor.recoveryFirst.closed=true;}
-      else if(heavy)rotor.recoveryFirst={at:r.age,closed:false};
-     }
      callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:contactTelemetry()});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
      const laneWall=phy.railColliders.has(c.collider1())||phy.railColliders.has(c.collider2());
-     if((guard||laneWall)&&who.recoveryFirst)who.recoveryFirst.closed=true;
      if((guard||laneWall)&&r.age-(who.lastGuardAt??-99)>.11){
        who.lastGuardAt=r.age;
        const wp=who.body.translation(),wv=who.body.linvel(),rad=Math.max(.01,length(wp.x,wp.z));
@@ -526,10 +525,12 @@ function makeEngine(tops,parts,callbacks){
      if((guard||laneWall)&&approach>1.6)callbacks.event(r,'wall',approach>=4?'護欄重撞反彈！':'護欄擦碰',who.id,Math.round(approach*40),{x:contactX,y:contactY,impactTier:approach>=4?'heavy':approach>=1.75?'medium':'light',dx:-normal[0],dz:-normal[1],contact:contactTelemetry()});
    }
   });
+  if(phy.trace)traceStage(r,'post-force-callbacks',false);
   // Collider-pair start is authoritative even when a spinning lobe transfers
   // angular energy and the force callback has already missed the approach.
   // This is presentation telemetry only: no impulses, contacts or state changes.
   phy.queue.drainCollisionEvents((c1,c2,started)=>{
+   if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-collision',step:phy.trace.step,roomAge:r.age,handles:[c1,c2],started});
    if(started)openingContact(r,c1,c2);
    if(!started||r.arena!=='vortex')return;
    const pillar=phy.pillarColliders.get(c1)||phy.pillarColliders.get(c2);
@@ -547,6 +548,7 @@ function makeEngine(tops,parts,callbacks){
       phy.world.removeRigidBody(d.body);phy.debris.splice(i,1);
     }
   }
+  if(phy.trace)traceStage(r,'post-collision-callbacks',false);
   // Anti-vault safety: a normal bumper contact must not turn top spin into a
   // vertical catapult. Only act in the protected rim, leaving real N/S exit
   // pockets and the E/W return lanes untouched. Center-field aerial KOs stay.
@@ -571,6 +573,7 @@ function makeEngine(tops,parts,callbacks){
    const nowPos=p.body.translation(),v=p.body.linvel(),sign=nowPos.z>=0?1:-1;
    if(Math.abs(nowPos.z)>EXIT_CONFIRM_Z && Math.abs(nowPos.x)<1.25){
      const outward=v.z*sign;
+     if(phy.trace&&p.id==='P1')callbacks.diagnostic({kind:'gate',step:phy.trace.step,physicalTime:phy.trace.step*TICK,roomAge:r.age,side:sign>0?'south':'north',position:vec(nowPos),velocity:vec(v),outward,lastHitAt:p.lastHitAt,lastHitSpeed:p.lastHitSpeed,lastHitAge:r.age-p.lastHitAt,eligible:gateImpact(r,p),confirmed:gateImpact(r,p)&&outward>EXIT_MIN_OUTWARD_SPEED});
      if(gateImpact(r,p)&&outward>EXIT_MIN_OUTWARD_SPEED){
        callbacks.ko(r,p,'擊出場外',{gateConfirmed:true,exitX:nowPos.x*U,exitY:nowPos.z*U});
      }else{
@@ -597,6 +600,7 @@ function makeEngine(tops,parts,callbacks){
     }
    }
   }
+  if(phy.trace)traceStage(r,'post-field',false);
  }
  // One deliberate ordinary AI attack. No movement override, no special
  // collision, no counter assist, and no aim updates after the normal impulse.
@@ -650,14 +654,13 @@ function makeEngine(tops,parts,callbacks){
     spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
-    ...(recoveryMode(r)&&!p.bot?{recoveryAvailable:!!recoveryStatus(r,p),recoveryUsed:!!p.recoveryUsed,recoveryFirst:p.recoveryFirst?{...p.recoveryFirst}:null}:{}),
     windup:p.windup?{...p.windup}:null,
     cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}
- return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,recover};
+ return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch};
 }
 async function init(){if(!initialized){await R.init();initialized=true;}return R;}
 module.exports={init,makeEngine,limitedCompassTurn};
