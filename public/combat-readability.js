@@ -201,7 +201,7 @@
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
    // Scope the new receipt to the one announced AI charge, not later combat.
    const exchangeMode=state.room.duelExchange===true&&!state.room.practice&&state.room.players?.length===1&&state.room.bots===1;
-   if(exchangeMode&&ev.kind==='duel_windup'&&ev.targetId===state.ownId&&(!firstExchange||ev.exchange==='return'&&state.room.arena==='colosseum'&&firstExchange.until<ev.at)){firstExchange={attacker:ev.id,owner:ev.targetId,until:ev.until,release:null,closed:false};return;}
+   if(exchangeMode&&ev.kind==='duel_windup'&&ev.targetId===state.ownId&&!firstExchange){firstExchange={attacker:ev.id,owner:ev.targetId,until:ev.until,release:null,closed:false};return;}
    if(firstExchange&&!firstExchange.closed&&ev.kind==='charge'&&ev.id===firstExchange.attacker&&ev.targetId===firstExchange.owner&&ev.at>=firstExchange.until-.04&&ev.at<=firstExchange.until+.10)firstExchange.release=ev.at;
    const inExchange=firstExchange&&!firstExchange.closed&&finite(firstExchange.release)&&finite(ev.at)&&ev.at>=firstExchange.release&&ev.at-firstExchange.release<=.7501;
    if(inExchange&&ev.kind==='counter_success'&&ev.id===firstExchange.owner){feedback.set(ev.seq,{deferCounterSound:true});return;}
