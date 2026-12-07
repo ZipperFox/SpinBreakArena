@@ -126,9 +126,20 @@ const manualCharge=()=>!!room&&!room.practice&&(room.arena==='colosseum'||manual
 const aimKeys=new Set(),aimMap={arrowright:[1,0],d:[1,0],arrowleft:[-1,0],a:[-1,0],arrowup:[0,-1],w:[0,-1],arrowdown:[0,1],s:[0,1]};let aimTouch=null,chargeGesture=null,suppressChargeClick=0;
 const compass=(x,y)=>Math.hypot(x,y)>.1?(Math.round(Math.atan2(y,x)/(Math.PI/4))+8)%8:null;
 function aimSelection(){if(aimTouch!==null)return aimTouch;let x=0,y=0;for(const k of aimKeys){x+=aimMap[k][0];y+=aimMap[k][1];}return compass(x,y);}
-const clearAim=()=>{aimKeys.clear();aimTouch=null;chargeGesture=null;};
+// Optional one-human duel input only. The hold is entirely local: no charge
+// is sent until one valid release. Keep the last explicit compass selection.
+let manualHold=null,manualTickWall=-Infinity;
+const manualAimMode=()=>!!(room?.manualAim&&room.arena==='colosseum'&&!room.practice&&room.players?.length===1&&room.bots===1&&!room.duelExchange&&!room.launchObserve);
+const manualAimReady=()=>{const p=latest?.fighters?.find(f=>f.id===ownId);return manualAimMode()&&room.status==='playing'&&ws?.readyState===1&&!document.hidden&&document.hasFocus()&&performance.now()-manualTickWall<=300&&p?.alive&&!p.launchPending&&!p.rail&&!p.railPrep&&!p.actionBlocked&&p.chargeAvailable===true;};
+const manualAimKey=()=>room?.code+':'+room?.round+':'+ownId;
+function cancelManualAim(){manualHold=null;aimTouch=null;}
+function manualAimView(){if(manualHold&&(!manualAimReady()||manualHold.key!==manualAimKey()||manualHold.socket!==ws))cancelManualAim();return manualHold?{aim:manualHold.aim,source:manualHold.source}:null;}
+function beginManualAim(source){if(!manualAimReady()||manualHold)return false;const me=latest.fighters.find(f=>f.id===ownId),chosen=aimSelection(),heading=compass(me.vx,me.vy);manualHold={source,key:manualAimKey(),socket:ws,aim:chosen??heading};return true;}
+function changeManualAim(aim){if(manualAimView()&&Number.isInteger(aim)&&aim>=0&&aim<8)manualHold.aim=aim;}
+function releaseManualAim(source){const hold=manualHold,valid=manualAimView();cancelManualAim();if(!hold||!valid||hold.source!==source||!Number.isInteger(hold.aim)||hold.aim<0||hold.aim>7)return;const requestId=String(room.round)+':'+(++chargeRequestSeq);chargeStatus({code:room.code,round:room.round,requestId,requested:null,at:latest.time,status:'pending'});send({t:'input',charge:true,requestId,chargeAim:hold.aim,manualRelease:true,round:room.round});}
+const clearAim=()=>{cancelManualAim();aimKeys.clear();aimTouch=null;chargeGesture=null;};
 window.addEventListener('blur',clearAim);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearAim();});
-window.SPINBREAK_3D_BRIDGE={getMeta:()=>({latest,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection()}),getState:()=>{const visual=presentationState();showSyncedEvents();return {latest:visual,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection()};},setTarget:id=>{if(latest?.fighters?.some(p=>p.id===id&&p.alive&&id!==ownId)){targetId=id;reportPracticeTarget(id);notify('鎖定 '+latest.fighters.find(p=>p.id===id).name);updateChargeUI();}}};
+window.SPINBREAK_3D_BRIDGE={getMeta:()=>({latest,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection(),manualAim:manualAimView()}),getState:()=>{const visual=presentationState();showSyncedEvents();return {latest:visual,room,tops,parts,selected,build,launch,ownId,targetId,combatText,chargeAim:aimSelection(),manualAim:manualAimView()};},setTarget:id=>{if(latest?.fighters?.some(p=>p.id===id&&p.alive&&id!==ownId)){targetId=id;reportPracticeTarget(id);notify('鎖定 '+latest.fighters.find(p=>p.id===id).name);updateChargeUI();}}};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const hypot=(x,y)=>Math.hypot(x,y);
 const escapeHTML = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -144,7 +155,7 @@ function network(){
  ws=sock;
  connectTimer=setTimeout(()=>{if(ws===sock&&sock.readyState===WebSocket.CONNECTING){bootUpdate({network:'offline',detail:'伺服器握手逾時，正在自動重試。'});sock.close();}},10000);
  sock.onopen=()=>{if(ws!==sock)return;clearTimeout(connectTimer);status='online';everConnected=true;lastServerSeen=Date.now();netUI();bootUpdate({network:'socket',detail:'WebSocket 已連線，等待陀螺及零件資料。'});send({t:'ping',sentAt:Date.now()});helloTimer=setTimeout(()=>{if(ws!==sock||helloSocket===sock)return;bootUpdate({detail:'伺服器未送達陀螺資料，重新請求選單。'});send({t:'catalog'});helloTimer=setTimeout(()=>{if(ws===sock&&helloSocket!==sock){bootUpdate({detail:'陀螺資料仍未到達，正在重連。'});sock.close();}},5000);},3500);};
- sock.onclose=()=>{if(ws!==sock)return;clearTimeout(helloTimer);clearTimeout(connectTimer);status='offline';clearRematch();renderLobby();netUI();bootUpdate({network:'offline',detail:'伺服器連線已中斷，正在重試。'});if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
+ sock.onclose=()=>{if(ws!==sock)return;clearAim();clearTimeout(helloTimer);clearTimeout(connectTimer);status='offline';clearRematch();renderLobby();netUI();bootUpdate({network:'offline',detail:'伺服器連線已中斷，正在重試。'});if(room){showMsg('網路暫時中斷，正在保留你的席位並自動重連…','error');showOverlay('連線中斷，正在重連','請保持此頁開啟。網路恢復後將自動返回原房間，約 90 秒內可保留席位。','立即重連',()=>{ws=null;network();});}
  else if(!everConnected)showMsg('伺服器啟動中，正在自動重試…','error');
  reconnectTimer=setTimeout(network,2300);
  };
@@ -162,12 +173,12 @@ function netUI(){els.netState.textContent=({online:'伺服器已連線',offline:
 function onMessage(m){switch(m.t){
  case 'hello':if(helloSocket===ws&&boot?.state.catalog==='ready')return;helloSocket=ws;clearTimeout(helloTimer);bootUpdate({network:'ready',catalog:'loading',helloCount:(boot?.state.helloCount||0)+1,detail:'正在建立陀螺及零件選單。'});if(!Array.isArray(m.tops)||m.tops.length!==12||!Array.isArray(m.arenas)||!m.parts?.cores||!m.parts?.ratchets||!m.parts?.bits)throw Error('伺服器選單資料不完整');ownId=m.id;tops=m.tops;arenas=m.arenas;parts=m.parts||parts;practiceCatalog=m.practice||null;renderPractice();if(!tops.some(t=>t.id===selected))selected='phoenix';renderBuildOptions();renderRoster();renderProfile();renderArenaOptions();bootUpdate({catalog:'ready',topCount:tops.length,detail:''});{const old=readSession();if(old?.token&&(!queryRoom||old.code===queryRoom)){waitForResume=true;send({t:'resume',token:old.token});}else{waitForResume=false;inviteOverlay();}}return;
  case 'resume_failed':clearRematch();waitForResume=false;clearSession();timeline.reset();pendingEvents.length=0;room=null;latest=null;renderLobby();if(queryRoom)inviteOverlay();else showOverlay('準備進入戰場','點擊建立房間，即可與 AI 練習或邀請朋友','立即開始對戰',()=>els.btnCreate.click());return;
- case 'joined':ownId=m.id;room=m.room;clearRematch();practiceBusy(false);waitForResume=false;{const mine=room.players.find(p=>p.id===ownId);if(mine){selected=mine.top;build=mine.build||build;launch=mine.launch||launch;syncGarageControls();renderBuildOptions();renderRoster();renderProfile();}}if(m.token)saveSession(m.token,room.code);if(m.resumed){timeline.reset();pendingEvents.length=0;}if(!m.resumed){timeline.reset();pendingEvents.length=0;latest=null;vis={};trails={};particles=[];logEntries=[];gameOverShown=false;targetId=null;}renderLobby();
+ case 'joined':clearAim();ownId=m.id;room=m.room;clearRematch();practiceBusy(false);waitForResume=false;{const mine=room.players.find(p=>p.id===ownId);if(mine){selected=mine.top;build=mine.build||build;launch=mine.launch||launch;syncGarageControls();renderBuildOptions();renderRoster();renderProfile();}}if(m.token)saveSession(m.token,room.code);if(m.resumed){timeline.reset();pendingEvents.length=0;}if(!m.resumed){timeline.reset();pendingEvents.length=0;latest=null;vis={};trails={};particles=[];logEntries=[];gameOverShown=false;targetId=null;}renderLobby();
  if(room.practice){hideOverlay();}else if(room.status==='lobby'){showOverlay(m.resumed?'歡迎回到競技場！':'集結！準備開戰','分享邀請連結給朋友，所有玩家選好陀螺後由房主開戰',room.host===ownId?'開始戰鬥':'等待房主開始',()=>room?.host===ownId?(productDuel()?els.btnStart.click():send({t:'start'})):notify('等待房主開始戰鬥'));}
  else if(room.status==='playing')hideOverlay();else if(room.status==='results'){gameOverShown=false;showResults(room.results);}
  showMsg((m.resumed?'已恢復連線：':'已進入房間：')+room.code,'success');return;
- case 'room':{const oldStatus=room?.status,oldRound=room?.round,wasPractice=!!room?.practice;room=m.room;if(rematchPending&&room.status!=='results')clearRematch();if(wasPractice||room.practice){practiceBusy(false);syncPracticeMember();}if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}if(room.status==='playing'&&oldRound!==room.round){const mine=room.players.find(p=>p.id===ownId);if(mine?.launch){launch={...mine.launch};syncGarageControls();}clearAim();timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;targetId=null;lastRail=false;railReadyAt=null;lessonAttempt=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}renderLobby();if(room.status==='playing')hideOverlay();else if(wasPractice&&!room.practice)showOverlay('準備正式對戰','保留練習配裝與發射設定；三 AI、關閉異變。','開始戰鬥',()=>els.btnStart.click());else if(oldStatus==='results'&&room.status==='lobby'&&!room.practice){clearTimeout(resultTimer);gameOverShown=false;showOverlay('再戰準備','房間、配裝及發射設定已保留。','開始下一局',()=>els.btnStart.click());}return;}
- case 'tick':if(!timeline.receive(m))return;latest=m;if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){const first=lastHudUpdate===-Infinity;refreshBattleHUD();if(first)entryBounds('entry-first-tick-hud');}}}return;
+ case 'room':{const oldStatus=room?.status,oldRound=room?.round,wasPractice=!!room?.practice;room=m.room;if(manualHold&&!manualAimView())cancelManualAim();if(rematchPending&&room.status!=='results')clearRematch();if(wasPractice||room.practice){practiceBusy(false);syncPracticeMember();}if(room.status==='lobby'&&(oldStatus==='results'||oldStatus==='playing')){timeline.reset();pendingEvents.length=0;latest=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}if(room.status==='playing'&&oldRound!==room.round){const mine=room.players.find(p=>p.id===ownId);if(mine?.launch){launch={...mine.launch};syncGarageControls();}clearAim();timeline.reset();pendingEvents.length=0;latest=null;gameOverShown=false;targetId=null;lastRail=false;railReadyAt=null;lessonAttempt=null;trails={};particles=[];shockwaves=[];window.SPINBREAK_CUES?.clear?.();}renderLobby();if(room.status==='playing')hideOverlay();else if(wasPractice&&!room.practice)showOverlay('準備正式對戰','保留練習配裝與發射設定；三 AI、關閉異變。','開始戰鬥',()=>els.btnStart.click());else if(oldStatus==='results'&&room.status==='lobby'&&!room.practice){clearTimeout(resultTimer);gameOverShown=false;showOverlay('再戰準備','房間、配裝及發射設定已保留。','開始下一局',()=>els.btnStart.click());}return;}
+ case 'tick':if(!timeline.receive(m))return;latest=m;manualTickWall=performance.now();manualAimView();if(room&&room.status==='playing'){if(legacy){refreshBattleHUD();}else{hudPending=true;if(!document.hidden&&performance.now()-lastHudUpdate>=100){const first=lastHudUpdate===-Infinity;refreshBattleHUD();if(first)entryBounds('entry-first-tick-hud');}}}return;
  case 'charge_ack':if(room?.code===m.code&&room?.round===m.round){if(railPrepRequest?.id===m.requestId){if(m.prepared)railPrepRequest.until=m.expiresAt;else railPrepRequest=null;}chargeStatus({...m,status:m.prepared?'prepared':m.cancelled?'cancelled':m.accepted?'accepted':'rejected'});}return;
  case 'event':if(m.kind==='start'){handleEvent(m);return;}if(Number.isFinite(m.at)&&Number.isFinite(m.round)){pendingEvents.push({...m,receivedAt:Date.now()});}else handleEvent(m);return;
  case 'result':clearTimeout(resultTimer);resultTimer=setTimeout(()=>{if(room?.round===m.round&&room.status==='results')showResults(m.results);},room?.arena==='colosseum'?Math.max(1100,timeline.delayMs+140):Math.max(280,timeline.delayMs+140));return;
@@ -230,7 +241,7 @@ function witnessDuel(e){
 }
 function syncProductDuel(){
  const duel=productDuel(),dock=$('duelRouteDock'),panel=$('launchRoutePanel'),home=$('launchRouteHome'),lobby=duel&&room.status==='lobby';
- document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;
+ document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const ao=$('manualAimOption'),ac=$('manualAim');ao.hidden=!lobby||!!room.duelExchange||!!room.launchObserve;ao.style.display=ao.hidden?'none':'';ac.disabled=ao.hidden;ac.checked=!!room?.manualAim;
  if(lobby&&panel.parentNode!==dock)dock.append(panel);
  else if(!lobby&&panel.parentNode===dock)home.after(panel);
  const key=duel?room.code+':'+room.round:null;if(key!==duelWitness.key){duelWitness={key,normal:null,heavy:null,return:null,exit:null};$('duelCause').textContent='';}
@@ -275,6 +286,7 @@ for(const id of ['launchPower','launchAngle','launchLane'])els[id].addEventListe
  if(room?.status==='playing'||room?.practice){syncGarageControls();return;}
  launch={power:+els.launchPower.value,angle:+els.launchAngle.value,lane:+els.launchLane.value};applyGarage();
 });
+$('manualAim').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange&&!room.launchObserve)send({t:'manual_aim',enabled:e.target.checked});});
 $('launchObserve').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange)send({t:'launch_observe',enabled:e.target.checked});});
 $('duelOpeningChoices').addEventListener('click',e=>{const b=e.target.closest('button[data-route]');if(!b||!rivalDuel()||room.status!=='lobby')return;$('launchRoute').value=b.dataset.route;$('launchRoute').dispatchEvent(new Event('change'));});
 $('launchRoute').addEventListener('change',()=>{if(room?.status!=='lobby'||room.practice||!(room.arena==='colosseum'||room.arena==='vortex'&&rivalDuel())){syncOpeningRoute();return;}const preset=roomRoutes()[$('launchRoute').value];if(preset){launch={...preset};applyGarage();}else syncOpeningRoute();});
@@ -353,6 +365,7 @@ let chargeRequestSeq=0,railPrepRequest=null;
 function chargeStatus(d){window.SPINBREAK_CUES?.action?.(d);}
 function sendAction(type,selectedAim=aimSelection()){
  if(room?.status!=='playing')return;
+ if(type==='charge'&&manualAimMode())return;
  const me=latest?.fighters?.find(p=>p.id===ownId);
  if(me?.launchPending){if(type==='charge')send({t:'start',round:room.round});return;}
  if(type==='charge'&&room.arena==='colosseum'&&!room.practice){const requestId=String(room.round)+':'+(++chargeRequestSeq),base={code:room.code,round:room.round,requestId,requested:targetId,at:latest?.time};
@@ -381,7 +394,7 @@ function updateChargeUI(){
  const returnReady=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.chargeCd<=.08&&me.spin>=13&&railReadyAt!==null&&latest.time>=railReadyAt&&latest.time-railReadyAt<=1.4;
  els.touchGuard.disabled=!me.alive||me.actionBlocked||!!me.railPrep||me.rail&&!me.railPrepAvailable;els.touchGuard.classList.toggle('return-ready',returnReady);
  els.touchGuard.innerHTML=me.railPrep?'衝鋒 <small>已預備</small>':me.rail&&me.railPrepAvailable?'衝鋒 <small>拖曳預備</small>':me.rail?'衝鋒 <small>軌道中</small>':me.chargeCd>0?`衝鋒 <small>${me.chargeCd.toFixed(1)}s</small>`:returnReady?'衝鋒 <small>回場可出手</small>':'衝鋒 <small>SPACE</small>';
- const key=$('chargeKeyText');if(key)key.textContent=me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';
+ const key=$('chargeKeyText');if(key)key.textContent=me.rail?'軌道中':returnReady?'回場可出手':me.chargeCd>.08?'冷卻 '+me.chargeCd.toFixed(1)+'s':'衝鋒';if(manualAimMode()){els.touchGuard.disabled=!manualAimReady();}
  els.touchBurst.innerHTML=me.cool>0?`必殺 <small>${me.cool.toFixed(1)}s</small>`:'必殺 <small>SKILL</small>';
  const lock=latest?.fighters?.find(p=>p.id===targetId&&p.alive);const ready=!duelLesson&&me.alive&&!me.actionBlocked&&!me.rail&&me.spin>=13&&me.chargeCd<=.08&&latest.fighters.some(p=>p.alive&&p.id!==ownId);
  els.touchTarget.textContent='◎ '+(lock?.name||'最近對手');els.touchTarget.classList.toggle('lock-ready',!!lock&&ready);const keyTarget=$('targetKeyText');if(keyTarget){keyTarget.textContent=lock?.name||'最近對手';keyTarget.classList.toggle('lock-ready',!!lock&&ready);}
@@ -389,18 +402,20 @@ function updateChargeUI(){
 window.addEventListener('keydown',e=>{
  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
  const k=e.key.toLowerCase();
- if(room?.status==='playing'&&manualCharge()&&aimMap[k]){e.preventDefault();aimKeys.add(k);return;}
+ if(room?.status==='playing'&&manualCharge()&&aimMap[k]){e.preventDefault();aimKeys.add(k);if(manualAimMode())changeManualAim(aimSelection());return;}
+ if(k===' '&&manualAimMode()&&room.status==='playing'){e.preventDefault();if(!e.repeat)beginManualAim('keyboard');return;}
  if(room?.status==='playing'&&[' ','j','k','tab'].includes(k)){e.preventDefault();if(e.repeat)return;
  if(k===' ')sendAction('charge');else if(k==='tab')selectNextTarget();else if(k==='k')sendAction('counter');else sendAction('burst');}
 });
-window.addEventListener('keyup',e=>aimKeys.delete(e.key.toLowerCase()));
+window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k===' '&&manualAimMode()){e.preventDefault();if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)){cancelManualAim();return;}releaseManualAim('keyboard');return;}aimKeys.delete(k);if(manualAimMode()&&aimMap[k])changeManualAim(aimSelection());});
+window.addEventListener('focusin',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))cancelManualAim();});
 // Touch uses the existing charge control: tap direct, drag and release a compass cut.
 const guard=els.touchGuard;
-guard.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'||room?.status!=='playing'||!manualCharge()||guard.disabled)return;chargeGesture={id:e.pointerId,x:e.clientX,y:e.clientY};aimTouch=null;guard.setPointerCapture?.(e.pointerId);});
-guard.addEventListener('pointermove',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y;aimTouch=Math.hypot(x,y)>=14?compass(x,y):null;});
-guard.addEventListener('pointerup',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y,choice=Math.hypot(x,y)>=14?compass(x,y):null;chargeGesture=null;aimTouch=null;suppressChargeClick=performance.now()+500;sendAction('charge',choice);});
-for(const ev of ['pointercancel','lostpointercapture'])guard.addEventListener(ev,e=>{if(chargeGesture?.id===e.pointerId){chargeGesture=null;aimTouch=null;}});
-guard.addEventListener('click',()=>{if(performance.now()>=suppressChargeClick)sendAction('charge');});els.touchCounter.addEventListener('click',()=>sendAction('counter'));
+guard.addEventListener('pointerdown',e=>{if(manualAimMode()){e.preventDefault();if(beginManualAim('pointer')){chargeGesture={id:e.pointerId,x:e.clientX,y:e.clientY};guard.setPointerCapture?.(e.pointerId);}suppressChargeClick=performance.now()+500;return;}if(e.pointerType==='mouse'||room?.status!=='playing'||!manualCharge()||guard.disabled)return;chargeGesture={id:e.pointerId,x:e.clientX,y:e.clientY};aimTouch=null;guard.setPointerCapture?.(e.pointerId);});
+guard.addEventListener('pointermove',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y;aimTouch=Math.hypot(x,y)>=14?compass(x,y):null;if(manualAimMode())changeManualAim(aimTouch);});
+guard.addEventListener('pointerup',e=>{if(chargeGesture?.id!==e.pointerId)return;const x=e.clientX-chargeGesture.x,y=e.clientY-chargeGesture.y,choice=Math.hypot(x,y)>=14?compass(x,y):null;chargeGesture=null;aimTouch=null;suppressChargeClick=performance.now()+500;if(manualAimMode()){changeManualAim(choice);releaseManualAim('pointer');return;}sendAction('charge',choice);});
+for(const ev of ['pointercancel','lostpointercapture'])guard.addEventListener(ev,e=>{if(chargeGesture?.id===e.pointerId){chargeGesture=null;aimTouch=null;if(manualAimMode())cancelManualAim();}});
+guard.addEventListener('click',()=>{if(!manualAimMode()&&performance.now()>=suppressChargeClick)sendAction('charge');});els.touchCounter.addEventListener('click',()=>sendAction('counter'));
 els.touchBurst.addEventListener('click',()=>sendAction('burst'));
 els.touchTarget.addEventListener('click',selectNextTarget);
 els.stage.addEventListener('pointerdown',e=>{

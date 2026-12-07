@@ -295,20 +295,20 @@ jobs:
   first-duel-exchange:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node scripts/copy-three.js
+      - run: node --check public/client.js && node --check public/combat-readability.js && node --check server.js && node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-pillar-damping.mjs
+      - run: node labs/forge-zero/scripts/verify-hold-aim.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc182-pillar-damping-single-replay
-          path: captures-nextgen/pillar-damping/
+          name: rc184-hold-aim-normal-speed
+          path: captures-nextgen/hold-aim/
           retention-days: 7

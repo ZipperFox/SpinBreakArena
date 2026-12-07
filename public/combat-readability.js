@@ -673,10 +673,10 @@
      const n=norm(outside.x-mouth.x,outside.y-mouth.y);if(!n)continue;
      // Gate only, and only the actual confirmed gate. Solid stop bar and
      // outward teeth distinguish this from metallic contact sparks.
-     ctx.globalAlpha=clamp(1-elapsed/620,0,1);for(let i=0;i<6;i++){const x=(-.96+i*.32)*40,poly=[[x,sign*204.6],[x+6.4,sign*204.6],[x+12.8,sign*219.4],[x+6.4,sign*219.4]].map(([x,y])=>P({x,y}));if(poly.every(Boolean)){ctx.fillStyle=duel&&m.attributedGate?'#f4d49a':'#ff8057';ctx.beginPath();poly.forEach((q,j)=>j?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fill();}}
+     ctx.globalAlpha=clamp(1-elapsed/620,0,1);for(let i=0;i<6;i++){const x=(-.96+i*.32)*40,poly=[[x,sign*204.6],[x+6.4,sign*204.6],[x+12.8,sign*219.4],[x+6.4,sign*219.4]].map(([x,y])=>P({x,y}));if(poly.every(Boolean)){ctx.fillStyle=duel&&m.attributedGate&&!state.room.manualAim?'#f4d49a':'#ff8057';ctx.beginPath();poly.forEach((q,j)=>j?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fill();}}
      if(elapsed>=620&&!showText)continue;
      if(showText){ctx.globalAlpha=Math.min(1,alpha*2.7);tag(mouth,'門口出界 · '+m.who,c.red,mouth.y<h/2?-23:23);}
-     last.renderedEvents.push({seq:m.seq,kind:'ko',gate:true,confirmed:m.confirmed,contact:mouth,outcome:'gate-exit',sign,attributedOwnHeavy:!!m.attributedGate,hitSeq:m.gateHitSeq});
+     last.renderedEvents.push({seq:m.seq,kind:'ko',id:m.id,gate:true,confirmed:m.confirmed,contact:mouth,outcome:'gate-exit',sign,attributedOwnHeavy:!state.room.manualAim&&!!m.attributedGate,hitSeq:state.room.manualAim?null:m.gateHitSeq});
     }else if(inside(p)){ctx.globalAlpha=alpha;line({x:p.x-5,y:p.y-5},{x:p.x+5,y:p.y+5},c.red,2);line({x:p.x+5,y:p.y-5},{x:p.x-5,y:p.y+5},c.red,2);if(showText)tag(p,m.who+' · 出界',c.red,-16);}
     last.drawn++;
    }
@@ -760,13 +760,18 @@
   if(!root||!root.document)return null;
   const canvas=root.document.getElementById('combatCues');if(!canvas)return null;
   const ctx=canvas.getContext('2d');if(!ctx)return null;
-  const layer=create(),landmark=createLaunchLandmark();let width=0,height=0,ratio=0;
+  const layer=create(),landmark=createLaunchLandmark();let width=0,height=0,ratio=0,manualWitness=null;
   root.addEventListener('spinbreak-impact',e=>layer.event(e.detail,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now()));
   return {draw(state,project,w,h){if(!(w>0&&h>0))return;const dpr=Math.min(root.devicePixelRatio||1,2);
     if(w!==width||h!==height||dpr!==ratio){width=w;height=h;ratio=dpr;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));}
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();paintDuelPlate(ctx,{...state,launch:meta?.launch},project,w,h);layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());landmark.paint(ctx,state,project,w,h,performance.now());},
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();paintDuelPlate(ctx,{...state,launch:meta?.launch},project,w,h);layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());landmark.paint(ctx,state,project,w,h,performance.now());
+    manualWitness=null;const hold=meta?.manualAim,me=fighter(state.latest,state.ownId),raw=fighter(meta?.latest,state.ownId);
+    if(hold&&state.room?.manualAim&&state.room.status==='playing'&&me?.alive&&raw?.chargeAvailable===true&&!raw.rail&&!raw.actionBlocked&&Number.isInteger(hold.aim)&&hold.aim>=0&&hold.aim<8){
+     const d={x:Math.cos(hold.aim*Math.PI/4),y:Math.sin(hold.aim*Math.PI/4)},r=(me.contactRadius||24)+7,a=project(add(me,d,r)),b=project(add(me,d,r+12)),center=project(me);
+     if(a&&b&&center&&[a.x,a.y,b.x,b.y].every(finite)&&a.x>3&&a.x<w-3&&a.y>3&&a.y<h-3&&b.x>3&&b.x<w-3&&b.y>3&&b.y<h-3){ctx.save();ctx.lineCap='butt';ctx.globalAlpha=1;for(const [color,width] of [['#151d20',5],['#c5c7bb',2.6]]){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();}ctx.restore();manualWitness={id:me.id,aim:hold.aim,heading:d,center,start:a,end:b,simTime:state.latest.time,shape:'metal-aim-notch'};}
+    }},
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
-    clear(){ctx.clearRect(0,0,width,height);layer.reset();landmark.clear();},diagnostic:()=>({...layer.diagnostic(),launchLandmark:landmark.receipt()}),windowReport:layer.windowReport,feedback:layer.feedback};
+    clear(){ctx.clearRect(0,0,width,height);layer.reset();landmark.clear();manualWitness=null;},diagnostic:()=>({...layer.diagnostic(),launchLandmark:landmark.receipt(),manualAim:manualWitness}),windowReport:layer.windowReport,feedback:layer.feedback};
  }
  return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose};
 });
