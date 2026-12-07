@@ -708,17 +708,65 @@
   }
   ctx.restore();
  }
+ // RC1.79: fixed east-side inlay at the existing inner circle (64 snapshot
+ // units). Only observed inward crossing while the player is awaiting launch
+ // can light it, once per round. No prediction, input or server mutation.
+ function createLaunchLandmark(){
+  const radius=64,limit=Math.PI/3,life=280;
+  let key=null,previous=null,crossing=null,receipt=null;
+  function clear(){key=null;previous=null;crossing=null;receipt=null;}
+  function paint(ctx,state,project,w,h,now){
+   const r=state.room,s=state.latest,enabled=r?.arena==='colosseum'&&!r.practice&&r.players?.length===1&&r.bots===1&&r.launchObserve===true&&!r.duelExchange;
+   const k=enabled?r.code+':'+r.round:null;if(k!==key){clear();key=k;}
+   if(!enabled||!['lobby','playing'].includes(r.status))return;
+   const me=fighter(s,state.ownId),bot=s?.fighters?.find(p=>p.bot&&p.alive),pending=r.status==='playing'&&me?.launchPending===true;
+   if(pending&&bot&&point(bot)&&finite(s.time)){
+    const sample={t:s.time,x:bot.x,y:bot.y,r:len(bot.x,bot.y),id:bot.id};
+    if(!crossing&&previous&&previous.id===sample.id&&sample.t>previous.t&&sample.t-previous.t<=.20&&previous.r>radius&&sample.r<=radius){
+     const u=clamp((previous.r-radius)/(previous.r-sample.r),0,1),x=previous.x+(sample.x-previous.x)*u,y=previous.y+(sample.y-previous.y)*u,angle=Math.atan2(y,x);
+     if(Math.abs(angle)<=limit){crossing={at:previous.t+(sample.t-previous.t)*u,x,y,angle,id:sample.id,before:previous,after:sample,wall:now};}
+    }
+    if(!previous||sample.t>previous.t)previous=sample;
+   }else previous=null;
+   const flashing=!!crossing&&now-crossing.wall>=0&&now-crossing.wall<life;
+   if(r.status!=='lobby'&&!pending&&!flashing)return;
+   // Projection is shared with the existing 2D/3D arena labels. Omit any
+   // segment under a rotor, so neither the fixed metal nor pulse obscures it.
+   const P=(a,rad=radius)=>{const p=project({x:Math.cos(a)*rad,y:Math.sin(a)*rad});return p&&finite(p.x)&&finite(p.y)?p:null;};
+   const masks=(s?.fighters||[]).filter(p=>!p.launchPending&&p.alive&&point(p)).map(p=>{const c=project(p),e=project({x:p.x+25,y:p.y});return c&&e?{x:c.x,y:c.y,r:Math.max(9,len(c.x-e.x,c.y-e.y)+2)}:null;}).filter(Boolean);
+   const free=p=>p&&p.x>=2&&p.x<=w-2&&p.y>=2&&p.y<=h-2&&!masks.some(m=>len(p.x-m.x,p.y-m.y)<m.r);
+   const stroke=(a,b,color,width)=>{if(!free(a)||!free(b)||!free({x:(a.x+b.x)/2,y:(a.y+b.y)/2}))return false;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();return true;};
+   ctx.save();ctx.lineCap='butt';ctx.lineJoin='round';const narrow=w<500;
+   let fixed=0,lit=0;
+   for(let i=0;i<24;i++){const a=-limit+2*limit*i/24,b=-limit+2*limit*(i+1)/24,p=P(a),q=P(b);
+    stroke(p,q,'#111a1e',narrow?3.2:4.4);
+    if(stroke(p,q,'#9ca9a5',narrow?1.6:2.4))fixed++;
+   }
+   for(const a of [-limit,-limit/2,0,limit/2,limit]){stroke(P(a,67),P(a,73),'#778c8c',narrow?1.5:2);}
+   if(flashing){
+    const fade=Math.max(0,1-(now-crossing.wall)/life);
+    // Both flanks light, not the covered contact point, with no arrow or text.
+    for(const sign of [-1,1])for(let i=0;i<9;i++){const a=clamp(crossing.angle+sign*(.18+i*.07),-limit,limit),b=clamp(crossing.angle+sign*(.18+(i+1)*.07),-limit,limit);if(Math.abs(a-b)<.001)continue;
+     ctx.globalAlpha=.9*fade;if(stroke(P(a),P(b),'#f4d49a',narrow?2.4:3.6))lit++;
+    }
+    if(lit&&!receipt)receipt={...crossing,paintedAt:now,segments:lit,kind:'east-inner-crossing'};
+   }
+   ctx.restore();
+   return {fixed,lit};
+  }
+  return {paint,clear,receipt:()=>receipt};
+ }
  function attach(root){
   if(!root||!root.document)return null;
   const canvas=root.document.getElementById('combatCues');if(!canvas)return null;
   const ctx=canvas.getContext('2d');if(!ctx)return null;
-  const layer=create();let width=0,height=0,ratio=0;
+  const layer=create(),landmark=createLaunchLandmark();let width=0,height=0,ratio=0;
   root.addEventListener('spinbreak-impact',e=>layer.event(e.detail,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now()));
   return {draw(state,project,w,h){if(!(w>0&&h>0))return;const dpr=Math.min(root.devicePixelRatio||1,2);
     if(w!==width||h!==height||dpr!==ratio){width=w;height=h;ratio=dpr;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));}
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();paintDuelPlate(ctx,{...state,launch:meta?.launch},project,w,h);layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());},
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();paintDuelPlate(ctx,{...state,launch:meta?.launch},project,w,h);layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());landmark.paint(ctx,state,project,w,h,performance.now());},
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
-    clear(){ctx.clearRect(0,0,width,height);layer.reset();},diagnostic:layer.diagnostic,windowReport:layer.windowReport,feedback:layer.feedback};
+    clear(){ctx.clearRect(0,0,width,height);layer.reset();landmark.clear();},diagnostic:()=>({...layer.diagnostic(),launchLandmark:landmark.receipt()}),windowReport:layer.windowReport,feedback:layer.feedback};
  }
  return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose};
 });
