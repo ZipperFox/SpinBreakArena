@@ -92,7 +92,7 @@ function ensureEnvironment(){
 const cam=new THREE.PerspectiveCamera(mobile?58:47,1,.05,110);
 cam.position.set(0,9.5,13.5);cam.lookAt(0,.3,0);
 scene.add(new THREE.HemisphereLight('#c4d5e7','#282119',1.0));
-const sun=new THREE.DirectionalLight('#ffe3bf',2.25);sun.position.set(-4,9,5);sun.castShadow=!mobile;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-9;sun.shadow.camera.right=9;sun.shadow.camera.top=9;sun.shadow.camera.bottom=-9;sun.shadow.bias=-.0002;scene.add(sun);
+const sun=new THREE.DirectionalLight('#ffe3bf',2.25);sun.position.set(-4,9,5);sun.castShadow=!mobile;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-9;sun.shadow.camera.right=9;sun.shadow.camera.top=9;sun.shadow.camera.bottom=-9;sun.shadow.bias=-.0002;scene.add(sun);const duelEdgeLight=new THREE.DirectionalLight('#dce9e7',.65);duelEdgeLight.position.set(5,5,-6);duelEdgeLight.visible=false;scene.add(duelEdgeLight);
 const rimA=new THREE.PointLight('#9cdfff',35,25,2);rimA.position.set(7,3,-4);scene.add(rimA);
 const rimB=new THREE.PointLight('#ffd5ab',26,22,2);rimB.position.set(-7,3,5);scene.add(rimB);
 const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,cam));const bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.31,.29,1.38);composer.addPass(bloom);composer.addPass(new OutputPass());const forgeFx=new CombatVisuals(scene,Array.from({length:4},()=>({accent:0xe5a456})),mobile,()=>.025);const forgeMaterials=createMaterials(!mobile);
@@ -200,7 +200,7 @@ function stageLighting(name){
  scene.background.set(mode.sky);scene.fog.color.set(mode.fog);
  const shared=STAGES[({colosseum:'forge',vortex:'void',tempest:'storm'})[name]];if(shared){scene.background.set(shared.bg);scene.fog.color.set(shared.bg);sun.color.set(shared.key);rimA.color.set(shared.rim);rimB.color.set(shared.key)}else{sun.color.set(mode.acc);rimA.color.set(mode.accent);rimB.color.set(mode.acc);}
 }
-let stageName='',stageBankZ=-2.35,stageSouthwestX=-2.8;
+let stageName='',stageBankZ=-2.35,stageSouthwestX=-2.8,stageQuietDuel=false;
 // Opaque floor plates remain flush with the real floor. Extruded shoulders
 // outside the gate are decorative only; the transparent guard colliders stay aligned.
 function addColosseumReadability(){
@@ -209,7 +209,7 @@ function addColosseumReadability(){
  const materials=new Map(),heights={returnBed:.096,returnShoulder:.125,returnEdge:.135,returnBevel:.119,guardSeam:.207,flowEtch:.116,guardBase:.16,guardEdge:.183,guardRim:.19,guardBolt:.205,exitDark:.085,exitShoulder:.10,hazardDark:.098,hazardLight:.104,laneRim:.085,laneDark:.092,laneEdge:.105,laneGroove:.10,laneChevron:.11};
  for(const shape of layout.shapes){
   let m=materials.get(shape.material);
-  if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:layout.colors[name],metalness:metal?.73:.18,roughness:metal?.48:.78,side:THREE.DoubleSide});materials.set(name,m);}
+  if(!m){const name=shape.material,metal=!/Dark|hazard/.test(name);m=new THREE.MeshStandardMaterial({color:stageQuietDuel&&name==='laneChevron'?'#4f686c':stageQuietDuel&&name==='laneEdge'?'#769194':layout.colors[name],metalness:metal?.73:.18,roughness:metal?.48:.78,side:THREE.DoubleSide});materials.set(name,m);}
   const geometry=new THREE.ShapeGeometry(new THREE.Shape(shape.points.map(([x,z])=>new THREE.Vector2(x,-z))));
   const o=mesh(geometry,m,group);o.rotation.x=-Math.PI/2;o.position.y=heights[shape.material]||.28;o.receiveShadow=true;
  }
@@ -227,7 +227,8 @@ function addColosseumReadability(){
  }
 }
 function ringTube(radius,start,end,y,color,tube=.06,parent=battleground){const pts=[];for(let i=0;i<=Math.max(4,Math.round((end-start)*radius*3));i++){const a=start+(end-start)*i/Math.max(4,Math.round((end-start)*radius*3));pts.push(new THREE.Vector3(Math.cos(a)*radius,y,Math.sin(a)*radius));}const path=new THREE.CatmullRomCurve3(pts);return mesh(new THREE.TubeGeometry(path,pts.length*2,tube,6,false),mat(color,.75,.24,color,.2),parent);}
-function createStage(name,bankZ=-2.35,southwestX=-2.8){
+function createStage(name,bankZ=-2.35,southwestX=-2.8,quietDuel=false){
+ stageQuietDuel=quietDuel;
  stageBankZ=bankZ;stageSouthwestX=southwestX;
  // Previous stages need GPU cleanup to avoid accumulating buffers on repeated room selection.
  battleground.traverse(o=>{if(o.isMesh||o.isLine){o.geometry?.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];for(const m of mats)if(m&&!Object.values(forgeMaterials).includes(m))m.dispose();}});
@@ -668,7 +669,8 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  // The lobby must never monopolize a software GPU before the other clients join.
  const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
  const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
- const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';const duelBank=name==='vortex'&&!state.room?.practice&&state.room?.players?.length===1&&state.room?.bots===1,bankZ=name==='vortex'?(s?.geometry?.pillars?.find(p=>p.x===112&&p.y<0)?.y??(duelBank?-86:-94))/40:-2.35;const southwestX=name==='vortex'?(s?.geometry?.pillars?.find(p=>p.x<0&&p.y===94)?.x??(duelBank?-144:-112))/40:-2.8;if(name!==stageName||bankZ!==stageBankZ||southwestX!==stageSouthwestX)createStage(name,bankZ,southwestX);if(pillarTrim){const quiet=['playing','results'].includes(state.room?.status);if(quiet!==pillarQuiet){pillarQuiet=quiet;pillarTrim.color.set(quiet?'#77766a':palette.colosseum[1]);pillarTrim.emissiveIntensity=quiet?0:.65;pillarTrim.roughness=quiet?.53:.29;}}
+ const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';const duelBank=name==='vortex'&&!state.room?.practice&&state.room?.players?.length===1&&state.room?.bots===1,bankZ=name==='vortex'?(s?.geometry?.pillars?.find(p=>p.x===112&&p.y<0)?.y??(duelBank?-86:-94))/40:-2.35;const southwestX=name==='vortex'?(s?.geometry?.pillars?.find(p=>p.x<0&&p.y===94)?.x??(duelBank?-144:-112))/40:-2.8;const quietDuel=name==='colosseum'&&!state.room?.practice&&state.room?.players?.length===1&&state.room?.bots===1;if(name!==stageName||bankZ!==stageBankZ||southwestX!==stageSouthwestX||quietDuel!==stageQuietDuel)createStage(name,bankZ,southwestX,quietDuel);if(pillarTrim){const quiet=['playing','results'].includes(state.room?.status);if(quiet!==pillarQuiet){pillarQuiet=quiet;pillarTrim.color.set(quiet?'#77766a':palette.colosseum[1]);pillarTrim.emissiveIntensity=quiet?0:.65;pillarTrim.roughness=quiet?.53:.29;}}
+ duelEdgeLight.visible=stageQuietDuel;
  const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height)),layoutChanged=w!==baseline?.w||h!==baseline?.h;if(layoutChanged){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  const sceneStart=performance.now();updateAnomaly3D(s,dt);
  const active=new Set(),spinDrawn=[];const fighters=s?.fighters||[];updateLobbyDisplay(state);
@@ -736,7 +738,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
  // High-speed rail returns at the rim otherwise disappear from the narrow phone view.
  const baseDist=(mobile?framing*1.05:framing)-push*(mobile?.15:.35);
  const competitive=stageName==='colosseum'&&document.getElementById('cameraMode')?.value==='arena';
- const floorDist=competitive?arenaDistance(cameraYaw,pitch,cam.fov,cam.aspect,baseDist):baseDist;
+ const floorDist=competitive?arenaDistance(cameraYaw,pitch,cam.fov,cam.aspect,stageQuietDuel?Math.min(baseDist,10.8):baseDist):baseDist;
  const dist=fitDistance(fighters,{yaw:cameraYaw,pitch,fov:cam.fov,aspect:cam.aspect,baseDistance:floorDist,maxDistance:36});
  const desired=new THREE.Vector3(Math.sin(cameraYaw)*Math.cos(pitch)*dist,Math.sin(pitch)*dist,Math.cos(cameraYaw)*Math.cos(pitch)*dist).add(center);
  if(shake>.001){desired.x+=(Math.random()-.5)*shake;desired.y+=(Math.random()-.5)*shake;shake*=Math.pow(.03,dt);}else shake=0;

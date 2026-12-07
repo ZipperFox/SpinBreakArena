@@ -209,7 +209,7 @@
    if(inExchange&&ev.kind==='hit'&&[ev.id,ev.otherId].includes(firstExchange.owner)&&[ev.id,ev.otherId].includes(firstExchange.attacker)&&ev.chargedIds?.includes(firstExchange.attacker)){exchangeCounter=ev.counterBy===firstExchange.owner;firstExchange.closed=true;}
    if(!['charge','hit','ko','rail','return','wall','rail_exit'].includes(ev.kind)||!point(ev))return;
    if(['rail','return'].includes(ev.kind)&&(state.room.practice||ev.id!==state.ownId||Math.abs(ev.x)<180||Math.abs(ev.y)>85))return;
-   if(ev.kind==='rail_exit'&&(state.room.practice||ev.id!==state.ownId||ev.railExit!==true||!finite(ev.vx)||!finite(ev.vy)||!norm(ev.vx,ev.vy)))return;
+   if(ev.kind==='rail_exit'&&(state.room.practice||(ev.id!==state.ownId&&!(state.room.arena==='colosseum'&&state.room.players?.length===1&&state.room.bots===1))||ev.railExit!==true||!finite(ev.vx)||!finite(ev.vy)||!norm(ev.vx,ev.vy)))return;
    if(ev.kind==='wall'&&(state.room.practice||!finite(ev.contact?.tangent)||!finite(ev.dx)||!finite(ev.dz)||(state.room.arena!=='vortex'&&(ev.id!==state.ownId||ev.contact.tangent<1.15))))return;
    if(ev.kind==='charge'&&ev.id!==state.ownId)return;
    if(ev.kind==='hit'&&!ev.otherId)return;
@@ -250,7 +250,7 @@
    const outcome=ev.kind==='hit'?(ownHeavy?'own-heavy':ownPair?'own-contact':'other-contact'):ev.kind==='charge'?'own-charge':ev.kind==='ko'?(ev.gateConfirmed===true?'gate-exit':'other-exit'):ev.kind==='wall'?'wall-scrape':ev.kind==='rail_exit'?'rail-release':'lane-return';
    feedback.set(key,{outcome,exchangeCounter,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake)chargeWake=null;
-   const duration=exchangeCounter?245:ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
+   const duration=exchangeCounter?245:duel&&ev.kind==='hit'?(tier==='heavy'?285:135):duel&&ev.kind==='rail_exit'?300:ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
    marks.push({kind:ev.kind,tier,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
@@ -528,6 +528,15 @@
     if(!selectedHits.has(m))continue;
     if(m.exchangeCounter){counterChips(m);continue;}
     const p=P(m.p);if(!inside(p))continue;
+    if(duel){
+     const elapsed=now-m.at,heavy=m.tier==='heavy',life=heavy?285:135;if(elapsed<0||elapsed>=life)continue;
+     const u=elapsed/life,fade=(1-u)**.7,dirs=heavy?m.dirs.filter(e=>e.speed>.1):[],n=dirs.length?9:3;let sparks=0;
+     for(let j=0;j<n;j++){const entry=dirs[j%Math.max(1,dirs.length)],angle=entry?Math.atan2(entry.d.y,entry.d.x)+(j%5-2)*.14:j*Math.PI*2/n+.45,d={x:Math.cos(angle),y:Math.sin(angle)},travel=dirs.length?(6+u*(25+(j%4)*6)):(2+u*6),tip=P(add(m.p,d,travel+(dirs.length?8:3))),rear=P(add(m.p,d,Math.max(0,travel-3))),axis=tip&&rear&&norm(tip.x-rear.x,tip.y-rear.y);if(!axis)continue;
+      const normal={x:-axis.y,y:axis.x},mid=add(rear,axis,len(tip.x-rear.x,tip.y-rear.y)*.55),width=dirs.length?1.3+(j%3)*.45:.75;
+      ctx.globalAlpha=fade;ctx.fillStyle='#192123';ctx.beginPath();ctx.moveTo(tip.x,tip.y);ctx.lineTo(mid.x+normal.x*(width+.6),mid.y+normal.y*(width+.6));ctx.lineTo(rear.x,rear.y);ctx.lineTo(mid.x-normal.x*(width+.6),mid.y-normal.y*(width+.6));ctx.closePath();ctx.fill();ctx.fillStyle=dirs.length?(j%3===0?'#ffe0a0':'#e5eae6'):'#bdc9c6';ctx.beginPath();ctx.moveTo(tip.x,tip.y);ctx.lineTo(mid.x+normal.x*width,mid.y+normal.y*width);ctx.lineTo(rear.x,rear.y);ctx.lineTo(mid.x-normal.x*width,mid.y-normal.y*width);ctx.closePath();ctx.fill();sparks++;
+     }
+     if(sparks)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,ownPair:m.ownPair,ownHeavy:m.ownHeavy,ownCounter:!!m.ownCounter,outcome:m.outcome,shape:dirs.length?'heavy-directional-chips':'contact-short-chips',directions:dirs});last.drawn++;continue;
+    }
     const elapsed=now-m.at,heavy=duel?m.tier==='heavy':ordinary?m.ownHeavy:m.tier==='heavy',medium=m.tier==='medium',sparkLife=duel?(m.ownHeavy?230:heavy?145:medium?105:80):ordinary?(heavy?230:medium?115:90):heavy?165:medium?120:85;
     const playerHeavy=ordinary&&currentHeavy.some(x=>x.ownHeavy);
     const u=clamp(elapsed/sparkLife,0,1),fade=1-u,emphasis=playerHeavy&&!m.ownPair?.52:currentHeavy.length&&!heavy?.42:1;
@@ -628,9 +637,11 @@
    // short bevel is local architecture, not an extrapolated trajectory. The
    // following scrape samples the last observed positions during the rail exit.
    if(duel){for(const m of data.marks.filter(m=>m.kind==='rail_exit')){const n=m.releaseDir,sign=m.releaseSide;if(!n||Math.abs(sign)!==1)continue;const age=now-m.at,fade=clamp(1-age/280,0,1);if(!fade)continue;let strokes=0;
-    for(const k of [-1,1]){const a=P({x:sign*203,y:k*23}),b=P({x:sign*196,y:k*14});if(a&&b){ctx.globalAlpha=fade*.9;line(a,b,'#213032',5);line(a,b,'#c4d1c9',2.5);strokes++;}}
-    const actor=fighter(s,m.id),base=point(actor);if(actor?.alive&&!actor.rail&&base&&len(base.x-m.p.x,base.y-m.p.y)<65){const delta=norm(base.x-m.p.x,base.y-m.p.y);if(delta&&delta.x*n.x+delta.y*n.y>.45){const end=base,start=add(base,delta,-Math.min(24,len(base.x-m.p.x,base.y-m.p.y))),side={x:-delta.y,y:delta.x};for(const k of [-1,1]){const a=P(add(start,side,k*6)),b=P(add(end,side,k*6));if(a&&b){ctx.globalAlpha=fade*.7;line(a,b,'#233034',4);line(a,b,'#b1c5c3',1.7);strokes++;}}}}
-    if(strokes)last.renderedEvents.push({seq:m.seq,kind:'rail_exit',outcome:'rail-release',id:m.id,side:sign,heading:n,contact:P(m.p),sparks:0,strokes,shape:'return-lip-and-observed-slide'});
+    // The short light travels along the actual fixed return bevel, outer to inner.
+    // A release, never mere rail entry, owns this transient.
+    const u=clamp(age/280,0,1);for(const k of [-1,1]){const x=sign*(211-17*u),y=k*(26-10*u),a=P({x:x+sign*6,y:y+k*3}),b=P({x:x-sign*6,y:y-k*3});if(a&&b){ctx.globalAlpha=fade*.95;line(a,b,'#253638',3.4);line(a,b,'#d3eeea',1.8);strokes++;}}
+    // No actor-attached extra slide mark in the duel: the observed rotor motion remains the witness.
+    if(strokes)last.renderedEvents.push({seq:m.seq,kind:'rail_exit',outcome:'rail-release',id:m.id,side:sign,heading:n,contact:P(m.p),sparks:0,strokes,shape:'return-bevel-glint'});
    }}
    // Release light is a tiny pair of parallel steel glints, not an arrow,
    // hit, predicted path or gate marker. It uses the actual exit velocity.
@@ -679,9 +690,9 @@
   const P=(x,y)=>project({x:x*40,y:y*40});
   ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
   for(const sign of [-1,1]){
-   for(const [x,y,label,color] of [[sign*6.02,0,'回場','#c4e0da'],[0,sign*6.13,'出界','#efbe7b']]){
+   for(const [x,y,label,color] of [[sign*6.31,-1.96,'回場','#a9bfbd'],[0,sign*6.13,'出界','#efbe7b']]){
     const p=P(x,y);if(!p||p.x<22||p.x>w-22||p.y<9||p.y>h-9)continue;
-    ctx.font='700 '+(w<500?10:12)+'px system-ui,sans-serif';ctx.strokeStyle='#11191b';ctx.lineWidth=3;ctx.strokeText(label,p.x,p.y);ctx.fillStyle=color;ctx.fillText(label,p.x,p.y);
+    ctx.font='700 '+(w<500?9:11)+'px system-ui,sans-serif';ctx.strokeStyle='#11191b';ctx.lineWidth=2;ctx.strokeText(label,p.x,p.y);ctx.fillStyle=color;ctx.fillText(label,p.x,p.y);
    }
   }
   if(r.status==='lobby'){
