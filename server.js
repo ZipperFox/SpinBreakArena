@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const PHYSICS = require('./physics3d');
+const SHORT=require('./short-score.cjs');
 const PRACTICE=require('./practice-launch.cjs');
 const {opportunity:practiceGeometry}=require('./public/combat-readability.js');
 let practicePlan=null;try{const plan=JSON.parse(fs.readFileSync(path.join(__dirname,'practice-route.json'),'utf8'));if(plan.version===3&&PRACTICE.SIDE_CANDIDATES.some(x=>JSON.stringify(x)===JSON.stringify(plan.side))&&plan.pass?.readyMs>=1000&&plan.repeat?.complete&&plan.action?.complete&&plan.window?.durationMs>=450&&plan.pass?.firstKO===null&&!plan.pass?.complete&&plan.samples?.length===5&&plan.samples.every(x=>x.contact===true)&&Array.isArray(plan.rivals)&&[1,3].includes(plan.rivals.length)&&Number.isFinite(plan.startOffset)&&plan.rivals.some(q=>q.id===plan.goalTarget))practicePlan=plan;}catch{}
@@ -91,7 +92,7 @@ const dist = (x,y) => Math.hypot(x,y);
 const now = () => Date.now();
 function safeName(v) { return String(v || '挑戰者').replace(/[<>\\\r\n\t]/g,'').slice(0,16).trim() || '挑戰者'; }
 function code() { let s; do { s = [...crypto.randomBytes(5)].slice(0,5).map(v=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[v%32]).join(''); } while(rooms.has(s)); return s; }
-function publicRoom(r) {return {code:r.code,host:r.host,status:r.status,arena:r.arena,chaos:r.chaos!==false,openingPace:r.openingPace==='read'?'read':'original',duelExchange:r.duelExchange===true,...(!r.practice&&r.arena==='colosseum'&&r.players.length===1&&r.bots===1?{launchObserve:!!r.launchObserve&&!r.duelExchange}:{}),bots:r.bots,players:r.players.map(p=>({id:p.id,name:p.name,top:p.top,build:p.build,launch:p.launch,bot:p.bot,connected:p.connected!==false,ready:p.connected!==false})),results:r.results||null,round:r.round,practice:r.practice?{mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress,comparison:r.practice.comparison||{},launch:PRACTICE.playerLaunch(r.practice.mode,practicePlan)}:null};}
+function publicRoom(r) {return {code:r.code,host:r.host,status:r.status,arena:r.arena,chaos:r.chaos!==false,openingPace:r.openingPace==='read'?'read':'original',duelExchange:r.duelExchange===true,...(!r.practice&&r.arena==='colosseum'&&r.players.length===1&&r.bots===1?{launchObserve:!!r.launchObserve&&!r.duelExchange,shortMode:!!r.shortMode&&SHORT.eligible(r),shortScore:SHORT.publicState(r.shortScore)}:{}),bots:r.bots,players:r.players.map(p=>({id:p.id,name:p.name,top:p.top,build:p.build,launch:p.launch,bot:p.bot,connected:p.connected!==false,ready:p.connected!==false})),results:r.results||null,round:r.round,practice:r.practice?{mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress,comparison:r.practice.comparison||{},launch:PRACTICE.playerLaunch(r.practice.mode,practicePlan)}:null};}
 function send(ws, obj) { if (!ws || ws.closed) return; if(ws.sock.writableLength>1024*1024)return disconnect(ws); const data = Buffer.from(JSON.stringify(obj)); let head; if (data.length<126) {head=Buffer.from([0x81,data.length]);} else if(data.length<65536){head=Buffer.alloc(4);head[0]=0x81;head[1]=126;head.writeUInt16BE(data.length,2);}else {head=Buffer.alloc(10);head[0]=0x81;head[1]=127;head.writeBigUInt64BE(BigInt(data.length),2);} try{ws.sock.write(Buffer.concat([head,data]));}catch{disconnect(ws);} }
 function broadcast(r,obj){for(const p of r.players){if(!p.bot)send(p.ws,obj);}}
 function updateLobby(r){ r.updated=now();broadcast(r,{t:'room',room:publicRoom(r)}); }
@@ -140,7 +141,7 @@ function purgeAbsent(r){
 }
 function createRoom(ws, msg, joinCode) {
   exitRoom(ws);let r;
-  if(joinCode){r=rooms.get(String(joinCode).trim().toUpperCase());if(!r)return error(ws,'找不到房間，請確認房間代碼');if(r.practice)return error(ws,'這是私人發射練習，不開放加入');if(r.status!=='lobby')return error(ws,'對戰進行中，請等待下一場');if(r.players.length>=MAX_PLAYERS)return error(ws,'房間人數已滿');while(r.players.length+1+r.bots>MAX_PLAYERS)r.bots--;}
+  if(joinCode){r=rooms.get(String(joinCode).trim().toUpperCase());if(!r)return error(ws,'找不到房間，請確認房間代碼');if(r.practice)return error(ws,'這是私人發射練習，不開放加入');if(r.status!=='lobby')return error(ws,'對戰進行中，請等待下一場');if(r.players.length>=MAX_PLAYERS)return error(ws,'房間人數已滿');while(r.players.length+1+r.bots>MAX_PLAYERS)r.bots--;r.shortMode=false;r.shortScore=null;}
   else {if(rooms.size>=MAX_ROOMS)return error(ws,'伺服器房間已達上限，稍後再試');r={code:code(),host:ws.id,status:'lobby',arena:'colosseum',chaos:CHAOS_DEFAULT,openingPace:'read',duelExchange:false,bots:1,players:[],fighters:[],events:[],results:null,round:0,updated:now(),age:0,hitPairs:new Map()};rooms.set(r.code,r);}
   const token=crypto.randomBytes(32).toString('hex');
   ws.room=r;r.players.push({id:ws.id,name:safeName(msg.name),top:TOP_BY_ID[msg.top]?msg.top:'phoenix',build:validBuild(msg.build),launch:validLaunch(msg.launch),bot:false,ws,connected:true,lostAt:0,token});
@@ -148,13 +149,14 @@ function createRoom(ws, msg, joinCode) {
 }
 // Rapier 3D runs exclusively on the server. The browser only renders snapshots.
 let engine;
-function event(r,kind,msg,id,amount,extra={}){const e={t:'event',kind,msg,id,amount,...extra,round:r.round,at:+r.age.toFixed(4),seq:crypto.randomBytes(3).toString('hex')};if(kind==='rail_exit'){const f=r.fighters.find(x=>x.id===id),q=f?.railPrep;if(q&&q.enteredAt===extra.enteredAt&&q.side===extra.side)q.releaseAt=e.at;}r.events.push(e);if(r.events.length>12)r.events.shift();if(r.practice)PRACTICE.observeEvent(r.practice.progress,e,r.host,kind==='charge'&&r.practice.chargeObservation?.targetId===e.targetId?r.practice.chargeObservation:null);broadcast(r,e);}
+function event(r,kind,msg,id,amount,extra={}){const e={t:'event',kind,msg,id,amount,...extra,round:r.round,at:+r.age.toFixed(4),seq:crypto.randomBytes(3).toString('hex')};if(kind==='rail_exit'){const f=r.fighters.find(x=>x.id===id),q=f?.railPrep;if(q&&q.enteredAt===extra.enteredAt&&q.side===extra.side)q.releaseAt=e.at;}const award=SHORT.observe(r.shortScore,e,r.shortInput);if(award)e.scoreAward=award;r.events.push(e);if(r.events.length>12)r.events.shift();if(r.practice)PRACTICE.observeEvent(r.practice.progress,e,r.host,kind==='charge'&&r.practice.chargeObservation?.targetId===e.targetId?r.practice.chargeObservation:null);broadcast(r,e);}
 function ko(r,p,reason,observation={}){if(!p.alive)return;p.railPrep=null;p.alive=false;p.koReason=reason;if(p.body){try{p.body.setEnabled(false)}catch{}}
  const recent=p.lastContact&&r.age-p.lastContact.at<=1.6&&p.lastContact.at<=r.age?{...p.lastContact,age:+(r.age-p.lastContact.at).toFixed(3)}:null;
  event(r,'ko',`${p.name} ${reason==='擊出場外'?'出界！':reason==='停止轉動'?'翻倒／停止轉動！':reason+'！'}`,p.id,0,{x:observation.exitX??p.x,y:observation.exitY??p.y,reason,gateConfirmed:observation.gateConfirmed===true,lastContact:recent});
  if(r.status==='playing'&&r.fighters.filter(f=>f.alive).length<=1)finish(r);
 }
 function finish(r,practiceReason=null){if(r.status!=='playing')return;
+ if(r.shortScore){const st=r.shortScore,out=SHORT.finish(st,r.age>=SHORT.SECONDS-1e-7?'time':'stopped');r.results=r.fighters.map(p=>({id:p.id,name:p.name,top:p.top,rank:out.draw?1:out.winnerId===p.id?1:2,points:st.points[p.id],spin:Math.round(p.spin),reason:p.koReason||(out.draw?'平手':out.winnerId===p.id?'搶分勝利':'搶分落敗')})).sort((a,b)=>a.rank-b.rank);for(const f of r.fighters)f.railPrep=null;r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,shortScore:SHORT.publicState(st),practice:null});updateLobby(r);return;}
  if(r.practice){r.practice.progress.endReason=practiceReason||'自然結束';if(PRACTICE.comparisonMode(r.practice.mode)){r.practice.comparison??={};r.practice.comparison[r.practice.mode]=PRACTICE.summarize(r.practice.progress);}}const ranked=[...r.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin||a.wobble-b.wobble);
  r.results=ranked.map((p,i)=>({id:p.id,name:p.name,top:p.top,rank:i+1,spin:Math.round(p.spin),reason:p.koReason|| (r.age>=90?'時間到：轉速判定':i===0?'最後旋轉者':'轉速判定')}));
  for(const f of r.fighters)f.railPrep=null;r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,practice:r.practice?.progress||null});updateLobby(r);
@@ -175,6 +177,7 @@ function start(r){startTrace(r,'request');if(r.status!=='lobby'){startTrace(r,'r
  r.round++;r.frameSeq=0;r.status='playing';r.age=0;r.results=null;r.hitPairs.clear();r.events=[];if(r.practice){r.practice.progress=PRACTICE.newProgress();if(r.practice.mode!=='central')r.practice.progress.goalTarget=practicePlan.goalTarget;}
  try{
   r.fighters=fightersFor(r);
+  r.shortMode=!!r.shortMode&&SHORT.eligible(r);r.shortScore=r.shortMode?SHORT.create(r.fighters.map(f=>f.id)):null;
   const expected=r.players.length+r.bots;
   if(r.fighters.length!==expected||new Set(r.fighters.map(f=>f.id)).size!==expected)
    throw new Error(`Fighter roster mismatch: got ${r.fighters.length}, expected ${expected}`);
@@ -188,7 +191,7 @@ function broadcastFrame(r){
  state.rosterExpected=r.rosterExpected??(r.players.length+r.bots);
  state.rosterActual=state.fighters.length;
  state.aliveCount=state.fighters.filter(p=>p.alive).length;
- state.round=r.round;
+ state.round=r.round;if(r.shortScore)state.shortScore=SHORT.publicState(r.shortScore);
  if(r.practice){if(r.practice.progress.initial===null&&r.age===0)r.practice.progress.initial=PRACTICE.initialState(state,r.host);r.practice.lastSnapshot={radius:state.radius,geometry:state.geometry,fighters:state.fighters,time:state.time};state.practice={mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress};}
  state.seq=++r.frameSeq;
  state.serverNow=now();
@@ -205,16 +208,17 @@ function prepareRail(r,p,q){const lane=p.railExitObservation;
 function processRailPrep(r){for(const p of r.fighters){const q=p.railPrep;if(!q)continue;
  const member=r.players.find(x=>x.id===p.id&&x.connected&&x.ws),valid=member&&railPrepValid(r,p)&&!q.invalid&&r.age<=q.expiresAt&&r.fighters.some(x=>x.id===q.target&&x.id!==p.id&&x.alive);
  if(!valid||q.releaseAt===null&&!p.railExitObservation){p.railPrep=null;railPrepReply(r,p,q,'cancelled','expired-or-invalid');continue;}
- if(q.releaseAt!==null){p.railPrep=null;if(p.railTimer>0){railPrepReply(r,p,q,'cancelled','still-guided');continue;}const before=p.spinEnergy,accepted=charge(r,p,q.target,q.aim,q.requested);railPrepReply(r,p,q,accepted?'accepted':'cancelled',accepted?'rail-executed':'blocked',{releaseAt:q.releaseAt,spinBefore:before,spinAfter:p.spinEnergy,chargeCd:p.chargeCd});}
+ if(q.releaseAt!==null){p.railPrep=null;if(p.railTimer>0){railPrepReply(r,p,q,'cancelled','still-guided');continue;}const before=p.spinEnergy,accepted=charge(r,p,q.target,q.aim,q.requested,q.requestId);railPrepReply(r,p,q,accepted?'accepted':'cancelled',accepted?'rail-executed':'blocked',{releaseAt:q.releaseAt,spinBefore:before,spinAfter:p.spinEnergy,chargeCd:p.chargeCd});}
  }}
 function tickRoom(r,dt){
  if(r.status!=='playing')return;
  engine.tick(r,dt);
+ if(r.status==='playing'&&r.shortScore&&(r.age>=SHORT.SECONDS-1e-7||Object.values(r.shortScore.points).some(n=>n>=SHORT.GOAL))){finish(r);return;}
  if(r.status==='playing')processRailPrep(r);
  if(r.status==='playing'&&r.practice){const p=r.fighters.find(x=>x.id===r.host);PRACTICE.observeRail(r.practice.progress,p,r.age);if(!p?.alive||r.age>=PRACTICE.SECONDS){finish(r,!p?.alive?'玩家已淘汰':'練習時間結束');return;}}
  if(r.status==='playing')broadcastFrame(r);
 }
-function charge(r,p,id,aim=null,requestedOverride=undefined){if(!r.practice)return engine.charge(r,p,id,aim,requestedOverride);const snap=r.practice.lastSnapshot;r.practice.chargeObservation=snap?practiceGeometry(snap,p.id,id):null;try{return engine.charge(r,p,id);}finally{r.practice.chargeObservation=null;}}
+function charge(r,p,id,aim=null,requestedOverride=undefined,requestId=null){if(!r.practice){if(!r.shortScore)return engine.charge(r,p,id,aim,requestedOverride);r.shortInput={actor:p.id,requestId};try{return engine.charge(r,p,id,aim,requestedOverride);}finally{r.shortInput=null;}}const snap=r.practice.lastSnapshot;r.practice.chargeObservation=snap?practiceGeometry(snap,p.id,id):null;try{return engine.charge(r,p,id);}finally{r.practice.chargeObservation=null;}}
 function skill(r,p){return engine.skill(r,p);}
 function snapshot(r){return engine.snapshot(r);}
 const massOf=p=>p.body?.mass()||engine.stats(p).mass;
@@ -249,7 +253,7 @@ function practiceExit(ws,r){
 function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;const r=ws.room;
  switch(msg.t){
   case 'resume':return resume(ws,msg.token);
-  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.86'});
+  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.87'});
   case 'ping':return send(ws,{t:'pong',sentAt:Number.isFinite(msg.sentAt)?msg.sentAt:null,serverNow:now()});
   case 'practice_start':ws.practiceName=msg.name;return practiceStart(ws,msg.mode);
   case 'practice_exit':return practiceExit(ws,r);
@@ -258,21 +262,22 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
   case 'join':if(r?.practice)return error(ws,'請先結束私人練習');return createRoom(ws,msg,msg.code);
   case 'leave':return exitRoom(ws);
   case 'set':if(!r||r.practice||r.status!=='lobby')return;{const p=r.players.find(p=>p.id===ws.id);if(p){if(TOP_BY_ID[msg.top])p.top=msg.top;if(msg.build)p.build=validBuild(msg.build);if(msg.launch)p.launch=validLaunch(msg.launch);if(msg.name)p.name=safeName(msg.name);updateLobby(r);}}return;
-  case 'arena':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||!ARENA_IDS.has(msg.id))return; r.arena=msg.id;return updateLobby(r);
+  case 'arena':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||!ARENA_IDS.has(msg.id))return; r.arena=msg.id;if(!SHORT.eligible(r)){r.shortMode=false;r.shortScore=null;}return updateLobby(r);
   case 'chaos':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.chaos=msg.enabled;return updateLobby(r);
-  case 'launch_observe':if(!r||r.practice||r.arena!=='colosseum'||r.players.length!==1||r.bots!==1||r.duelExchange||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.launchObserve=msg.enabled;return updateLobby(r);
-  case 'duel_exchange':if(!r||!rivalDuel(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.duelExchange=msg.enabled;return updateLobby(r);
+  case 'short_score':if(!r||!SHORT.eligible(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.shortMode=msg.enabled;r.shortScore=null;return updateLobby(r);
+  case 'launch_observe':if(!r||r.practice||r.arena!=='colosseum'||r.players.length!==1||r.bots!==1||r.duelExchange||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.launchObserve=msg.enabled;if(msg.enabled)r.shortMode=false;return updateLobby(r);
+  case 'duel_exchange':if(!r||!rivalDuel(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.duelExchange=msg.enabled;if(msg.enabled)r.shortMode=false;return updateLobby(r);
   case 'opening_pace':if(!r||!rivalDuel(r)||r.arena!=='vortex'||r.host!==ws.id||r.status!=='lobby'||!['original','read'].includes(msg.mode))return;r.openingPace=msg.mode;return updateLobby(r);
-  case 'bots':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby')return;r.bots=clamp(Math.floor(Number(msg.count)||0),0,MAX_PLAYERS-r.players.filter(p=>!p.bot).length);return updateLobby(r);
+  case 'bots':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby')return;r.bots=clamp(Math.floor(Number(msg.count)||0),0,MAX_PLAYERS-r.players.filter(p=>!p.bot).length);if(!SHORT.eligible(r)){r.shortMode=false;r.shortScore=null;}return updateLobby(r);
   case 'start':if(!r||r.host!==ws.id){startTrace(r,'rejected',{reason:!r?'no-room':'not-host',requester:ws.id});return;}if(r.status==='playing'){if(msg.round===r.round)engine.releaseLaunch(r,r.fighters.find(f=>f.id===ws.id),'manual');return;}return start(r);
   case 'again':if(!r||r.practice||r.host!==ws.id||r.status!=='results')return error(ws,'目前不能再戰：必須由一般房房主在結算後操作');{
    const immediate=msg.immediate===true&&rivalDuel(r),route=msg.route,routes=DUEL_ROUTES[r.arena];
    if(immediate&&route!==undefined&&route!==null&&!Object.hasOwn(routes,route))return error(ws,'未知起手路線');
-   engine.free(r);r.status='lobby';r.fighters=[];r.results=null;
+   engine.free(r);r.status='lobby';r.fighters=[];r.results=null;r.shortScore=null;
    if(immediate){if(route)r.players[0].launch=validLaunch(routes[route]);start(r);if(r.status==='playing')return;}
    return updateLobby(r);
   }
-  case 'input':if(!r||r.status!=='playing')return;{const p=r.fighters.find(p=>p.id===ws.id);if(!p||!p.alive){if(r.arena==='colosseum'&&!r.practice&&msg.charge&&typeof msg.requestId==='string'&&msg.requestId.length<=64)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,accepted:false,at:+r.age.toFixed(4),reason:'not-alive'});return;}if(p.launchPending)return;p.input.guard=false;if(typeof msg.targetId==='string')p.input.targetId=msg.targetId.slice(0,64);if(msg.charge){const tracked=r.arena==='colosseum'&&!r.practice&&typeof msg.requestId==='string'&&msg.requestId.length<=64;const requested=typeof msg.targetId==='string'?msg.targetId.slice(0,64):null;const staleLock=tracked&&requested&&!r.fighters.some(q=>q.id===requested&&q.id!==p.id&&q.alive);const aim=Number.isInteger(msg.chargeAim)&&msg.chargeAim>=0&&msg.chargeAim<8?msg.chargeAim:null;if(tracked&&msg.prepareRail===true){if(!staleLock&&prepareRail(r,p,{requestId:msg.requestId,requested,aim}))return;send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:false,at:+r.age.toFixed(4),reason:'rail-prep-unavailable'});return;}const accepted=!p.railPrep&&!staleLock&&charge(r,p,p.input.targetId,aim);if(tracked)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:!!accepted,at:+r.age.toFixed(4),reason:staleLock?'target-unavailable':accepted?'accepted':'blocked'});}if(msg.burst)skill(r,p);if(msg.counter)engine.counter(r,p);}return;
+  case 'input':if(!r||r.status!=='playing')return;{const p=r.fighters.find(p=>p.id===ws.id);if(!p||!p.alive){if(r.arena==='colosseum'&&!r.practice&&msg.charge&&typeof msg.requestId==='string'&&msg.requestId.length<=64)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,accepted:false,at:+r.age.toFixed(4),reason:'not-alive'});return;}if(p.launchPending)return;p.input.guard=false;if(typeof msg.targetId==='string')p.input.targetId=msg.targetId.slice(0,64);if(msg.charge){const tracked=r.arena==='colosseum'&&!r.practice&&typeof msg.requestId==='string'&&msg.requestId.length<=64;const requested=typeof msg.targetId==='string'?msg.targetId.slice(0,64):null;const staleLock=tracked&&requested&&!r.fighters.some(q=>q.id===requested&&q.id!==p.id&&q.alive);const aim=Number.isInteger(msg.chargeAim)&&msg.chargeAim>=0&&msg.chargeAim<8?msg.chargeAim:null;if(tracked&&msg.prepareRail===true){if(!staleLock&&prepareRail(r,p,{requestId:msg.requestId,requested,aim}))return;send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:false,at:+r.age.toFixed(4),reason:'rail-prep-unavailable'});return;}const accepted=!p.railPrep&&!staleLock&&charge(r,p,p.input.targetId,aim,undefined,tracked?msg.requestId:null);if(tracked)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:!!accepted,at:+r.age.toFixed(4),reason:staleLock?'target-unavailable':accepted?'accepted':'blocked'});}if(msg.burst)skill(r,p);if(msg.counter)engine.counter(r,p);}return;
  }
 }
 // RFC 6455 WebSocket framing (masked client frames, fragmented frame support omitted intentionally).
@@ -287,7 +292,7 @@ function parseFrames(ws,chunk){ws.buffer=Buffer.concat([ws.buffer,chunk]);if(ws.
  } }
 const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.wav':'audio/wav','.ogg':'audio/ogg'};
 const server=http.createServer((req,res)=>{
-  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.86',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
+  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.87',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end('Method not allowed');return;}
   let uri;try{uri=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);res.end('Invalid path');return;}const file=path.resolve(ROOT,'.'+(uri==='/'?'/index.html':uri));
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
@@ -302,7 +307,7 @@ server.on('upgrade',(req,sock,head)=>{
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\n\r\n');
   const ws={id:'P'+(++nextClient),sock,closed:false,buffer:Buffer.alloc(0),room:null,rateStart:now(),rateCount:0};sockets.add(ws);
   sock.on('data',c=>{if(!ws.closed)parseFrames(ws,c);});sock.on('close',()=>disconnect(ws));sock.on('error',()=>disconnect(ws));sock.setNoDelay(true);if(head.length)parseFrames(ws,head);
-  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.86' });
+  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.87' });
 });
 if (require.main === module) {
   PHYSICS.init().then(()=>{engine=PHYSICS.makeEngine(TOPS,PARTS,{event,ko,finish});console.log('[SPIN//BREAK] RAPier 3D engine initialized');}) .catch(e=>{console.error('[SPIN//BREAK] Rapier initialization failed:',e);process.exit(1);});

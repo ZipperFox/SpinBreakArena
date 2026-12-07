@@ -304,19 +304,19 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git show 2a585829268232a6299ee076a1fd69fff442d5ac:public/client.js > /tmp/rc186-original-client.js
-          for f in physics3d.js public/sync.js public/combat-readability.js public/arena3d.js; do git show 2a585829268232a6299ee076a1fd69fff442d5ac:$f | cmp - "$f"; done
+          for f in physics3d.js public/sync.js public/combat-readability.js public/arena3d.js; do git show 91892b2fcb2c976645e608659b4be9e977242b2a:$f | cmp - "$f"; done
+          node --check server.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rotor-identity.mjs
-          node --check labs/forge-zero/scripts/rc186-identity-preload.cjs
+          node --check labs/forge-zero/scripts/verify-short-score.mjs
+          node test_short_score.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rotor-identity.mjs
+      - run: node labs/forge-zero/scripts/verify-short-score.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc186-rotor-identity-normal-speed
-          path: captures-nextgen/rotor-identity/
+          name: rc187-short-score-normal-speed
+          path: captures-nextgen/short-score/
           retention-days: 7
