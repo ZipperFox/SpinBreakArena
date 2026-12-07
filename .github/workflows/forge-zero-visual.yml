@@ -295,7 +295,7 @@ jobs:
   first-duel-exchange:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -304,18 +304,20 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in physics3d.js server.js short-score.cjs public/client.js public/index.html public/sync.js public/combat-readability.js public/arena3d.js; do git show 2eac32503c8bd671342671c61b65639c1a822989:$f | cmp - "$f"; done
-          test ! -e short-steer.cjs
-          node --check labs/forge-zero/scripts/verify-visible-short-score.mjs
+          for f in physics3d.js short-score.cjs public/sync.js public/arena3d.js public/colosseum-layout.js; do git show c1b2ce8873ba7b2bd5c8aabc358a740f5327d921:$f | cmp - "$f"; done
+          node --check server.js
+          node --check public/client.js
+          node --check public/combat-readability.js
+          node --check labs/forge-zero/scripts/verify-short-gate-finish.mjs
           node test_short_score.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-visible-short-score.mjs
+      - run: node labs/forge-zero/scripts/verify-short-gate-finish.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc189-visible-short-score
-          path: captures-nextgen/visible-short-score/
+          name: rc190-short-gate-finish
+          path: captures-nextgen/short-gate-finish/
           retention-days: 7

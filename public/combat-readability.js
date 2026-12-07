@@ -251,7 +251,7 @@
    feedback.set(key,{outcome,exchangeCounter,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake)chargeWake=null;
    const duration=exchangeCounter?245:duel&&ev.kind==='hit'?(tier==='heavy'?285:135):duel&&ev.kind==='rail_exit'?300:ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
-   marks.push({kind:ev.kind,tier,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null});
+   marks.push({kind:ev.kind,tier,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null,shortGate:state.room.shortMode&&ev.shortGate?.seq===key?ev.shortGate:null});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -671,6 +671,19 @@
      const sign=Math.sign(m.p.y),y=sign*212,mouth=P({x:0,y}),left=P({x:-39.6,y}),right=P({x:39.6,y}),outside=P({x:0,y:y+sign*28});
      if(!inside(mouth)||!left||!right||!outside)continue;
      const n=norm(outside.x-mouth.x,outside.y-mouth.y);if(!n)continue;
+     if(m.shortGate){
+      // Existing machined shoulder bevels only, not the floor or other gate.
+      if(elapsed<0||elapsed>=620)continue;
+      const g=m.shortGate,actual=fighter(s,g.id);
+      if(!actual||actual.alive||s.time<g.at-.005||Math.sign(actual.y)!==sign||Math.abs(actual.y)<255.2)continue;
+      ctx.globalAlpha=clamp(1-elapsed/620,0,1);let count=0;
+      for(const side of [-1,1]){
+       const poly=[[side*1.08,5.49],[side*1.18,5.46],[side*1.40,6.53],[side*1.30,6.56]].map(([x,z])=>P({x:x*40,y:z*40*sign}));
+       if(poly.every(Boolean)){ctx.fillStyle='#f2dca9';ctx.beginPath();poly.forEach((q,j)=>j?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fill();count++;}
+      }
+      if(count){last.renderedEvents.push({seq:m.seq,kind:'ko',gate:true,contact:mouth,outcome:'gate-exit',sign,id:g.id,shape:'short-gate-frame',segments:count,exit:{x:g.x,y:g.y},simAt:g.at});last.drawn++;}
+      continue;
+     }
      // Gate only, and only the actual confirmed gate. Solid stop bar and
      // outward teeth distinguish this from metallic contact sparks.
      ctx.globalAlpha=clamp(1-elapsed/620,0,1);for(let i=0;i<6;i++){const x=(-.96+i*.32)*40,poly=[[x,sign*204.6],[x+6.4,sign*204.6],[x+12.8,sign*219.4],[x+6.4,sign*219.4]].map(([x,y])=>P({x,y}));if(poly.every(Boolean)){ctx.fillStyle=duel&&m.attributedGate?'#f4d49a':'#ff8057';ctx.beginPath();poly.forEach((q,j)=>j?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.closePath();ctx.fill();}}
