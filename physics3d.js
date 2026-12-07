@@ -49,6 +49,9 @@ const PLACES={
  volcano:[[-2.9,-2.65,.50],[2.9,2.65,.50]],
  eclipse:[[-2.5,0,.44],[2.5,0,.44]],
 };
+// One public initial pose for the ordinary one-bot Colosseum rival.
+ // Coordinates are metres, and heading is the real initial velocity angle.
+ const COLOSSEUM_RIVAL_START=Object.freeze({x:2.65,z:.78,heading:Math.PI+.08});
 function makeEngine(tops,parts,callbacks){
  const topBy=Object.fromEntries(tops.map(t=>[t.id,t]));
  const rats=Object.fromEntries(parts.ratchets.map(t=>[t.id,t]));
@@ -100,15 +103,17 @@ function makeEngine(tops,parts,callbacks){
   // Ordinary central preset only: offset opposing starting lines across the
   // open middle. No moving target, forced collision or post-launch assistance.
   const human=members.find(p=>!p.bot),plan=human?.launch;
-  const centralDuel=!r.practice&&r.arena==='colosseum'&&membersCount===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&plan?.power===100&&plan.angle===35&&plan.lane===0;
+  const ordinaryDuel=!r.practice&&r.arena==='colosseum'&&membersCount===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1;
+  const centralDuel=ordinaryDuel&&plan?.power===100&&plan.angle===35&&plan.lane===0;
   return members.map((p,i)=>{
    const a=TAU*i/membersCount-Math.PI/2+.48;
    const launch=p.launch||{angle:0,power:85,lane:0};
    const lane=clamp(launch.lane||0,-1,1),angle=clamp(launch.angle||0,-40,40)*Math.PI/180;
    const theta=a+lane*.22,launchSpeed=(1.4+clamp(launch.power||85,55,100)*.025)*stats(p).drive;
-   const x=centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
+   const fixedRival=ordinaryDuel&&p.bot;
+   const x=fixedRival?COLOSSEUM_RIVAL_START.x:centralDuel?-2.65:(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=fixedRival?COLOSSEUM_RIVAL_START.z:centralDuel?-.78:(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
    const st=stats(p),rad=.48,spinRate=(77+st.stamina*3)*(0.79+clamp(launch.power||85,55,100)*.0025);
-   const direct=centralDuel?(p.bot?Math.PI+.08:.08):theta+Math.PI/2+angle;
+   const direct=fixedRival?COLOSSEUM_RIVAL_START.heading:centralDuel?.08:theta+Math.PI/2+angle;
    // Top-shaped compound collision body: bottom tip + mid ratchet + large attack rim.
    const lean=.025+(i%3)*.01;
    const body=r.physics.world.createRigidBody(R.RigidBodyDesc.dynamic()
@@ -617,4 +622,4 @@ function makeEngine(tops,parts,callbacks){
  return {create,tick,charge,counter,skill,snapshot,free,stats};
 }
 async function init(){if(!initialized){await R.init();initialized=true;}return R;}
-module.exports={init,makeEngine,limitedCompassTurn};
+module.exports={init,makeEngine,limitedCompassTurn,COLOSSEUM_RIVAL_START};

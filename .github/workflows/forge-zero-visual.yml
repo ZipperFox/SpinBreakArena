@@ -305,10 +305,10 @@ jobs:
       - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs && node scripts/test-opening-pace.cjs
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-duel-framing.mjs
+      - run: node labs/forge-zero/scripts/verify-rival-opening.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc176-duel-framing-normal-speed
-          path: captures-nextgen/duel-framing/
+          name: rc177-rival-opening-normal-speed
+          path: captures-nextgen/rival-opening/
           retention-days: 7
