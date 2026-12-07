@@ -1,0 +1,36 @@
+name: RC1.83 first return choice (test only)
+on:
+  pull_request:
+    branches: [lab/forge-zero-candidate-rc1]
+    paths: [labs/forge-zero/scripts/verify-first-return-choice.mjs, .github/workflows/rc183-return-choice.yml]
+permissions:
+  contents: read
+jobs:
+  return-choice:
+    if: github.head_ref == 'lab/rc183-return-choice'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - run: |
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:physics3d.js | cmp - physics3d.js
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:server.js | cmp - server.js
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:public/client.js | cmp - public/client.js
+          git show 7f87be07f12af38872f3ce7bf0d49f960f50605a:public/combat-readability.js | cmp - public/combat-readability.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-first-return-choice.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc183-first-return-normal-speed
+          path: captures-nextgen/return-choice/
+          retention-days: 7
