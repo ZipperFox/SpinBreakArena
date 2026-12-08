@@ -670,7 +670,7 @@ function makeEngine(tops,parts,callbacks){
  // one-shot input decision, not an autonomous chase or a scripted hit.
  function shortCutReady(r,p){return p.alive&&!p.launchPending&&!p.fallen&&p.railTimer<=0&&p.stunUntil<=r.age&&p.chargeCd<=0&&p.spin>=13;}
  function beginShortCut(r,p,q){
-  if(!r.shortScore||!p.bot||!ARCADE.eligible(r,r.fighters)||p.shortCut||!q?.alive||q.fallen||q.railTimer>0||q.launchPending||!shortCutReady(r,p)||!p.lastContact||p.lastContact.otherId!==q.id||r.age-p.lastHitAt<.65)return false;
+  if(!r.shortScore||!p.bot||!ARCADE.eligible(r,r.fighters)||p.shortCut||!q?.alive||q.fallen||q.railTimer>0||q.launchPending||!shortCutReady(r,p)||q.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,q,gateImpact(r,q))||!p.lastContact||p.lastContact.otherId!==q.id||r.age-p.lastHitAt<.65)return false;
   const a=p.body.translation(),b=q.body.translation(),v=p.body.linvel(),w=q.body.linvel(),dx=b.x-a.x,dz=b.z-a.z,dist=length(dx,dz);
   if(dist<2.3||dist>4.5||length(a.x,a.z)>4.4||length(b.x,b.z)>4.4||Math.hypot(v.x,v.z)>5.0)return false;
   // The same fixed decision samples current relative drift once. Limit the
@@ -693,8 +693,13 @@ function makeEngine(tops,parts,callbacks){
   updateAnomaly(r);
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    p.cool=Math.max(0,p.cool-dt);p.chargeCd=Math.max(0,p.chargeCd-dt);p.counterCd=Math.max(0,p.counterCd-dt);
-   if(p.bot){if(ARCADE.active(r,p)||firstDuelAttack(r,p)||stepShortCut(r,p))continue;p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
-      if(r.age>2.6&&Math.random()<.56){const q=target(r,p,p.input.targetId);if(beginShortCut(r,p,q))continue;charge(r,p,p.input.targetId);}if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
+   if(p.bot){if(ARCADE.active(r,p)||firstDuelAttack(r,p)||stepShortCut(r,p))continue;
+     // Choose the single mid-round cut at a physically available encounter,
+     // not only when an independent random attack roll happens to coincide.
+     // No check of the human K cooldown, and no steering after commitment.
+     if(r.shortScore&&!p.shortCut&&p.lastContact&&beginShortCut(r,p,target(r,p)))continue;
+     p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
+      if(r.age>2.6&&Math.random()<.56)charge(r,p,p.input.targetId);if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
   }
   for(let i=0;i<3&&r.status==='playing';i++)physicsStep(r);
   if(r.status!=='playing')return;
