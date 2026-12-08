@@ -2,7 +2,7 @@
 // Product route template. Fixed initial conditions and forward thrust only.
 // No target, steering to player, snapping, lateral correction or speed increase.
 const SPEED=2.6,ACCEL=5,END=2.65;
-const ROUTE={"x":3,"z":-1.7,"angle":155,"hx":0.4,"hz":1.6};
+const ROUTE={"x":3,"z":-0.7,"angle":145,"hx":0.4,"hz":1.35};
 const H={x:Math.cos(ROUTE.angle*Math.PI/180),z:Math.sin(ROUTE.angle*Math.PI/180)};
 function eligible(r,m){return !!(r.shortMode&&!r.practice&&r.arena==='colosseum'&&!r.duelExchange&&!r.launchObserve&&m.length===2&&m.filter(p=>p.bot).length===1);}
 function spawn(bot){return bot?{x:ROUTE.x,z:ROUTE.z,vx:SPEED*H.x,vz:SPEED*H.z}:{x:ROUTE.hx,z:ROUTE.hz,vx:.3,vz:-.12};}

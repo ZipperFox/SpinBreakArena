@@ -42,11 +42,11 @@ try{
     // Screen positions only, no server time, inferred interception or velocity telemetry.
     const dx=f.b.x-f.a.x,dy=f.b.y-f.a.y;
     const radial=dist(f.b,f.floor.center),priorRadial=previous?dist(previous.b,previous.floor.center):Infinity;
-    if(!recognition&&previous&&f.b.x<previous.b.x-5&&f.b.y>previous.b.y+2&&dx>15&&dy< -25)recognition=f;
+    if(!recognition&&previous&&f.b.x<previous.b.x-5&&f.b.y>previous.b.y+2&&dx>15&&dy< -15)recognition=f;
     const elapsed=recognition?(f.wall-recognition.wall)/1000:0;
     if(recognition&&previous&&priorRadial>previous.floor.r&&radial<=f.floor.r&&f.b.x<previous.b.x&&f.b.y>previous.b.y)lastChoice={...f,elapsed};
     if(!decision&&mode!=='ordinary'&&lastChoice&&f.ready&&elapsed>=.20){
-      const cutAim=7,aim=mode==='wrong'?3:cutAim;
+      const cutAim=0,aim=mode==='wrong'?4:cutAim;
       decision={...f,elapsed,aim,cutAim,action:mode==='wrong'?'wrong-angle':'cut',seamCross:lastChoice,extraDelay:mode==='repeat'?200:0};
       if(mode==='repeat')await sleep(200);
       await press(aim);

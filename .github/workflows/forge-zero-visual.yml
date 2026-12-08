@@ -317,10 +317,13 @@ jobs:
           node --check short-aligned-charge.cjs
           for f in physics3d.js short-aligned-charge.cjs short-line-control.cjs public/client.js public/combat-readability.js public/colosseum-layout.js public/arena3d.js; do git show fe991acbc05eaf850a1fb2395a1fc38ae612de2f:$f | cmp - "$f"; done
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node test_rc1101_robust_crossing_probe.cjs
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-short-arcade-exchange.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1101-robust-crossing
-          path: captures-nextgen/rc1101-robust/
+          name: rc1101-robust-exchange
+          path: captures-nextgen/short-crossing-exchange/
           retention-days: 7
