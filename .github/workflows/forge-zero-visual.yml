@@ -304,20 +304,22 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in short-score.cjs short-manual-charge.cjs public/client.js public/sync.js public/arena3d.js public/colosseum-layout.js public/combat-readability.js; do git show 2ee935905be07ef4269711e7f28692c825227819:$f | cmp - "$f"; done
+          for f in short-score.cjs short-manual-charge.cjs short-line-control.cjs public/sync.js public/arena3d.js public/colosseum-layout.js public/combat-readability.js; do git show c88f846477a9dd13f7e3f4019f3eaa314bcf9a82:$f | cmp - "$f"; done
           node --check physics3d.js
-          node --check labs/forge-zero/scripts/verify-short-lane-block.mjs
+          node --check public/client.js
+          node --check labs/forge-zero/scripts/verify-short-readable-approach.mjs
           node test_short_score.cjs
           node test_short_manual_charge.cjs
           node test_short_line_control.cjs
+          node test_short_ai_approach.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-short-lane-block.mjs
+      - run: node labs/forge-zero/scripts/verify-short-readable-approach.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc197-short-lane-block
-          path: captures-nextgen/short-lane-block/
+          name: rc198-readable-approach
+          path: captures-nextgen/short-readable-approach/
           retention-days: 7
