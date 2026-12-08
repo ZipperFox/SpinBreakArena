@@ -325,20 +325,22 @@ jobs:
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
       - run: node test_rc1111_stance.cjs
-      - run: node test_rc1114_brake.cjs
-      - name: Preserve skills and rematch, verify isolated cut
+      - name: Preserve exact RC1.111 product outside presentation and version
         run: |
-          for f in short-score.cjs short-spin-smash.cjs short-arcade-opening.cjs short-line-control.cjs public/arena3d.js public/sync.js public/audio.js; do git show 92040f80818b161f1004d38a781a88881e9008ec:$f | cmp - "$f"; done
+          git diff --exit-code 92040f80818b161f1004d38a781a88881e9008ec HEAD -- . ':!public/combat-readability.js' ':!labs/forge-zero/src/audio.mjs' ':!server.js' ':!public/index.html' ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1116-signature.mjs'
+          git show 92040f80818b161f1004d38a781a88881e9008ec:server.js | sed 's/rc1\.111/rc1.116/g' | cmp - server.js
+          git show 92040f80818b161f1004d38a781a88881e9008ec:public/index.html | sed 's/rc1\.111/rc1.116/g' | cmp - public/index.html
+          node --check public/combat-readability.js
+          node --check labs/forge-zero/src/audio.mjs
+          node scripts/test-combat-readability.cjs
           node test_rc1109_result.cjs
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - name: Verify exact RC1.114 product, no gameplay changes
-        run: git diff --exit-code 7bad464f6bd088a0c0b64fcdc38af79fab29bf2a HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1115-choice.mjs'
-      - run: node labs/forge-zero/scripts/verify-rc1115-choice.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1116-signature.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1115-choice
-          path: captures-nextgen/rc1115-choice/
+          name: rc1116-signature
+          path: captures-nextgen/rc1116-signature/
           retention-days: 7

@@ -254,19 +254,8 @@ function makeEngine(tops,parts,callbacks){
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(frozen?{shortCut:{id:cut.id,started:cut.start,dx:cut.dx,dz:cut.dz}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
- // Private K brake: one opposing impulse, no steering, no torque,
- // no sustained drag or change to the original exit/scoring conditions.
- function brakeBlock(r,p){if(!smashScope(r,p)||r.shortK!=='brake')return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';const pos=p.body.translation(),v=p.body.linvel();if(Math.abs(pos.z)>=EXIT_CONFIRM_Z||length(pos.x,pos.z)>6.55)return 'outside';if(length(v.x,v.z)<.65)return 'low-speed';return null;}
- function brake(r,p,requestId){if(brakeBlock(r,p)||typeof requestId!=='string'||!requestId.length||requestId.length>64)return false;
-  const pos=p.body.translation(),v=p.body.linvel(),w=p.body.angvel(),energy=p.spinEnergy,mass=p.body.mass(),factor=.30;
-  p.body.applyImpulse(V(-v.x*mass*(1-factor),0,-v.z*mass*(1-factor)),true);
-  const after=p.body.linvel(),spin=p.body.angvel();p.counterCd=6.8;p.spinEnergy=Math.max(0,energy-2.1);SMASH.cancel(p,'brake');
-  callbacks.event(r,'brake',p.name+' · 落錨急煞',p.id,100,{x:pos.x*U,y:pos.z*U,dx:v.x/length(v.x,v.z),dz:v.z/length(v.x,v.z),brake:{owner:p.id,requestId,at:+r.age.toFixed(4),before:[v.x,v.z],after:[after.x,after.z],vertical:[v.y,after.y],angularBefore:[w.x,w.y,w.z],angularAfter:[spin.x,spin.y,spin.z],energyBefore:energy,energyAfter:p.spinEnergy,position:[pos.x,pos.z],cd:p.counterCd,afterHit:gateImpact(r,p)}});
-  return true;
- }
- function stanceBlock(r,p){if(r.shortK==='brake'&&smashScope(r,p))return brakeBlock(r,p);if(!smashScope(r,p))return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';return null;}
+ function stanceBlock(r,p){if(!smashScope(r,p))return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';return null;}
  function counter(r,p,requestId=null){
-  if(smashScope(r,p)&&r.shortK==='brake')return brake(r,p,requestId);
   if(smashScope(r,p)){if(stanceBlock(r,p)||typeof requestId!=='string'||!requestId.length||requestId.length>64)return false;p.counterUntil=r.age+2.5;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);p.recoilStance={requestId,at:+r.age.toFixed(4),until:p.counterUntil};callbacks.event(r,'counter_ready',`${p.name} · 反震架勢`,p.id,0,{x:p.x,y:p.y,recoilStance:{owner:p.id,...p.recoilStance}});return true;}
   if(!p.alive||p.launchPending||p.fallen||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
