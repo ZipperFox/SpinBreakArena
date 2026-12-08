@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict'),S=require('./short-score.cjs');
+const a=(id,x,y,blocked=false,alive=true)=>({id,x,y,blocked,alive});
+const state=S.create(['P1','bot0']);let t=0;
+const step=(x,y)=>S.centerStep(state,[x,y],t);
+const p=a('P1',0,0),b=a('bot0',100,0),both=a('bot0',12,0);
+assert.equal(step(p,b).kind,'center_change');t=.8;assert.equal(step(p,b),null);assert.equal(state.center.progress,.8);t=.9;assert.equal(step(p,both).contested,true);assert.equal(state.center.progress,0);
+t=1;step(p,b);t=1.8;step(a('P1',65,0),b);assert.equal(state.center.progress,0);
+t=2;step(p,b);t=2.8;step(a('P1',0,0,true),b);assert.equal(state.center.progress,0);
+t=3;step(both,a('P1',120,0));t=3.99;assert.equal(step(both,a('P1',120,0)),null);t=4;const claim=step(both,a('P1',120,0));assert.equal(claim.kind,'center_score');assert.equal(claim.award.id,'bot0');assert.equal(state.points.bot0,1);
+t=8;step(p,b);assert.equal(state.points.P1,0);assert.equal(state.awards.length,1);
+const second=S.create(['P1','bot0']);S.centerStep(second,[p,b],0);S.centerStep(second,[p,b],1);assert.equal(second.points.P1,1);S.observe(second,{kind:'ko',gateConfirmed:true,id:'P1',lastContact:{otherId:'bot0'}});assert.equal(S.finish(second,'time').winnerId,'bot0');
+console.log('RC194_CENTER_RULES '+JSON.stringify({pass:true,onePerRound:true,resetOnEntryExitFall:true,symmetric:true,gatePriority:true}));
