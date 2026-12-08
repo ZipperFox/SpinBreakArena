@@ -36,7 +36,7 @@ try{
    const code=(await read()).room.code;let rival=null;
    const rounds=['near','early','ordinary'];
    for(const name of rounds){
-
+    if(name==='near')await tap('#dynamicOverlayBtn');
     await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');const {room,ownId}=await read(),round=room.round;assert.equal(room.code,code);
     const decisions=[];let previous=null,lastAttempt=-Infinity,closeSeen=false,separationSeen=false,blockedTried=false;
     const screen=()=>p.evaluate(r=>{const f=window.__qa.last;if(!f||f.round!==r)return null;const {a,b,wall,ready,readiness,renderer,text,width,t,world}=f;return {a,b,wall,ready,readiness,renderer,text,width,t,world};},round);
