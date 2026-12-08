@@ -305,7 +305,7 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in short-score.cjs short-manual-charge.cjs short-line-control.cjs public/sync.js; do git show c88f846477a9dd13f7e3f4019f3eaa314bcf9a82:$f | cmp - "$f"; done
+          for f in short-manual-charge.cjs short-line-control.cjs public/sync.js; do git show c88f846477a9dd13f7e3f4019f3eaa314bcf9a82:$f | cmp - "$f"; done
           test ! -e short-ai-approach.cjs
           node --check physics3d.js
           node --check public/client.js
@@ -325,20 +325,20 @@ jobs:
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
       - run: node test_rc1111_stance.cjs
-      - name: Preserve original presentation and validate bounded recovery preparation
+      - name: Validate one-shot ignition, retain existing directed strike and presentation
         run: |
-          for f in public/combat-readability.js labs/forge-zero/src/audio.mjs short-manual-charge.cjs short-aligned-charge.cjs short-score.cjs short-spin-smash.cjs short-line-control.cjs short-arcade-opening.cjs; do git show 0dc23b542d8a26ee74380659ab59d0abb151bc95:$f | cmp - "$f"; done
-          node --check public/client.js
-          node test_rc1117_control.cjs
-          node test_rc1118_buffer.cjs
+          for f in short-manual-charge.cjs short-spin-smash.cjs short-aligned-charge.cjs short-arcade-opening.cjs short-line-control.cjs labs/forge-zero/src/audio.mjs public/arena3d.js; do git show 0dc23b542d8a26ee74380659ab59d0abb151bc95:$f | cmp - "$f"; done
+          node --check public/combat-readability.js
+          node test_rc1119_control.cjs
+          node test_rc1119_ignite.cjs
           node test_rc1109_result.cjs
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1118-buffer.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1119-ignite.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1118-buffer
-          path: captures-nextgen/rc1118-buffer/
+          name: rc1119-ignite
+          path: captures-nextgen/rc1119-ignite/
           retention-days: 7

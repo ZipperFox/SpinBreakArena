@@ -211,30 +211,15 @@ function processRailPrep(r){for(const p of r.fighters){const q=p.railPrep;if(!q)
  if(!valid||q.releaseAt===null&&!p.railExitObservation){p.railPrep=null;railPrepReply(r,p,q,'cancelled','expired-or-invalid');continue;}
  if(q.releaseAt!==null){p.railPrep=null;if(p.railTimer>0){railPrepReply(r,p,q,'cancelled','still-guided');continue;}const before=p.spinEnergy,accepted=charge(r,p,q.target,q.aim,q.requested,q.requestId);railPrepReply(r,p,q,accepted?'accepted':'cancelled',accepted?'rail-executed':'blocked',{releaseAt:q.releaseAt,spinBefore:before,spinAfter:p.spinEnergy,chargeCd:p.chargeCd});}
  }}
-// A single request, with immutable direction and deadline. Only the
-// original charge function may spend energy or start cooldown.
-function prepareSmash(r,p,q){if(!engine.smashPrepAvailable(r,p)||typeof q.requestId!=='string'||!q.requestId.length||q.requestId.length>64)return false;
- p.smashPrep={...q,round:r.round,at:r.age,expiresAt:r.age+.25,hitAt:p.lastHitAt,protectUntil:p.lightReboundUntil??-1};
- railPrepReply(r,p,p.smashPrep,'prepared','rebound-queued',{expiresAt:+p.smashPrep.expiresAt.toFixed(4)});return true;
-}
-function processSmashPrep(r){for(const p of r.fighters){const q=p.smashPrep;if(!q)continue;
- const connected=r.players.some(x=>x.id===p.id&&x.connected&&x.ws),valid=connected&&q.round===r.round&&r.age<=q.expiresAt+1e-8&&engine.smashPrepSafe(r,p)&&p.lastHitAt===q.hitAt&&(p.lightReboundUntil??-1)===q.protectUntil;
- if(!valid){p.smashPrep=null;railPrepReply(r,p,q,'cancelled','expired-or-invalid');continue;}
- const blocked=engine.smashBlock(r,p);if(blocked==='rebound')continue;
- p.smashPrep=null;
- if(blocked){railPrepReply(r,p,q,'cancelled',blocked);continue;}
- const accepted=charge(r,p,null,q.aim,null,q.requestId);
- railPrepReply(r,p,q,accepted?'accepted':'cancelled',accepted?'rebound-executed':'no-direction');
- }}
-function cancelSmashPrep(r){for(const p of r.fighters||[]){const q=p.smashPrep;if(q){p.smashPrep=null;railPrepReply(r,p,q,'cancelled','expired-or-invalid');}}}
 function tickRoom(r,dt){
  if(r.status!=='playing')return;
  engine.tick(r,dt);
- if(r.status==='playing'&&r.shortScore&&(r.age>=SHORT.SECONDS-1e-7||Object.values(r.shortScore.points).some(n=>n>=SHORT.GOAL))){cancelSmashPrep(r);finish(r);return;}
- if(r.status==='playing'){processRailPrep(r);processSmashPrep(r);}else cancelSmashPrep(r);
+ if(r.status==='playing'&&r.shortScore&&(r.age>=SHORT.SECONDS-1e-7||Object.values(r.shortScore.points).some(n=>n>=SHORT.GOAL))){finish(r);return;}
+ if(r.status==='playing')processRailPrep(r);
  if(r.status==='playing'&&r.practice){const p=r.fighters.find(x=>x.id===r.host);PRACTICE.observeRail(r.practice.progress,p,r.age);if(!p?.alive||r.age>=PRACTICE.SECONDS){finish(r,!p?.alive?'玩家已淘汰':'練習時間結束');return;}}
  if(r.status==='playing')broadcastFrame(r);
 }
+function ignite(r,p,requestId){r.shortInput={actor:p.id,requestId};try{return engine.ignite(r,p,requestId);}finally{r.shortInput=null;}}
 function charge(r,p,id,aim=null,requestedOverride=undefined,requestId=null){if(!r.practice){if(!r.shortScore)return engine.charge(r,p,id,aim,requestedOverride);r.shortInput={actor:p.id,requestId};try{return engine.charge(r,p,id,aim,requestedOverride);}finally{r.shortInput=null;}}const snap=r.practice.lastSnapshot;r.practice.chargeObservation=snap?practiceGeometry(snap,p.id,id):null;try{return engine.charge(r,p,id);}finally{r.practice.chargeObservation=null;}}
 function skill(r,p){return engine.skill(r,p);}
 function snapshot(r){return engine.snapshot(r);}
@@ -270,7 +255,7 @@ function practiceExit(ws,r){
 function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;const r=ws.room;
  switch(msg.t){
   case 'resume':return resume(ws,msg.token);
-  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.118'});
+  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.119'});
   case 'ping':return send(ws,{t:'pong',sentAt:Number.isFinite(msg.sentAt)?msg.sentAt:null,serverNow:now()});
   case 'practice_start':ws.practiceName=msg.name;return practiceStart(ws,msg.mode);
   case 'practice_exit':return practiceExit(ws,r);
@@ -295,7 +280,7 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
    return updateLobby(r);
   }
   case 'light_control':if(!r||r.status!=='playing'||!r.shortScore||!SHORT.eligible(r)||msg.round!==r.round||!(msg.aim===null||Number.isInteger(msg.aim)&&msg.aim>=0&&msg.aim<8))return;{const p=r.fighters.find(x=>x.id===ws.id&&!x.bot&&x.alive);if(p){p.input.lightAim=msg.aim;p.input.lightLease=r.age+LINE.LEASE;}}return;
-  case 'input':if(!r||r.status!=='playing')return;{const p=r.fighters.find(p=>p.id===ws.id);if(!p||!p.alive){if(r.arena==='colosseum'&&!r.practice&&msg.charge&&typeof msg.requestId==='string'&&msg.requestId.length<=64)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,accepted:false,at:+r.age.toFixed(4),reason:'not-alive'});return;}if(p.launchPending)return;p.input.guard=false;if(typeof msg.targetId==='string')p.input.targetId=msg.targetId.slice(0,64);if(msg.charge){const tracked=r.arena==='colosseum'&&!r.practice&&typeof msg.requestId==='string'&&msg.requestId.length<=64;const requested=typeof msg.targetId==='string'?msg.targetId.slice(0,64):null;const staleLock=!r.shortScore&&tracked&&requested&&!r.fighters.some(q=>q.id===requested&&q.id!==p.id&&q.alive);const aim=Number.isInteger(msg.chargeAim)&&msg.chargeAim>=0&&msg.chargeAim<8?msg.chargeAim:null;if(tracked&&msg.prepareRail===true&&!r.shortScore){if(!staleLock&&prepareRail(r,p,{requestId:msg.requestId,requested,aim}))return;send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:false,at:+r.age.toFixed(4),reason:'rail-prep-unavailable'});return;}if(r.shortScore&&p.smashPrep){if(tracked&&msg.requestId!==p.smashPrep.requestId)railPrepReply(r,p,{requestId:msg.requestId,requested,aim},'cancelled','already-prepared');return;}const blocked=r.shortScore?engine.smashBlock(r,p):null;if(tracked&&r.shortScore&&msg.prepareRebound===true&&blocked==='rebound'&&prepareSmash(r,p,{requestId:msg.requestId,requested:null,aim}))return;const accepted=!blocked&&!p.railPrep&&!staleLock&&charge(r,p,p.input.targetId,aim,undefined,tracked?msg.requestId:null);if(tracked)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:!!accepted,at:+r.age.toFixed(4),...(r.shortScore?{actor:p.id,afterSeq:r.frameSeq}:{}),reason:staleLock?'target-unavailable':accepted?'accepted':blocked||(r.shortScore&&aim===null?'no-direction':'blocked')});}if(msg.burst)skill(r,p);if(msg.counter){if(r.shortScore){const id=msg.counterRequestId,valid=typeof id==='string'&&id.length>0&&id.length<=64,reason=engine.stanceBlock(r,p),accepted=valid&&!reason&&engine.counter(r,p,id);if(valid)send(ws,{t:'stance_ack',code:r.code,round:r.round,actor:p.id,requestId:id,accepted:!!accepted,at:+r.age.toFixed(4),afterSeq:r.frameSeq,reason:accepted?'accepted':reason||'invalid'});}else engine.counter(r,p);}}return;
+  case 'input':if(!r||r.status!=='playing')return;{const p=r.fighters.find(p=>p.id===ws.id);if(!p||!p.alive){if(r.arena==='colosseum'&&!r.practice&&msg.charge&&typeof msg.requestId==='string'&&msg.requestId.length<=64)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,accepted:false,at:+r.age.toFixed(4),reason:'not-alive'});return;}if(p.launchPending)return;p.input.guard=false;if(typeof msg.targetId==='string')p.input.targetId=msg.targetId.slice(0,64);if(msg.charge){const tracked=r.arena==='colosseum'&&!r.practice&&typeof msg.requestId==='string'&&msg.requestId.length<=64;const requested=typeof msg.targetId==='string'?msg.targetId.slice(0,64):null;const staleLock=!r.shortScore&&tracked&&requested&&!r.fighters.some(q=>q.id===requested&&q.id!==p.id&&q.alive);const aim=Number.isInteger(msg.chargeAim)&&msg.chargeAim>=0&&msg.chargeAim<8?msg.chargeAim:null;if(tracked&&msg.prepareRail===true&&!r.shortScore){if(!staleLock&&prepareRail(r,p,{requestId:msg.requestId,requested,aim}))return;send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:false,at:+r.age.toFixed(4),reason:'rail-prep-unavailable'});return;}const blocked=r.shortScore?engine.smashBlock(r,p):null;const accepted=!blocked&&!p.railPrep&&!staleLock&&(r.shortScore&&aim===null?tracked&&ignite(r,p,msg.requestId):charge(r,p,p.input.targetId,aim,undefined,tracked?msg.requestId:null));if(tracked)send(ws,{t:'charge_ack',code:r.code,round:r.round,requestId:msg.requestId,requested,aim,accepted:!!accepted,at:+r.age.toFixed(4),...(r.shortScore?{actor:p.id,afterSeq:r.frameSeq}:{}),reason:staleLock?'target-unavailable':accepted?'accepted':blocked||'blocked'});}if(msg.burst)skill(r,p);if(msg.counter){if(r.shortScore){const id=msg.counterRequestId,valid=typeof id==='string'&&id.length>0&&id.length<=64,reason=engine.stanceBlock(r,p),accepted=valid&&!reason&&engine.counter(r,p,id);if(valid)send(ws,{t:'stance_ack',code:r.code,round:r.round,actor:p.id,requestId:id,accepted:!!accepted,at:+r.age.toFixed(4),afterSeq:r.frameSeq,reason:accepted?'accepted':reason||'invalid'});}else engine.counter(r,p);}}return;
  }
 }
 // RFC 6455 WebSocket framing (masked client frames, fragmented frame support omitted intentionally).
@@ -310,7 +295,7 @@ function parseFrames(ws,chunk){ws.buffer=Buffer.concat([ws.buffer,chunk]);if(ws.
  } }
 const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.wav':'audio/wav','.ogg':'audio/ogg'};
 const server=http.createServer((req,res)=>{
-  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.118',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
+  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.119',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end('Method not allowed');return;}
   let uri;try{uri=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);res.end('Invalid path');return;}const file=path.resolve(ROOT,'.'+(uri==='/'?'/index.html':uri));
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
@@ -325,7 +310,7 @@ server.on('upgrade',(req,sock,head)=>{
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\n\r\n');
   const ws={id:'P'+(++nextClient),sock,closed:false,buffer:Buffer.alloc(0),room:null,rateStart:now(),rateCount:0};sockets.add(ws);
   sock.on('data',c=>{if(!ws.closed)parseFrames(ws,c);});sock.on('close',()=>disconnect(ws));sock.on('error',()=>disconnect(ws));sock.setNoDelay(true);if(head.length)parseFrames(ws,head);
-  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.118' });
+  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.119' });
 });
 if (require.main === module) {
   PHYSICS.init().then(()=>{engine=PHYSICS.makeEngine(TOPS,PARTS,{event,ko,finish});console.log('[SPIN//BREAK] RAPier 3D engine initialized');}) .catch(e=>{console.error('[SPIN//BREAK] Rapier initialization failed:',e);process.exit(1);});
