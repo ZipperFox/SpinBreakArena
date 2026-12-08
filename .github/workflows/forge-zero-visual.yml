@@ -329,7 +329,7 @@ jobs:
         run: |
           git diff --exit-code 92040f80818b161f1004d38a781a88881e9008ec HEAD -- . ':!public/combat-readability.js' ':!labs/forge-zero/src/audio.mjs' ':!server.js' ':!public/index.html' ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1116-signature.mjs'
           git show 92040f80818b161f1004d38a781a88881e9008ec:server.js | sed 's/rc1\.111/rc1.116/g' | cmp - server.js
-          git show 92040f80818b161f1004d38a781a88881e9008ec:public/index.html | sed 's/rc1\.111/rc1.116/g' | cmp - public/index.html
+          git show 92040f80818b161f1004d38a781a88881e9008ec:public/index.html | sed -e 's/rc1\.111/rc1.116/g' -e 's/RC1\.111/RC1.116/g' | cmp - public/index.html
           node --check public/combat-readability.js
           node --check labs/forge-zero/src/audio.mjs
           node scripts/test-combat-readability.cjs
