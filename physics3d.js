@@ -254,51 +254,19 @@ function makeEngine(tops,parts,callbacks){
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(frozen?{shortCut:{id:cut.id,started:cut.start,dx:cut.dx,dz:cut.dz}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
- // A wing modifies only one new opponent contact episode. Query the
- // actual rigid-body manifold; a sensor intersection is a separate witness.
- function wingBodyContact(r,p,q){
-  const world=r.physics.world;let witness=null;
-  for(let i=0;i<p.body.numColliders();i++){const c=p.body.collider(i);if(!r.physics.byCollider.has(c.handle))continue;
-   world.contactPairsWith(c,other=>{if(r.physics.byCollider.get(other.handle)!==q.id)return;
-    world.contactPair(c,other,m=>{let solved=false;for(let k=0;k<m.numContacts();k++)if(m.contactDist(k)<=0||m.contactImpulse(k)>0)solved=true;if(!solved)return;
-     for(let k=0;k<m.numSolverContacts();k++){const pt=m.solverContactPoint(k),dist=m.solverContactDist(k);if(!pt||![pt.x,pt.z,dist].every(Number.isFinite))continue;if(!witness||dist<witness.dist)witness={source:'body',point:{x:pt.x,z:pt.z},dist,collider:c.handle,otherCollider:other.handle};}
-    });
-   });
-  }return witness;
+ // Private K brake: one opposing impulse, no steering, no torque,
+ // no sustained drag or change to the original exit/scoring conditions.
+ function brakeBlock(r,p){if(!smashScope(r,p)||r.shortK!=='brake')return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';const pos=p.body.translation(),v=p.body.linvel();if(Math.abs(pos.z)>=EXIT_CONFIRM_Z||length(pos.x,pos.z)>6.55)return 'outside';if(length(v.x,v.z)<.65)return 'low-speed';return null;}
+ function brake(r,p,requestId){if(brakeBlock(r,p)||typeof requestId!=='string'||!requestId.length||requestId.length>64)return false;
+  const pos=p.body.translation(),v=p.body.linvel(),w=p.body.angvel(),energy=p.spinEnergy,mass=p.body.mass(),factor=.30;
+  p.body.applyImpulse(V(-v.x*mass*(1-factor),0,-v.z*mass*(1-factor)),true);
+  const after=p.body.linvel(),spin=p.body.angvel();p.counterCd=6.8;p.spinEnergy=Math.max(0,energy-2.1);SMASH.cancel(p,'brake');
+  callbacks.event(r,'brake',p.name+' · 落錨急煞',p.id,100,{x:pos.x*U,y:pos.z*U,dx:v.x/length(v.x,v.z),dz:v.z/length(v.x,v.z),brake:{owner:p.id,requestId,at:+r.age.toFixed(4),before:[v.x,v.z],after:[after.x,after.z],vertical:[v.y,after.y],angularBefore:[w.x,w.y,w.z],angularAfter:[spin.x,spin.y,spin.z],energyBefore:energy,energyAfter:p.spinEnergy,position:[pos.x,pos.z],cd:p.counterCd,afterHit:gateImpact(r,p)}});
+  return true;
  }
- function deployWings(r,p,requestId){
-  const reach=contactRadius(p)/U+.10,colliders=[],q=r.fighters.find(f=>f.id!==p.id&&f.alive),ongoing=!!(q&&wingBodyContact(r,p,q));
-  for(let i=0;i<4;i++){const a=i*TAU/4;colliders.push(r.physics.world.createCollider(R.ColliderDesc.ball(.15).setTranslation(Math.cos(a)*reach,.05,Math.sin(a)*reach).setDensity(0).setSensor(true),p.body));}
-  p.wingSweep={requestId,at:+r.age.toFixed(4),until:r.age+1.25,colliders,awaitSeparation:ongoing};p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
-  callbacks.event(r,'counter_ready',p.name+' · 展翼掃撞',p.id,0,{x:p.x,y:p.y,wingSweep:{owner:p.id,requestId,at:p.wingSweep.at,until:p.wingSweep.until,awaitSeparation:ongoing}});return true;
- }
- function retractWings(r,p){const w=p.wingSweep;if(!w)return;for(const c of w.colliders)r.physics.world.removeCollider(c,false);p.wingSweep=null;}
- function wingStep(r){
-  if(!r.shortScore||r.shortK!=='wing')return;
-  for(const p of r.fighters){const w=p.wingSweep;if(!w)continue;
-   if(!p.alive||p.fallen||p.launchPending||p.railTimer>0||r.age>=w.until){retractWings(r,p);continue;}
-   const q=r.fighters.find(f=>f.id!==p.id&&f.alive&&!f.launchPending&&!f.fallen&&!f.railTimer);if(!q)continue;
-   const a=p.body.translation(),b=q.body.translation(),gap=length(b.x-a.x,b.z-a.z)-(contactRadius(p)+contactRadius(q))/U;
-   // Prefer the solid manifold if both witnesses occur in the same step.
-   const solid=wingBodyContact(r,p,q);let sensor=null;
-   for(const c of w.colliders){if(sensor)break;r.physics.world.intersectionPairsWith(c,other=>{if(sensor||r.physics.byCollider.get(other.handle)!==q.id)return;const t=c.translation(),u=other.translation();sensor={source:'wing',point:{x:(t.x+u.x)/2,z:(t.z+u.z)/2},collider:c.handle,otherCollider:other.handle};});}
-   if(w.awaitSeparation){if(!solid&&!sensor&&gap>.02)w.awaitSeparation=false;continue;}
-   const witness=solid||sensor;if(!witness)continue;
-   // Do not stack a wing with the owner's active Space attack.
-   if(p.chargeUntil>r.age){retractWings(r,p);continue;}
-   const v=p.body.linvel(),bv=q.body.linvel(),[nx,nz]=norm(b.x-a.x,b.z-a.z),sign=Math.sign(p.body.angvel().y)||1,tx=-nz*sign,tz=nx*sign;
-   // Original RC1.112 impulse unchanged. Applied after ordinary collision,
-   // never changes the normal collision solver or score/gate attribution.
-   const j=Math.min(p.body.mass(),q.body.mass())*1.8,ix=j*(tx*.92+nx*.39),iz=j*(tz*.92+nz*.39);
-   p.body.applyImpulse(V(-ix,0,-iz),true);q.body.applyImpulse(V(ix,0,iz),true);
-   const after=q.body.linvel(),ownAfter=p.body.linvel(),x=witness.point.x*U,y=witness.point.z*U;
-   callbacks.event(r,'wing_hit',p.name+' · '+(solid?'本體接觸側掃':'外翼接觸側掃'),p.id,100,{otherId:q.id,x,y,dx:tx,dz:tz,wingSweep:{owner:p.id,requestId:w.requestId,armedAt:w.at,until:w.until,source:witness.source,collider:witness.collider,otherCollider:witness.otherCollider,gap,impulse:j,heading:[tx,tz],before:[v.x,v.z],after:[ownAfter.x,ownAfter.z],otherBefore:[bv.x,bv.z],otherAfter:[after.x,after.z],...(solid?{solverDist:solid.dist}:{})}});
-   retractWings(r,p);
-  }
- }
- function stanceBlock(r,p){if(!smashScope(r,p))return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';return null;}
+ function stanceBlock(r,p){if(r.shortK==='brake'&&smashScope(r,p))return brakeBlock(r,p);if(!smashScope(r,p))return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';return null;}
  function counter(r,p,requestId=null){
-  if(smashScope(r,p)&&r.shortK==='wing'){if(stanceBlock(r,p)||typeof requestId!=='string'||!requestId.length||requestId.length>64)return false;return deployWings(r,p,requestId);}
+  if(smashScope(r,p)&&r.shortK==='brake')return brake(r,p,requestId);
   if(smashScope(r,p)){if(stanceBlock(r,p)||typeof requestId!=='string'||!requestId.length||requestId.length>64)return false;p.counterUntil=r.age+2.5;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);p.recoilStance={requestId,at:+r.age.toFixed(4),until:p.counterUntil};callbacks.event(r,'counter_ready',`${p.name} · 反震架勢`,p.id,0,{x:p.x,y:p.y,recoilStance:{owner:p.id,...p.recoilStance}});return true;}
   if(!p.alive||p.launchPending||p.fallen||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
@@ -608,7 +576,6 @@ function makeEngine(tops,parts,callbacks){
   // angular energy and the force callback has already missed the approach.
   // This is presentation telemetry only: no impulses, contacts or state changes.
   phy.queue.drainCollisionEvents((c1,c2,started)=>{
-   if(r.shortScore&&r.shortK==='wing'&&r.fighters.some(p=>p.wingSweep?.colliders.some(c=>c.handle===c1||c.handle===c2)))return;
    if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-collision',step:phy.trace.step,roomAge:r.age,handles:[c1,c2],started});
    if(started)openingContact(r,c1,c2);
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if((a||b)&&(barrier(c1)||barrier(c2)))SMASH.cancel(r.fighters.find(f=>f.id===(a||b)),'barrier');}
@@ -623,7 +590,6 @@ function makeEngine(tops,parts,callbacks){
    phy.pillarTimes.set(k,r.age);const round2=x=>Math.round(x*100)/100;
    callbacks.event(r,'wall',p.name+' · 緩衝墩接觸',id,Math.round(Math.max(approach,delta)*40),{surface:'pillar',witness:'collider-start',pillar:{x:pillar.x*U,y:pillar.z*U,r:pillar.rad*U},x:(pillar.x-n[0]*pillar.rad)*U,y:(pillar.z-n[1]*pillar.rad)*U,impactTier:delta>=4?'heavy':delta>=1.75?'medium':'light',dx:-n[0],dz:-n[1],contact:{approach:round2(approach),tangent:round2(tangent),before:[round2(before.x),round2(before.z)],after:[round2(after.x),round2(after.z)],rebound:round2(-after.x*n[0]-after.z*n[1])}});
   });
-  wingStep(r);
   for(let i=phy.debris.length-1;i>=0;i--){const d=phy.debris[i];
     if(r.age>=d.expires||d.body.translation().y<-.9){
       phy.debrisColliders.delete(d.collider.handle);
@@ -764,7 +730,7 @@ function makeEngine(tops,parts,callbacks){
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
-    ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null,wingSweep:p.wingSweep&&r.age<p.wingSweep.until?{requestId:p.wingSweep.requestId,at:p.wingSweep.at,until:p.wingSweep.until,tips:p.wingSweep.colliders.map(c=>{const t=c.translation();return {x:t.x*U,y:t.z*U};})}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
+    ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
