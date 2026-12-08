@@ -323,16 +323,13 @@ jobs:
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
       - run: node labs/forge-zero/scripts/test-rc1105-cooldown.mjs
-      - run: node labs/forge-zero/scripts/verify-rc1105-smash.mjs
-      - if: always()
-        run: |
-          git worktree add --detach /tmp/rc1103 af55485086f135bfce97acee343c6aff041d82cd
-          git worktree add --detach /tmp/rc1104 0559770e4c03156dbe168eb66e4a761361a420ba
-          for d in /tmp/rc1103 /tmp/rc1104; do ln -s "$PWD/node_modules" "$d/node_modules"; (cd "$d" && node scripts/copy-three.js); done
-          node labs/forge-zero/scripts/verify-rc1105-render.mjs /tmp/rc1103 /tmp/rc1104 "$PWD"
+      - run: node test_rc1106_rebound.cjs
+      - run: |
+          for f in short-spin-smash.cjs short-score.cjs short-line-control.cjs short-arcade-opening.cjs public/arena3d.js public/combat-readability.js public/forge-audio.mjs public/audio.js labs/forge-zero/src/audio.mjs; do git show 8e742b81b42032f149560fb40b02723507446757:$f | cmp - "$f"; done
+          node labs/forge-zero/scripts/verify-rc1106-smash.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1105-preview
-          path: captures-nextgen/rc1105-smash/
+          name: rc1106-preview
+          path: captures-nextgen/rc1106-smash/
           retention-days: 7
