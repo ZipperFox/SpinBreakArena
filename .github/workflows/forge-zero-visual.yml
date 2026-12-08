@@ -325,22 +325,21 @@ jobs:
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
       - run: node test_rc1111_stance.cjs
-      - name: Preserve exact RC1.111 product outside presentation and version
+      - name: Preserve RC1.116 physics and combat presentation
         run: |
-          git diff --exit-code 92040f80818b161f1004d38a781a88881e9008ec HEAD -- . ':!public/combat-readability.js' ':!labs/forge-zero/src/audio.mjs' ':!server.js' ':!public/index.html' ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1116-signature.mjs'
-          git show 92040f80818b161f1004d38a781a88881e9008ec:server.js | sed 's/rc1\.111/rc1.116/g' | cmp - server.js
-          git show 92040f80818b161f1004d38a781a88881e9008ec:public/index.html | sed -e 's/rc1\.111/rc1.116/g' -e 's/RC1\.111/RC1.116/g' | cmp - public/index.html
-          node --check public/combat-readability.js
-          node --check labs/forge-zero/src/audio.mjs
-          node scripts/test-combat-readability.cjs
+          git diff --exit-code 3626fd61b8662e96d31960094ff2391543f4c5af HEAD -- . ':!public/client.js' ':!server.js' ':!public/index.html' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1117_control.cjs' ':!labs/forge-zero/scripts/verify-rc1117-midround.mjs'
+          git show 3626fd61b8662e96d31960094ff2391543f4c5af:server.js | sed 's/rc1\.116/rc1.117/g' | cmp - server.js
+          git show 3626fd61b8662e96d31960094ff2391543f4c5af:public/index.html | sed -e 's/rc1\.116/rc1.117/g' -e 's/RC1\.116/RC1.117/g' | cmp - public/index.html
+          node --check public/client.js
+          node test_rc1117_control.cjs
           node test_rc1109_result.cjs
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1116-signature.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1117-midround.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1116-signature
-          path: captures-nextgen/rc1116-signature/
+          name: rc1117-midround
+          path: captures-nextgen/rc1117-midround/
           retention-days: 7
