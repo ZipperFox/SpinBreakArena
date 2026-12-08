@@ -325,17 +325,18 @@ jobs:
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
       - run: node test_rc1111_stance.cjs
+      - run: node test_rc1112_wing.cjs
       - name: Preserve skills and rematch, verify isolated cut
         run: |
-          for f in short-score.cjs short-spin-smash.cjs short-arcade-opening.cjs short-line-control.cjs public/client.js public/arena3d.js public/sync.js public/audio.js public/forge-audio.mjs labs/forge-zero/src/audio.mjs; do git show 695cac1b9ad7e6061acbde97124eaf91357657a6:$f | cmp - "$f"; done
+          for f in short-score.cjs short-spin-smash.cjs short-arcade-opening.cjs short-line-control.cjs public/arena3d.js public/sync.js public/audio.js; do git show 92040f80818b161f1004d38a781a88881e9008ec:$f | cmp - "$f"; done
           node test_rc1109_result.cjs
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1111-stance.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1112-wing.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1111-stance
-          path: captures-nextgen/rc1111-stance/
+          name: rc1112-wing
+          path: captures-nextgen/rc1112-wing/
           retention-days: 7
