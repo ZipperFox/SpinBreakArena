@@ -254,27 +254,45 @@ function makeEngine(tops,parts,callbacks){
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(frozen?{shortCut:{id:cut.id,started:cut.start,dx:cut.dx,dz:cut.dz}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
- // Only real Rapier sensor intersections can spend this one-shot sweep.
+ // A wing modifies only one new opponent contact episode. Query the
+ // actual rigid-body manifold; a sensor intersection is a separate witness.
+ function wingBodyContact(r,p,q){
+  const world=r.physics.world;let witness=null;
+  for(let i=0;i<p.body.numColliders();i++){const c=p.body.collider(i);if(!r.physics.byCollider.has(c.handle))continue;
+   world.contactPairsWith(c,other=>{if(r.physics.byCollider.get(other.handle)!==q.id)return;
+    world.contactPair(c,other,m=>{let solved=false;for(let k=0;k<m.numContacts();k++)if(m.contactDist(k)<=0||m.contactImpulse(k)>0)solved=true;if(!solved)return;
+     for(let k=0;k<m.numSolverContacts();k++){const pt=m.solverContactPoint(k),dist=m.solverContactDist(k);if(!pt||![pt.x,pt.z,dist].every(Number.isFinite))continue;if(!witness||dist<witness.dist)witness={source:'body',point:{x:pt.x,z:pt.z},dist,collider:c.handle,otherCollider:other.handle};}
+    });
+   });
+  }return witness;
+ }
  function deployWings(r,p,requestId){
-  const reach=contactRadius(p)/U+.10,colliders=[];
+  const reach=contactRadius(p)/U+.10,colliders=[],q=r.fighters.find(f=>f.id!==p.id&&f.alive),ongoing=!!(q&&wingBodyContact(r,p,q));
   for(let i=0;i<4;i++){const a=i*TAU/4;colliders.push(r.physics.world.createCollider(R.ColliderDesc.ball(.15).setTranslation(Math.cos(a)*reach,.05,Math.sin(a)*reach).setDensity(0).setSensor(true),p.body));}
-  p.wingSweep={requestId,at:+r.age.toFixed(4),until:r.age+1.25,colliders};p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
-  callbacks.event(r,'counter_ready',p.name+' · 展翼掃撞',p.id,0,{x:p.x,y:p.y,wingSweep:{owner:p.id,requestId,at:p.wingSweep.at,until:p.wingSweep.until}});return true;
+  p.wingSweep={requestId,at:+r.age.toFixed(4),until:r.age+1.25,colliders,awaitSeparation:ongoing};p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
+  callbacks.event(r,'counter_ready',p.name+' · 展翼掃撞',p.id,0,{x:p.x,y:p.y,wingSweep:{owner:p.id,requestId,at:p.wingSweep.at,until:p.wingSweep.until,awaitSeparation:ongoing}});return true;
  }
  function retractWings(r,p){const w=p.wingSweep;if(!w)return;for(const c of w.colliders)r.physics.world.removeCollider(c,false);p.wingSweep=null;}
  function wingStep(r){
   if(!r.shortScore||r.shortK!=='wing')return;
   for(const p of r.fighters){const w=p.wingSweep;if(!w)continue;
-   if(!p.alive||p.fallen||p.launchPending||p.railTimer>0||r.age>=w.until||p.lastHitAt>=w.at){retractWings(r,p);continue;}
-   const a=p.body.translation(),v=p.body.linvel();let touched=null;
-   for(const c of w.colliders){if(touched)break;r.physics.world.intersectionPairsWith(c,other=>{if(touched)return;const id=r.physics.byCollider.get(other.handle),q=r.fighters.find(f=>f.id===id&&f.id!==p.id&&f.alive&&!f.launchPending&&!f.fallen&&!f.railTimer);if(!q)return;const b=q.body.translation(),gap=length(b.x-a.x,b.z-a.z)-(contactRadius(p)+contactRadius(q))/U;if(gap<=.015||q.lastHitAt>=w.at||p.chargeUntil>r.age)return;const t=c.translation(),u=other.translation();if(length(u.x-t.x,u.z-t.z)<.0001)return;touched={q,c,t,u,gap,otherHandle:other.handle};});}
-   if(!touched)continue;
-   const {q,t,u,gap}=touched,b=q.body.translation(),bv=q.body.linvel(),[nx,nz]=norm(b.x-a.x,b.z-a.z),sign=Math.sign(p.body.angvel().y)||1,tx=-nz*sign,tz=nx*sign;
-   // Equal-and-opposite bounded planar impulse, no lift or new gate/scoring attribution.
+   if(!p.alive||p.fallen||p.launchPending||p.railTimer>0||r.age>=w.until){retractWings(r,p);continue;}
+   const q=r.fighters.find(f=>f.id!==p.id&&f.alive&&!f.launchPending&&!f.fallen&&!f.railTimer);if(!q)continue;
+   const a=p.body.translation(),b=q.body.translation(),gap=length(b.x-a.x,b.z-a.z)-(contactRadius(p)+contactRadius(q))/U;
+   // Prefer the solid manifold if both witnesses occur in the same step.
+   const solid=wingBodyContact(r,p,q);let sensor=null;
+   for(const c of w.colliders){if(sensor)break;r.physics.world.intersectionPairsWith(c,other=>{if(sensor||r.physics.byCollider.get(other.handle)!==q.id)return;const t=c.translation(),u=other.translation();sensor={source:'wing',point:{x:(t.x+u.x)/2,z:(t.z+u.z)/2},collider:c.handle,otherCollider:other.handle};});}
+   if(w.awaitSeparation){if(!solid&&!sensor&&gap>.02)w.awaitSeparation=false;continue;}
+   const witness=solid||sensor;if(!witness)continue;
+   // Do not stack a wing with the owner's active Space attack.
+   if(p.chargeUntil>r.age){retractWings(r,p);continue;}
+   const v=p.body.linvel(),bv=q.body.linvel(),[nx,nz]=norm(b.x-a.x,b.z-a.z),sign=Math.sign(p.body.angvel().y)||1,tx=-nz*sign,tz=nx*sign;
+   // Original RC1.112 impulse unchanged. Applied after ordinary collision,
+   // never changes the normal collision solver or score/gate attribution.
    const j=Math.min(p.body.mass(),q.body.mass())*1.8,ix=j*(tx*.92+nx*.39),iz=j*(tz*.92+nz*.39);
    p.body.applyImpulse(V(-ix,0,-iz),true);q.body.applyImpulse(V(ix,0,iz),true);
-   const after=q.body.linvel(),ownAfter=p.body.linvel(),x=(t.x+u.x)*U/2,y=(t.z+u.z)*U/2;
-   callbacks.event(r,'wing_hit',p.name+' · 展翼掃中',p.id,100,{otherId:q.id,x,y,dx:tx,dz:tz,wingSweep:{owner:p.id,requestId:w.requestId,armedAt:w.at,until:w.until,collider:touched.c.handle,otherCollider:touched.otherHandle,gap,impulse:j,heading:[tx,tz],before:[v.x,v.z],after:[ownAfter.x,ownAfter.z],otherBefore:[bv.x,bv.z],otherAfter:[after.x,after.z]}});
+   const after=q.body.linvel(),ownAfter=p.body.linvel(),x=witness.point.x*U,y=witness.point.z*U;
+   callbacks.event(r,'wing_hit',p.name+' · '+(solid?'本體接觸側掃':'外翼接觸側掃'),p.id,100,{otherId:q.id,x,y,dx:tx,dz:tz,wingSweep:{owner:p.id,requestId:w.requestId,armedAt:w.at,until:w.until,source:witness.source,collider:witness.collider,otherCollider:witness.otherCollider,gap,impulse:j,heading:[tx,tz],before:[v.x,v.z],after:[ownAfter.x,ownAfter.z],otherBefore:[bv.x,bv.z],otherAfter:[after.x,after.z],...(solid?{solverDist:solid.dist}:{})}});
    retractWings(r,p);
   }
  }
