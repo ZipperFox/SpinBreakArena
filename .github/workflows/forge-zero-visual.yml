@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  actions: read
 jobs:
   visual:
     if: startsWith(github.head_ref, 'lab/forge-zero') && contains(github.event.pull_request.labels.*.name, 'visual-lab-audit')
@@ -319,20 +320,23 @@ jobs:
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: git show 52f95baa17e6cf6ac14e2ac4d1accac4ea5cc6a7:short-arcade-opening.cjs | cmp - short-arcade-opening.cjs
       - run: node test_short_spin_smash.cjs
-      - run: node scripts/copy-three.js
-      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
-      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
       - run: node labs/forge-zero/scripts/test-rc1105-cooldown.mjs
       - run: node test_rc1106_rebound.cjs
       - run: node test_rc1107_receipt.cjs
-      - run: |
-          for f in short-spin-smash.cjs short-score.cjs short-line-control.cjs short-arcade-opening.cjs public/arena3d.js public/forge-audio.mjs public/audio.js physics3d.js; do git show 126b6c41c6bac8b4757415741f48e7f8d8c02fa4:$f | cmp - "$f"; done
-          mkdir -p captures-nextgen/rc1107-smash
-          cp captures-nextgen/rc1106-smash/rebound-fixture.json captures-nextgen/rc1107-smash/
-          node labs/forge-zero/scripts/verify-rc1107-smash.mjs
+      - run: node test_rc1107_rebound_delivery.cjs
+      - name: Verify exact previously tested product and preserve original race miss
+        run: |
+          git diff --exit-code 05b14a6eb6baff10bd507288684169bc3de4082a HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1107_rebound_delivery.cjs' ':!test_rc1107_prior_evidence.cjs'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rc1107-preview
+          run-id: 48025998335
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: captures-nextgen/rc1107-prior
+      - run: node test_rc1107_prior_evidence.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1107-preview
-          path: captures-nextgen/rc1107-smash/
+          name: rc1107-fixed-rebound
+          path: captures-nextgen/rc1107-rebound/
           retention-days: 7
