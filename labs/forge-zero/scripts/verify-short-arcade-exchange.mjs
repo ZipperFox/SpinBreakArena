@@ -1,5 +1,21 @@
 import {chromium} from 'playwright';
 import fs from 'node:fs/promises';import path from 'node:path';import {spawn} from 'node:child_process';import assert from 'node:assert/strict';
+// Wire event.at is seconds rounded to four decimals by server.js.
+// Convert each timestamp independently to integer 0.1 ms units, then subtract.
+// No tolerance or relaxed threshold: exactly 1000 units (100 ms) is required.
+const wireTimeUnits=t=>Number.isFinite(t)?Math.round(t*10000):null;
+const wireTimeGap=(a,b)=>{const x=wireTimeUnits(a),y=wireTimeUnits(b);return x===null||y===null?null:Math.abs(y-x);};
+const distinctChargeTimes=(a,b)=>{const gap=wireTimeGap(a,b);return gap!==null&&gap>=1000;};
+assert.equal(wireTimeGap(1.6667,1.7667),1000);
+assert.equal(distinctChargeTimes(1.6667,1.7667),true);
+assert.equal(distinctChargeTimes(1.7667,1.6667),true);
+assert.equal(wireTimeGap(1.6667,1.7666),999);
+assert.equal(distinctChargeTimes(1.6667,1.7666),false);
+assert.equal(distinctChargeTimes(1.6667,1.75),false);
+assert.equal(distinctChargeTimes(1.6667,1.7668),true);
+assert.equal(distinctChargeTimes(1.6667,1.6667),false);
+assert.equal(distinctChargeTimes(undefined,1.7667),false);
+console.log('RC1101_TIME_BOUNDARY '+JSON.stringify({exact100ms:wireTimeGap(1.6667,1.7667),below100ms:wireTimeGap(1.6667,1.7666),thresholdUnits:1000,pass:true}));
 const out=path.resolve('captures-nextgen/short-crossing-exchange'),url='http://127.0.0.1:31991',sleep=ms=>new Promise(r=>setTimeout(r,ms));await fs.mkdir(out,{recursive:true});
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31991',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
 const report={rounds:[],errors:[],rule:'natural first rival; visible inward 64-unit floor seam crossing, cut/wrong/repeat; 250ms displayed screen samples; repeat waits an additional 200ms; no simulation clock, predicted positions, exact frame timing or rerolls; ordinary separate'};
@@ -87,7 +103,7 @@ try{
  const readOK=r=>!!(r.initialSpin&&!r.earlyRail&&r.recognition&&r.decision?.seamCross&&r.decision.elapsed>=.20);
  const same=!!(A.recognition&&V.recognition&&B.recognition&&[V,B].every(r=>dist(r.recognition.b,A.recognition.b)<70));
  const ordinary=!!(!O.result.shortScore&&O.view.scoreHidden&&!O.opening&&O.ack?.accepted&&O.charge?.routeObservation?.mode==='direct'&&O.view.tip===originalTip);
- const distinct=!!(A.charge&&B.charge&&Math.abs(B.charge.at-A.charge.at)>=.10);
+ const distinct=!!(A.charge&&B.charge&&distinctChargeTimes(A.charge.at,B.charge.at));
  const tip=shortTip.includes('單按 SPACE 沿滑行方向')&&!shortTip.includes('直追');
- report.gate={defaultOff:report.defaultOff,routeHidden,readable:readOK(A),wrongReadable:readOK(V),repeat:readOK(B),same,real:A.proof&&B.proof,distinct,chargeTimes:[A.charge?.at,V.charge?.at,B.charge?.at],directionAll:[A,V,B].every(r=>r.directionOK),wrongMiss:V.wrongMiss,ordinary,tip,pass:report.defaultOff&&routeHidden&&readOK(A)&&readOK(V)&&readOK(B)&&same&&distinct&&(A.proof&&B.proof)&&[A,V,B].every(r=>r.directionOK)&&V.wrongMiss&&ordinary&&tip&&report.errors.length===0};console.log('RC1101_GATE '+JSON.stringify(report.gate));
+ report.gate={defaultOff:report.defaultOff,routeHidden,readable:readOK(A),wrongReadable:readOK(V),repeat:readOK(B),same,real:A.proof&&B.proof,distinct,chargeGapUnits:wireTimeGap(A.charge?.at,B.charge?.at),chargeTimes:[A.charge?.at,V.charge?.at,B.charge?.at],directionAll:[A,V,B].every(r=>r.directionOK),wrongMiss:V.wrongMiss,ordinary,tip,pass:report.defaultOff&&routeHidden&&readOK(A)&&readOK(V)&&readOK(B)&&same&&distinct&&(A.proof&&B.proof)&&[A,V,B].every(r=>r.directionOK)&&V.wrongMiss&&ordinary&&tip&&report.errors.length===0};console.log('RC1101_GATE '+JSON.stringify(report.gate));
 }finally{await fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));await ctx?.close();await browser?.close();server.kill();}
