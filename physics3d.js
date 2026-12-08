@@ -1,6 +1,6 @@
 'use strict';
 const LINE=require('./short-line-control.cjs');
-const APPROACH=require('./short-ai-approach.cjs');
+const ARCADE=require('./short-arcade-opening.cjs');
 const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
@@ -106,7 +106,7 @@ function makeEngine(tops,parts,callbacks){
  function create(r,members){
   if(r.physics?.world)r.physics.world.free();makeArena(r,members);
   r.anomaly={phase:'idle',kind:null,x:0,z:0,until:0};r.nextAnomalyAt=7+Math.random()*3;r.lastAnomaly=null;
-  const membersCount=members.length;
+  const membersCount=members.length,arcade=ARCADE.eligible(r,members);
   // Ordinary central preset only: offset opposing starting lines across the
   // open middle. No moving target, forced collision or post-launch assistance.
   const human=members.find(p=>!p.bot),plan=human?.launch;
@@ -116,14 +116,14 @@ function makeEngine(tops,parts,callbacks){
    const launch=p.launch||{angle:0,power:85,lane:0};
    const lane=clamp(launch.lane||0,-1,1),angle=clamp(launch.angle||0,-40,40)*Math.PI/180;
    const theta=a+lane*.22,launchSpeed=(1.4+clamp(launch.power||85,55,100)*.025)*stats(p).drive;
-   const x=centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
+   const open=arcade?ARCADE.spawn(p.bot):null,x=open?open.x:centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=open?open.z:centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
    const st=stats(p),rad=.48,spinRate=(77+st.stamina*3)*(0.79+clamp(launch.power||85,55,100)*.0025);
    const direct=centralDuel?(p.bot?Math.PI+.08:.08):theta+Math.PI/2+angle;
    // Top-shaped compound collision body: bottom tip + mid ratchet + large attack rim.
    const lean=.025+(i%3)*.01;
    const body=r.physics.world.createRigidBody(R.RigidBodyDesc.dynamic()
      .setTranslation(x,.39,z).setRotation({x:Math.cos(a)*Math.sin(lean/2),y:0,z:Math.sin(a)*Math.sin(lean/2),w:Math.cos(lean/2)})
-     .setLinvel(Math.cos(direct)*launchSpeed*(r.physics.openingPace?READ_OPENING_SCALE:1),.18,Math.sin(direct)*launchSpeed*(r.physics.openingPace?READ_OPENING_SCALE:1))
+     .setLinvel(open?open.vx:Math.cos(direct)*launchSpeed*(r.physics.openingPace?READ_OPENING_SCALE:1),open?0:.18,open?open.vz:Math.sin(direct)*launchSpeed*(r.physics.openingPace?READ_OPENING_SCALE:1))
      .setAngvel(V(.6,spinRate,.6))
      .setLinearDamping(.18).setAngularDamping(.055).setCcdEnabled(true).setCanSleep(false));
    const events=R.ActiveEvents.COLLISION_EVENTS|R.ActiveEvents.CONTACT_FORCE_EVENTS;
@@ -171,7 +171,7 @@ function makeEngine(tops,parts,callbacks){
    const launchPending=!!(!p.bot&&!r.practice&&!r.duelExchange&&r.launchObserve&&r.arena==='colosseum'&&membersCount===2&&members.filter(f=>!f.bot).length===1&&members.filter(f=>f.bot).length===1);
    const launchState=launchPending?{v:body.linvel(),w:body.angvel()}:null;
    if(launchPending){body.setEnabled(false);}
-   return {...p,launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
+   return {...p,...(arcade&&p.bot?{arcadeOpening:{ended:false,steps:0}}:{}),launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
       supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
@@ -403,7 +403,7 @@ function makeEngine(tops,parts,callbacks){
     const strength=(2.4+st.stability*2.0)*clamp(p.spinEnergy/100,.15,1);
     b.applyTorqueImpulse(V(-axis.z*strength*TICK,0,axis.x*strength*TICK),true);
     // Very light autonomous curvature from tip geometry, never player steering.
-    if(heldAim===null&&!APPROACH.active(r,p)&&p.stunUntil<=r.age&&p.chargeUntil<=r.age&&p.railTimer<=0){const [nx,nz]=norm(pos.x,pos.z);const torque=clamp((2.2-lateral)*.038,.002,.11)*st.drive;
+    if(heldAim===null&&!ARCADE.active(r,p)&&p.stunUntil<=r.age&&p.chargeUntil<=r.age&&p.railTimer<=0){const [nx,nz]=norm(pos.x,pos.z);const torque=clamp((2.2-lateral)*.038,.002,.11)*st.drive;
       b.applyImpulse(V(-nz*p.orbitSign*torque,0,nx*p.orbitSign*torque),true);
     }
    }
@@ -435,7 +435,7 @@ function makeEngine(tops,parts,callbacks){
    if(r.arena==='tempest')b.applyImpulse(V(-pos.z*.002,0,pos.x*.002),true);
    if(r.arena==='volcano'&&r.age%8>6&&r.age%8<7&&Math.abs(pos.x)<2) b.applyImpulse(V(.045,.06,.025),true);
    const speed=length(v.x,v.z),max=15;if(speed>max){const s=max/speed;b.setLinvel(V(v.x*s,v.y,v.z*s),true);}
-   LINE.step(p,heldAim,TICK);if(p.bot)APPROACH.step(r,p,TICK);
+   LINE.step(p,heldAim,TICK);if(p.bot)ARCADE.step(r,p,TICK);
    const decay=(.005+(p.bladeUntil>r.age?.002:0)+Math.max(0,1-st.stamina*.11)*.003)*st.drain;
    b.applyTorqueImpulse(V(-w.x*.003*TICK,-w.y*decay*TICK,-w.z*.003*TICK),true);
   }
@@ -461,7 +461,7 @@ function makeEngine(tops,parts,callbacks){
    const a=r.fighters.find(p=>p.id===aid),b=r.fighters.find(p=>p.id===bid);
    // Preserve solver rebound before any event throttling. No change to
    // existing collision response or contact qualification.
-   if(r.shortScore&&(c.maxForceMagnitude?.()||0)>=38){const floor=phy.floor.handle;if(c.collider1()!==floor&&c.collider2()!==floor){APPROACH.stop(r,a,'real-contact');APPROACH.stop(r,b,'real-contact');}const barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b||barrier(c.collider1())||barrier(c.collider2())||fallingDebris){LINE.protect(r,a);LINE.protect(r,b);}}
+   if(r.shortScore&&(c.maxForceMagnitude?.()||0)>=38){if(c.collider1()!==phy.floor.handle&&c.collider2()!==phy.floor.handle){ARCADE.stop(r,a,'real-contact');ARCADE.stop(r,b,'real-contact');}const barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b||barrier(c.collider1())||barrier(c.collider2())||fallingDebris){LINE.protect(r,a);LINE.protect(r,b);}}
    const key=[aid||'W'+c.collider1(),bid||'W'+c.collider2()].sort().join(':');
    if(r.age-(phy.contactTimes.get(key)||-99)<.19)return;
    const impulse=c.maxForceMagnitude?.()||0;
@@ -545,7 +545,7 @@ function makeEngine(tops,parts,callbacks){
   phy.queue.drainCollisionEvents((c1,c2,started)=>{
    if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-collision',step:phy.trace.step,roomAge:r.age,handles:[c1,c2],started});
    if(started)openingContact(r,c1,c2);
-   if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b&&a!==b||((a||b)&&(barrier(c1)||barrier(c2))))for(const id of [a,b]){const f=r.fighters.find(x=>x.id===id);if(f){const before=preContact.get(id),after=f.body.linvel();if(before&&Math.hypot(after.x-before.x,after.z-before.z)>.35){LINE.protect(r,f);APPROACH.stop(r,f,'real-contact');}}}}
+   if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b&&a!==b||((a||b)&&(barrier(c1)||barrier(c2))))for(const id of [a,b]){const f=r.fighters.find(x=>x.id===id);if(f){const before=preContact.get(id),after=f.body.linvel();if(before&&Math.hypot(after.x-before.x,after.z-before.z)>.35){LINE.protect(r,f);ARCADE.stop(r,f,'real-contact');}}}}
    if(!started||r.arena!=='vortex')return;
    const pillar=phy.pillarColliders.get(c1)||phy.pillarColliders.get(c2);
    const id=phy.pillarColliders.has(c1)?phy.byCollider.get(c2):phy.byCollider.get(c1),p=r.fighters.find(f=>f.id===id);
@@ -648,7 +648,7 @@ function makeEngine(tops,parts,callbacks){
   updateAnomaly(r);
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    p.cool=Math.max(0,p.cool-dt);p.chargeCd=Math.max(0,p.chargeCd-dt);p.counterCd=Math.max(0,p.counterCd-dt);
-   if(p.bot){if(APPROACH.active(r,p)||firstDuelAttack(r,p))continue;p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
+   if(p.bot){if(ARCADE.active(r,p)||firstDuelAttack(r,p))continue;p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
       if(r.age>2.6&&Math.random()<.56)charge(r,p,p.input.targetId);if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
   }
   for(let i=0;i<3&&r.status==='playing';i++)physicsStep(r);
@@ -665,7 +665,7 @@ function makeEngine(tops,parts,callbacks){
    fighters:r.fighters.map(p=>{if(p.alive)sync(p);return {id:p.id,name:p.name,top:p.top,build:p.build,bot:p.bot,
     x:+p.x.toFixed(2),y:+p.y.toFixed(2),h:+(p.h||0).toFixed(2),q:p.q,spinPhase:+(p.visualPhase||0).toFixed(4),vx:p.launchPending?0:Math.round(p.vx),vy:p.launchPending?0:Math.round(p.vy),
     ...(p.launchPending?{launchPending:true,launchDeadline:OBSERVE_LAUNCH_SECONDS}:p.launchedAt!==undefined?{launchedAt:p.launchedAt}:{}),
-    ...(r.shortScore&&!p.bot?{lightControl:p.lightControl?{...p.lightControl}:null,lightReboundUntil:p.lightReboundUntil??null}:{}),...(r.shortScore&&p.bot&&p.shortApproach?{shortApproach:{...p.shortApproach}}:{}),spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
+    ...(r.shortScore&&!p.bot?{lightControl:p.lightControl?{...p.lightControl}:null,lightReboundUntil:p.lightReboundUntil??null}:{}),...(r.shortScore&&p.bot&&p.arcadeOpening?{arcadeOpening:{...p.arcadeOpening}}:{}),spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,chargeAvailable:!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
