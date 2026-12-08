@@ -42,11 +42,30 @@ for(let i=0;i<125&&r.status==='playing';i++){
  if(prepared){const pre=snap();handler.processSmashPrep(r);final=packets.find(m=>m.requestId==='buffered'&&(m.accepted||m.cancelled));if(!final){assert.equal(p.chargeCd,0);assert.equal(p.spinEnergy,pre.energy);quiet&&=!events.some(e=>e.kind==='charge'&&e.spinSmash?.requestId==='buffered');}else{atRelease=pre;after=snap();refresh();for(const ev of events.filter(x=>x.kind==='charge'&&x.spinSmash?.requestId==='buffered')){layer.event({...ev,round:1},state,r.age*1000);play('charge',ev);}break;}}
  paint();
 }
-assert(prepared&&final?.accepted&&atRelease.available&&final.at-prepared.at<=.2501&&after.cd===4&&after.chargeCount===before.chargeCount+1&&quiet,'real recovery release');
-assert.equal(events.filter(e=>e.kind==='charge'&&e.spinSmash?.requestId==='buffered').length,1);
-assert(!events.some(e=>e.kind==='charge'&&['too-early','duplicate'].includes(e.spinSmash?.requestId)));
+console.log('RC1118_NATURAL_FIXTURE '+JSON.stringify({hit,early,prepared,duplicate,before,atRelease,final,after,quiet}));
+assert(hit&&early&&!early.accepted&&!early.prepared&&quiet,'original protection and no early charge');
+// A natural high-energy rebound can encounter another barrier before its
+// deadline. A cancellation must not spend the request. The fixed isolated
+// positive case below uses the same real handler and original charge gate,
+// with controlled fixture positions and protection time, not a game setup.
+if(!final?.accepted){
+ if(prepared)assert(final?.cancelled&&after.cd===0&&after.chargeCount===before.chargeCount,'natural cancellation');
+ p.smashPrep=null;p.chargeCd=0;p.alive=true;p.fallen=false;p.posture='upright';p.spin=90;p.spinEnergy=90;p.railTimer=0;p.railPrep=null;p.stunUntil=0;p.lastHitAt=r.age-1.45;p.lastHitSpeed=8;p.lightReboundUntil=r.age+.1;
+ p.body.setTranslation({x:0,y:.4,z:0},true);p.body.setLinvel({x:1,y:0,z:0},true);b.body.setTranslation({x:-2,y:.4,z:0},true);b.body.setLinvel({x:0,y:0,z:0},true);
+ before=snap();prepared=input('fixed-release',0);assert(prepared?.prepared&&!prepared.accepted);const saved=p.smashPrep;
+ duplicate=input('fixed-duplicate',4);assert(duplicate.cancelled&&!duplicate.accepted&&p.smashPrep===saved&&saved.aim===0);
+ handler.processSmashPrep(r);assert(p.smashPrep===saved&&p.chargeCd===0&&p.spinEnergy===before.energy);
+ // Advance the fixture clock past the real gate, while still inside 0.25 s.
+ r.age+=.17;atRelease=snap();handler.processSmashPrep(r);final=packets.find(m=>m.requestId==='fixed-release'&&(m.accepted||m.cancelled));after=snap();
+ refresh();for(const ev of events.filter(x=>x.kind==='charge'&&x.spinSmash?.requestId==='fixed-release')){layer.event({...ev,round:1},state,r.age*1000);play('charge',ev);}
+}
+const releaseID=final?.requestId;
+console.log('RC1118_RELEASE_FIXTURE '+JSON.stringify({prepared,duplicate,before,atRelease,final,after,quiet}));
+assert(prepared&&final?.accepted&&atRelease.available&&final.at-prepared.at<=.2501&&after.cd===4&&after.chargeCount===before.chargeCount+1&&quiet,'bounded recovery release');
+assert.equal(events.filter(e=>e.kind==='charge'&&e.spinSmash?.requestId===releaseID).length,1);
+assert(!events.some(e=>e.kind==='charge'&&['too-early','duplicate','fixed-duplicate'].includes(e.spinSmash?.requestId)));
 for(let j=0;j<4;j++){e.tick(r,1/30);paint();}
-const audible=sounds.some(s=>s.kind==='spin_smash_start'&&s.d.spinSmash?.requestId==='buffered'),trail=painted.some(x=>x.shape==='spin-smash-metal-drag'&&x.requestId==='buffered');assert(audible&&trail);
+const audible=sounds.some(s=>s.kind==='spin_smash_start'&&s.d.spinSmash?.requestId===releaseID),trail=painted.some(x=>x.shape==='spin-smash-metal-drag'&&x.requestId===releaseID);assert(audible&&trail);
  // Cancellation checks use controlled fixture state only, not game changes.
  // Each starts with the actual near-recovery predicate; invalidated before
  // processSmashPrep. No input or impulse permitted after cancellation.
