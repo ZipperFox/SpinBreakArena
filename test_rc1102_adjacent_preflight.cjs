@@ -38,9 +38,11 @@ function sample(layout,aim,time,top='lynx'){
 
 // Preflight the adjacent wrong angle at likely entry-server receipt times,
 // against the three actual RC1.101 rivals. No layout/seed changes.
-(async()=>{await init();const rows=[];for(const top of ['lynx','fox','glacier'])for(const t of [1.25,1.375,1.5])rows.push(sample(A.ROUTE,1,t,top));
+(async()=>{await init();const rows=[];for(const top of ['lynx','fox','glacier'])for(const t of [1.25,1.375,1.5])rows.push(sample(A.ROUTE,7,t,top));
 const compact=rows.map(({observations,...r})=>r);
 const pass=rows.every(r=>r.accepted&&!r.anyContact&&!r.earlyRail&&!r.wall.length);
-fs.mkdirSync('captures-nextgen/rc1102-crossing-floor',{recursive:true});fs.writeFileSync('captures-nextgen/rc1102-crossing-floor/preflight.json',JSON.stringify({pass,rows},null,2));
-console.log('RC1102_ADJACENT_PREFLIGHT '+JSON.stringify({pass,rows:compact}));if(!pass)process.exitCode=1;
+const correct=[];for(const top of ['lynx','fox','glacier'])for(const t of [1.25,1.375,1.5,1.625,1.75])correct.push(sample(A.ROUTE,0,t,top));
+const positive=correct.every(r=>r.proof&&!r.earlyRail&&!r.wall.length);
+fs.mkdirSync('captures-nextgen/rc1102-crossing-floor',{recursive:true});fs.writeFileSync('captures-nextgen/rc1102-crossing-floor/preflight.json',JSON.stringify({pass:pass&&positive,wrongPass:pass,positive,rows,correct},null,2));
+console.log('RC1102_ADJACENT_PREFLIGHT '+JSON.stringify({pass:pass&&positive,wrongPass:pass,positive,rows:compact,correct:correct.map(({observations,...r})=>r)}));if(!pass||!positive)process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});

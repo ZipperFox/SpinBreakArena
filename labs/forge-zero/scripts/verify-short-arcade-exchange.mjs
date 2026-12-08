@@ -61,7 +61,7 @@ try{
     const side=(p,l)=>((l.b.x-l.a.x)*(p.y-l.a.y)-(l.b.y-l.a.y)*(p.x-l.a.x))/Math.hypot(l.b.x-l.a.x,l.b.y-l.a.y);
     if(recognition&&line&&prior&&side(previous.b,prior)<0&&side(f.b,line)>=0&&f.b.x<previous.b.x&&f.b.y>previous.b.y)lastChoice={...f,elapsed,mark:wanted};
     if(!decision&&mode!=='ordinary'&&lastChoice?.wall===f.wall&&f.ready&&elapsed>=.20){
-      const cutAim=0,aim=mode==='wrong'?1:cutAim;
+      const cutAim=0,aim=mode==='wrong'?7:cutAim;
       decision={...f,elapsed,aim,cutAim,action:mode==='wrong'?'wrong-angle':'cut',seamCross:lastChoice,mark:wanted};
       await sleep(100);
       await press(aim);
