@@ -325,26 +325,17 @@ jobs:
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
       - run: node test_rc1108_stance.cjs
-      - name: Preserve exact previously tested product
+      - name: Preserve skills and rematch, verify isolated cut
         run: |
-          git diff --exit-code 5e8a948951e947bf5467996ef2f86c083eb9773f HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1109_evidence.cjs' ':!labs/forge-zero/scripts/verify-rc1109-rematch.mjs'
+          for f in short-score.cjs short-spin-smash.cjs short-arcade-opening.cjs short-line-control.cjs public/client.js public/arena3d.js public/sync.js public/audio.js public/forge-audio.mjs labs/forge-zero/src/audio.mjs; do git show 5c36d226d3ca7eccb54609d3e05e8d82d35bb2af:$f | cmp - "$f"; done
           node test_rc1109_result.cjs
-      - uses: actions/download-artifact@v4
-        with:
-          name: rc1109-rematch
-          run-id: 48046811881
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: captures-nextgen/rc1109-original
-      - uses: actions/download-artifact@v4
-        with:
-          name: rc1108-midround
-          run-id: 48040734125
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: captures-nextgen/rc1109-prior
-      - run: node test_rc1109_evidence.cjs
+          node scripts/copy-three.js
+          npm install --prefix labs/forge-zero --no-audit --no-fund
+          cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-rc1110-cut.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1109-audit
-          path: captures-nextgen/rc1109-audit/
+          name: rc1110-cut
+          path: captures-nextgen/rc1110-cut/
           retention-days: 7

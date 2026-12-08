@@ -219,7 +219,7 @@ function makeEngine(tops,parts,callbacks){
  function bSet(p,v,speed,cap){p.body.setLinvel(V(v.x*cap/speed,v.y,v.z*cap/speed),true);}
  function smashScope(r,p){return !!(r.shortScore&&!p.bot&&ARCADE.eligible(r,r.fighters));}
  function smashBlock(r,p){if(!smashScope(r,p))return null;if(r.status!=='playing')return 'not-playing';if(!p.alive)return 'not-alive';if(p.launchPending||p.fallen)return 'blocked';if(p.chargeCd>0)return 'cooldown';if(p.spin<13)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age)return 'stunned';if(!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';if(!target(r,p,null))return 'no-opponent';return null;}
- function charge(r,p,id,aim=null,requestedOverride=undefined){if(smashBlock(r,p))return false;if(!p.alive||p.launchPending||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
+ function charge(r,p,id,aim=null,requestedOverride=undefined,cut=null){if(smashBlock(r,p))return false;if(!p.alive||p.launchPending||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const shortManual=!!(r.shortScore&&!p.bot&&!r.practice&&r.arena==='colosseum'),ownVelocity=p.body.linvel(),chosen=shortManual?MANUAL_CHARGE.direction(aim,ownVelocity.x,ownVelocity.z):null;
   if(shortManual&&!chosen)return false;
@@ -228,7 +228,7 @@ function makeEngine(tops,parts,callbacks){
   // Explicit human-only, one-shot compass impulse. No subsequent steering.
   const manualArena=r.arena==='colosseum'||r.arena==='vortex'&&r.players?.length===1&&r.bots===1;
   const manual=!p.bot&&!r.practice&&manualArena&&Number.isInteger(aim)&&aim>=0&&aim<8;
-  const [nx,nz]=shortManual?[chosen.x,chosen.z]:manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
+  const frozen=p.bot&&r.shortScore&&cut&&p.shortCut===cut&&cut.phase==='release'&&cut.targetId===q.id;const [nx,nz]=frozen?[cut.dx,cut.dz]:shortManual?[chosen.x,chosen.z]:manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
   const strength=chargeStrength(p);
   const spinSmash=shortManual&&ARCADE.eligible(r,r.fighters);
   const smash=spinSmash&&SMASH.impulse(ownVelocity.x,ownVelocity.z,nx,nz,strength);
@@ -252,7 +252,7 @@ function makeEngine(tops,parts,callbacks){
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
   p.chargeCd=spinSmash?SMASH.COOLDOWN:4.0;p.chargeUntil=r.age+(spinSmash?SMASH.WINDOW:.75);p.chargeCount++;
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
-  callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
+  callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(frozen?{shortCut:{id:cut.id,started:cut.start,dx:cut.dx,dz:cut.dz}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
  function stanceBlock(r,p){if(!smashScope(r,p))return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';return null;}
  function counter(r,p,requestId=null){
@@ -666,13 +666,35 @@ function makeEngine(tops,parts,callbacks){
   const accepted=charge(r,p,q.id);
   plan.phase=accepted?'released':'done';plan.resumeAt=r.age+.75;return accepted;
  }
+ // One readable natural attack after a real paired contact. This is a
+ // one-shot input decision, not an autonomous chase or a scripted hit.
+ function shortCutReady(r,p){return p.alive&&!p.launchPending&&!p.fallen&&p.railTimer<=0&&p.stunUntil<=r.age&&p.chargeCd<=0&&p.spin>=13;}
+ function beginShortCut(r,p,q){
+  if(!r.shortScore||!p.bot||!ARCADE.eligible(r,r.fighters)||p.shortCut||!q?.alive||q.fallen||q.railTimer>0||q.launchPending||!shortCutReady(r,p)||!p.lastContact||p.lastContact.otherId!==q.id||r.age-p.lastHitAt<.65)return false;
+  const a=p.body.translation(),b=q.body.translation(),v=p.body.linvel(),w=q.body.linvel(),dx=b.x-a.x,dz=b.z-a.z,dist=length(dx,dz);
+  if(dist<2.3||dist>4.5||length(a.x,a.z)>4.4||length(b.x,b.z)>4.4||Math.hypot(v.x,v.z)>5.0)return false;
+  // The same fixed decision samples current relative drift once. Limit the
+  // compensation to a short distance; no future target sampling at release.
+  const rx=(w.x-v.x)*.35,rz=(w.z-v.z)*.35,k=Math.min(1,.8/Math.max(.001,length(rx,rz))),[nx,nz]=norm(dx+rx*k,dz+rz*k);
+  const cut=p.shortCut={id:'cut:'+r.round+':'+p.id,phase:'windup',start:r.age,until:r.age+.56,dx:nx,dz:nz,targetId:q.id,hitAt:p.lastHitAt,guardAt:p.lastGuardAt??-99};
+  p.windup={kind:'short-cut',id:cut.id,start:cut.start,until:cut.until,dx:nx,dz:nz,targetId:q.id};
+  callbacks.event(r,'short_cut_ready',p.name+' · 切入準備',p.id,0,{x:a.x*U,y:a.z*U,shortCut:{id:cut.id,start:cut.start,until:cut.until,dx:nx,dz:nz},targetId:q.id});
+  return true;
+ }
+ function stepShortCut(r,p){
+  const cut=p.shortCut;if(!cut||cut.phase!=='windup')return false;
+  const q=r.fighters.find(f=>f.id===cut.targetId&&f.alive);
+  if(!q||!shortCutReady(r,p)||p.lastHitAt!==cut.hitAt||(p.lastGuardAt??-99)!==cut.guardAt||!r.shortScore||!ARCADE.eligible(r,r.fighters)){p.windup=null;cut.phase='cancelled';callbacks.event(r,'short_cut_cancel',p.name+' · 切入中止',p.id,0,{shortCut:{id:cut.id}});return true;}
+  if(r.age<cut.until)return true;
+  p.windup=null;cut.phase='release';const accepted=charge(r,p,cut.targetId,null,undefined,cut);cut.phase=accepted?'released':'cancelled';if(!accepted)callbacks.event(r,'short_cut_cancel',p.name+' · 切入中止',p.id,0,{shortCut:{id:cut.id}});return true;
+ }
  function tick(r,dt){if(r.status!=='playing')return;r.age+=dt;
   if(r.age>=OBSERVE_LAUNCH_SECONDS)for(const p of r.fighters)if(p.launchPending)releaseLaunch(r,p,'timeout');
   updateAnomaly(r);
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    p.cool=Math.max(0,p.cool-dt);p.chargeCd=Math.max(0,p.chargeCd-dt);p.counterCd=Math.max(0,p.counterCd-dt);
-   if(p.bot){if(ARCADE.active(r,p)||firstDuelAttack(r,p))continue;p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
-      if(r.age>2.6&&Math.random()<.56)charge(r,p,p.input.targetId);if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
+   if(p.bot){if(ARCADE.active(r,p)||firstDuelAttack(r,p)||stepShortCut(r,p))continue;p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
+      if(r.age>2.6&&Math.random()<.56){const q=target(r,p,p.input.targetId);if(beginShortCut(r,p,q))continue;charge(r,p,p.input.targetId);}if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
   }
   for(let i=0;i<3&&r.status==='playing';i++)physicsStep(r);
   if(r.status!=='playing')return;
