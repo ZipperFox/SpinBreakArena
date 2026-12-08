@@ -324,19 +324,18 @@ jobs:
       - run: node test_rc1106_rebound.cjs
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
-      - name: Verify exact previously tested product and preserve original race miss
-        run: |
-          git diff --exit-code 05b14a6eb6baff10bd507288684169bc3de4082a HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1107_rebound_delivery.cjs' ':!test_rc1107_prior_evidence.cjs'
-      - uses: actions/download-artifact@v4
-        with:
-          name: rc1107-preview
-          run-id: 48025998335
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: captures-nextgen/rc1107-prior
-      - run: node test_rc1107_prior_evidence.cjs
+      - run: node test_rc1108_stance.cjs
+      - run: |
+          for f in short-spin-smash.cjs short-score.cjs short-line-control.cjs short-arcade-opening.cjs public/arena3d.js public/sync.js; do git show 381aaec9a61b95ca9e1f31b93b4940caa31ad6de:$f | cmp - "$f"; done
+          node scripts/copy-three.js
+          npm install --prefix labs/forge-zero --no-audit --no-fund
+          cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-rc1108-stance.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1107-fixed-rebound
-          path: captures-nextgen/rc1107-rebound/
+          name: rc1108-stance
+          path: |
+            captures-nextgen/rc1108-stance/
+            captures-nextgen/rc1107-rebound/
           retention-days: 7
