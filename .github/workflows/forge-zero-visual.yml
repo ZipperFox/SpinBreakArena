@@ -313,6 +313,9 @@ jobs:
           node test_short_manual_charge.cjs
           node test_short_line_control.cjs
           node test_short_arcade_opening.cjs
+          node test_short_aligned_charge.cjs
+          node --check short-aligned-charge.cjs
+          git show cebe6bd7880fb511b142249a29aeb3098873ec8f:short-arcade-opening.cjs | cmp - short-arcade-opening.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
@@ -321,6 +324,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc199-arcade-exchange
-          path: captures-nextgen/short-arcade-exchange/
+          name: rc1100-aligned-arcade-exchange
+          path: captures-nextgen/short-aligned-arcade-exchange/
           retention-days: 7

@@ -2,6 +2,7 @@
 const LINE=require('./short-line-control.cjs');
 const ARCADE=require('./short-arcade-opening.cjs');
 const MANUAL_CHARGE=require('./short-manual-charge.cjs');
+const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -226,8 +227,15 @@ function makeEngine(tops,parts,callbacks){
   const manual=!p.bot&&!r.practice&&manualArena&&Number.isInteger(aim)&&aim>=0&&aim<8;
   const [nx,nz]=shortManual?[chosen.x,chosen.z]:manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
   const strength=chargeStrength(p);
+  const alignOnset=shortManual&&manual&&ARCADE.eligible(r,r.fighters);
+  const aligned=alignOnset&&ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p))?ALIGNED_CHARGE.aligned(ownVelocity.x,ownVelocity.z,nx,nz,strength):null;
+  if(alignOnset&&!aligned)return false;
   const routeObservation=!p.bot&&!r.practice&&manualArena?{requested:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:shortManual||manual?0:.12,aim:manual?aim:null,mode:shortManual?chosen.mode:manual?'cut':'direct',...(shortManual?{manualDirection:true,heading:{x:nx,z:nz},ownVelocity:{x:ownVelocity.x,z:ownVelocity.z}}:{}),impulse:strength*U,actors:routeSample(r)}:null;
-  if(manual&&r.arena==='vortex'){
+  if(aligned){
+   const mass=p.body.mass();
+   p.body.applyImpulse(V(aligned.x*mass,mass*.22,aligned.z*mass),true);
+   if(routeObservation)routeObservation.alignedOnset={budget:strength*U,deltaV:aligned.delta*U,crossBefore:aligned.cross*U,afterSpeed:aligned.speed*U};
+  }else if(manual&&r.arena==='vortex'){
    const v=p.body.linvel(),turn=limitedCompassTurn(v.x,v.z,aim,strength),mass=p.body.mass();
    // No additional lift or planar acceleration: preserve full linear speed.
    // Retain the existing angular kick, energy cost, cooldown and collision window.
