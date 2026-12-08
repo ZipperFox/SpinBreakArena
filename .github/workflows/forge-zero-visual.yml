@@ -321,12 +321,10 @@ jobs:
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
       - run: git show 52f95baa17e6cf6ac14e2ac4d1accac4ea5cc6a7:short-arcade-opening.cjs | cmp - short-arcade-opening.cjs
-      - run: node labs/forge-zero/scripts/verify-rc1102-floor.mjs
-      - run: node test_rc1102_adjacent_preflight.cjs
-      - run: node labs/forge-zero/scripts/verify-short-arcade-exchange.mjs
+      - run: node test_rc1103_infield_space.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1102-crossing-floor
-          path: captures-nextgen/rc1102-crossing-floor/
+          name: rc1103-space-diagnostic
+          path: captures-nextgen/rc1103-space/
           retention-days: 7
