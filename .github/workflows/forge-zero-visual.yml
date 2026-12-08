@@ -330,12 +330,22 @@ jobs:
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1108-stance.mjs
+      - name: Preserve exact previously tested product
+        run: git diff --exit-code df89be74eb8f478c2e50c1864efdab8029b9e258 HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1108-midround.mjs' ':!test_rc1108_prior.cjs'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rc1108-stance
+          run-id: 48036979770
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: captures-nextgen/rc1108-prior
+      - run: node test_rc1108_prior.cjs
+      - run: node labs/forge-zero/scripts/verify-rc1108-midround.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1108-stance
+          name: rc1108-midround
           path: |
             captures-nextgen/rc1108-stance/
+            captures-nextgen/rc1108-midround/
             captures-nextgen/rc1107-rebound/
           retention-days: 7
