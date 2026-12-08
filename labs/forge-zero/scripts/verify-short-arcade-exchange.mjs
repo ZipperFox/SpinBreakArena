@@ -1,13 +1,13 @@
 import {chromium} from 'playwright';
 import fs from 'node:fs/promises';import path from 'node:path';import {spawn} from 'node:child_process';import assert from 'node:assert/strict';
-const out=path.resolve('captures-nextgen/short-aligned-arcade-exchange'),url='http://127.0.0.1:31991',sleep=ms=>new Promise(r=>setTimeout(r,ms));await fs.mkdir(out,{recursive:true});
+const out=path.resolve('captures-nextgen/short-crossing-exchange'),url='http://127.0.0.1:31991',sleep=ms=>new Promise(r=>setTimeout(r,ms));await fs.mkdir(out,{recursive:true});
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31991',HOST:'127.0.0.1'},stdio:'inherit'});let browser,ctx;
-const report={rounds:[],errors:[],rule:'natural first rival, same opening three rounds: cut, opposite wrong angle, repeat cut; decisions sampled at 250ms from displayed screen projection only; no hidden positions, velocity, AI plan, exact frame timing or rerolls; ordinary separate'};
+const report={rounds:[],errors:[],rule:'natural first rival; visible inward 64-unit floor seam crossing, cut/wrong/repeat; 250ms displayed screen samples; repeat waits an additional 200ms; no simulation clock, predicted positions, exact frame timing or rerolls; ordinary separate'};
 const keys=[['ArrowRight'],['ArrowRight','ArrowDown'],['ArrowDown'],['ArrowDown','ArrowLeft'],['ArrowLeft'],['ArrowLeft','ArrowUp'],['ArrowUp'],['ArrowUp','ArrowRight']];
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mag=a=>Math.hypot(a.x,a.y),dot=(a,b)=>a.x*b.x+a.y*b.y,normal=a=>{let m=mag(a);return m>.001?{x:a.x/m,y:a.y/m}:null;},angle=a=>(Math.round(Math.atan2(a.y,a.x)/(Math.PI/4))+8)%8,dir=i=>({x:Math.cos(i*Math.PI/4),y:Math.sin(i*Math.PI/4)});
 function clear(a,b){const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;if(l<1)return false;return [-128,128].every(y=>{const u=Math.max(0,Math.min(1,(-a.x*dx+(y-a.y)*dy)/l));return Math.hypot(a.x+u*dx,a.y+u*dy-y)>34;});}
 try{
- let healthy=false;for(let i=0;i<150;i++){try{if((await(await fetch(url+'/health')).json()).version==='11.0-rc1.100'){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
+ let healthy=false;for(let i=0;i<150;i++){try{if((await(await fetch(url+'/health')).json()).version==='11.0-rc1.101'){healthy=true;break;}}catch{}await sleep(150);}assert(healthy);
  browser=await chromium.launch({headless:true,args:['--disable-webgl']});ctx=await browser.newContext({viewport:{width:1280,height:800},recordVideo:{dir:out,size:{width:1280,height:800}}});
  await ctx.addInitScript(()=>{localStorage.setItem('spinbreak-graphics-quality','low');localStorage.setItem('spinbreak-portrait-hint-v2','1');});
  const p=await ctx.newPage(),wire=[],sent=[];p.on('pageerror',e=>{if(!/WebGL|Error creating WebGL context/i.test(e.message))report.errors.push(String(e));});p.on('websocket',ws=>{ws.on('framesent',f=>{try{sent.push(JSON.parse(String(f.payload)));}catch{}});ws.on('framereceived',f=>{try{wire.push(JSON.parse(String(f.payload)));}catch{}});});
@@ -18,7 +18,7 @@ try{
  await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');await p.locator('.workshop-fold summary').click();
  await p.locator('#duelExchange').setChecked(false);await p.locator('#launchObserve').setChecked(false);await tap('#duelRouteDock button[data-route="side"]');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.players[0]?.launch?.angle===-30);
  report.defaultOff=!(await read()).room.shortMode&&!(await p.locator('#shortScoreMode').isChecked())&&await p.locator('#shortScoreBoard').isHidden();assert(report.defaultOff);
- await p.evaluate(()=>{const cues=window.SPINBREAK_CUES,draw=cues.draw.bind(cues),frames=[],hits=new Map();window.__qa1100={frames,hits,last:null};cues.draw=(s,project,w,h)=>{const ret=draw(s,project,w,h),f=s.latest;if(!f||!['playing','results'].includes(s.room?.status))return ret;const d=cues.diagnostic(),row={round:s.room.round,t:f.time,wall:performance.now(),actors:f.fighters.map(a=>({id:a.id,x:a.x,y:a.y,alive:a.alive,rail:a.rail,project:project(a)})),aim:d.chargeAim,renderer:window.SPINBREAK_SPIN_DIAGNOSTICS?.renderer};frames.push(row);window.__qa1100.last=row;for(const e of d.renderedEvents||[])if(e.kind==='hit'&&!hits.has(e.seq))hits.set(e.seq,{...e,t:f.time,round:s.room.round});return ret;};});
+ await p.evaluate(()=>{const cues=window.SPINBREAK_CUES,draw=cues.draw.bind(cues),frames=[],hits=new Map();window.__qa1101={frames,hits,last:null};cues.draw=(s,project,w,h)=>{const ret=draw(s,project,w,h),f=s.latest;if(!f||!['playing','results'].includes(s.room?.status))return ret;const d=cues.diagnostic(),row={round:s.room.round,t:f.time,wall:performance.now(),actors:f.fighters.map(a=>({id:a.id,x:a.x,y:a.y,alive:a.alive,rail:a.rail,project:project(a)})),floor:{center:project({x:0,y:0,h:0}),seam:project({x:64,y:0,h:0})},aim:d.chargeAim,renderer:window.SPINBREAK_SPIN_DIAGNOSTICS?.renderer};frames.push(row);window.__qa1101.last=row;for(const e of d.renderedEvents||[])if(e.kind==='hit'&&!hits.has(e.seq))hits.set(e.seq,{...e,t:f.time,round:s.room.round});return ret;};});
  await p.locator('#shortScoreMode').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.shortMode===true);
 
 
@@ -29,28 +29,28 @@ try{
  // Read only screen-space positions actually used by the renderer and
  // the existing on-body direction mark. No simulation clock or metadata
  // is returned to the decision loop. Coarse 250 ms cadence.
- const screen=()=>p.evaluate(()=>{const f=window.__qa1100.last;if(!f)return null;const a=f.actors.find(x=>x.id==='P1'),b=f.actors.find(x=>x.id==='bot0');if(!a||!b)return null;return {wall:performance.now(),a:{...a.project,alive:a.alive,rail:a.rail},b:{...b.project,alive:b.alive},ready:!!f.aim};});
+ const screen=round=>p.evaluate(round=>{const f=window.__qa1101.last;if(!f||f.round!==round)return null;const a=f.actors.find(x=>x.id==='P1'),b=f.actors.find(x=>x.id==='bot0');if(!a||!b)return null;const c=f.floor.center,r=Math.hypot(f.floor.seam.x-c.x,f.floor.seam.y-c.y);return {wall:performance.now(),a:{...a.project,alive:a.alive,rail:a.rail},b:{...b.project,alive:b.alive},floor:{center:c,r},ready:!!f.aim};},round);
  for(const mode of ['cut','wrong','repeat','ordinary']){
   const sentStart=sent.length;if(mode==='cut'||mode==='ordinary')await tap('#dynamicOverlayBtn');await wait(()=>['playing','results'].includes(window.SPINBREAK_3D_BRIDGE.getMeta().room?.status));const meta=await read(),round=meta.room.round,host=meta.ownId;assert.equal(meta.room.code,code);
   let recognition=null,decision=null,previous=null,first=null,lastChoice=null,observations=[],held=[];
   const press=async a=>{held=keys[a];for(const k of held)await p.keyboard.down(k);};
   const release=async()=>{for(const k of held)await p.keyboard.up(k);held=[];};
   for(let i=0;i<380&&!wire.some(x=>x.t==='result'&&x.round===round);i++){
-   const f=await screen();if(f?.a.alive&&f.b.alive){
+   const f=await screen(round);if(f?.a.alive&&f.b.alive){
     first??=f;observations.push(f);
-    // A human-readable rule: blue rotor is traveling across the screen
-    // from left to right, over multiple coarse observations.
-    if(!recognition&&previous&&f.b.x-previous.b.x>12&&Math.abs(f.b.y-previous.b.y)<24&&f.b.x<f.a.x-50&&f.a.y-f.b.y>38)recognition=f;
-    const dx=f.b.x-f.a.x,dy=f.b.y-f.a.y,elapsed=recognition?(f.wall-recognition.wall)/1000:0;
-    // Distances are screen regions, not a solved contact trajectory.
-    if(recognition&&previous&&f.ready&&Math.abs(dx)<100&&dy< -34&&dy> -135&&f.b.x>previous.b.x+5&&Math.abs(f.b.y-previous.b.y)<30)lastChoice={...f,elapsed};
-    if(!decision&&mode!=='ordinary'&&lastChoice?.wall===f.wall&&elapsed>=.9){
-      const cutAim=dx< -48?5:dx>48?7:6,aim=mode==='wrong'?(cutAim+4)%8:cutAim;
-      decision={...f,elapsed,aim,cutAim,action:mode==='wrong'?'wrong-angle':'cut'};
-      await p.screenshot({path:path.join(out,mode+'-decision.png')});
+    // Read the real diagonal across the existing circular metal seam.
+    // Screen positions only, no server time, inferred interception or velocity telemetry.
+    const dx=f.b.x-f.a.x,dy=f.b.y-f.a.y;
+    const radial=dist(f.b,f.floor.center),priorRadial=previous?dist(previous.b,previous.floor.center):Infinity;
+    if(!recognition&&previous&&f.b.x<previous.b.x-5&&f.b.y>previous.b.y+2&&dx>15&&dy< -25)recognition=f;
+    const elapsed=recognition?(f.wall-recognition.wall)/1000:0;
+    if(recognition&&previous&&priorRadial>previous.floor.r&&radial<=f.floor.r&&f.b.x<previous.b.x&&f.b.y>previous.b.y)lastChoice={...f,elapsed};
+    if(!decision&&mode!=='ordinary'&&lastChoice&&f.ready&&elapsed>=.20){
+      const cutAim=7,aim=mode==='wrong'?3:cutAim;
+      decision={...f,elapsed,aim,cutAim,action:mode==='wrong'?'wrong-angle':'cut',seamCross:lastChoice,extraDelay:mode==='repeat'?200:0};
+      if(mode==='repeat')await sleep(200);
       await press(aim);
-      // A deliberate quarter-second directional input before the charge.
-      // No waiting for a precise collision frame or aim telemetry.
+      await p.screenshot({path:path.join(out,mode+'-decision.png')});
       await sleep(250);
       await p.keyboard.press('Space');
       await release();
@@ -63,7 +63,7 @@ try{
   const result=wire.find(x=>x.t==='result'&&x.round===round);assert(result);await wait(()=>{const e=document.getElementById('centerOverlay');return e.classList.contains('match-results')&&!e.classList.contains('hidden');},undefined,12000);
   const events=wire.filter(x=>x.t==='event'&&x.round===round),ticks=wire.filter(x=>x.t==='tick'&&x.round===round),inputs=sent.slice(sentStart).filter(x=>x.t==='input'&&x.charge||x.t==='light_control'),acks=wire.filter(x=>x.t==='charge_ack'&&x.round===round);
   const load=ticks[0].fighters.map(f=>({id:f.id,top:f.top,build:f.build,launch:f.launch,x:f.x,y:f.y,vx:f.vx,vy:f.vy,rpm:f.rpm})),bot=load.find(x=>x.id==='bot0'),botLoad={top:bot.top,build:bot.build,launch:bot.launch};if(rival)assert.deepEqual(botLoad,rival);else rival=botLoad;if(mode!=='ordinary'){if(initial)assert.deepEqual(load,initial);else initial=load;}
-  const view=await p.evaluate(r=>({frames:window.__qa1100.frames.filter(x=>x.round===r),hits:[...window.__qa1100.hits.values()].filter(x=>x.round===r),overlay:document.getElementById('centerOverlay').innerText,scoreHidden:document.getElementById('shortScoreBoard').hidden,tip:document.getElementById('battleTip').innerText}),round);
+  const view=await p.evaluate(r=>({frames:window.__qa1101.frames.filter(x=>x.round===r),hits:[...window.__qa1101.hits.values()].filter(x=>x.round===r),overlay:document.getElementById('centerOverlay').innerText,scoreHidden:document.getElementById('shortScoreBoard').hidden,tip:document.getElementById('battleTip').innerText}),round);
   const charge=events.find(e=>e.kind==='charge'&&e.id===host),ack=acks.find(a=>a.accepted),award=result.shortScore?.awards.find(a=>a.id===host),hit=award&&events.find(e=>e.kind==='hit'&&e.seq===award.hitSeq),paint=hit&&view.hits.find(e=>e.seq===hit.seq&&e.sparks>0);
   const actual=!!(decision&&charge?.routeObservation?.manualDirection&&charge.routeObservation.aim===decision.aim&&charge.routeObservation.leadSeconds===0&&ack&&dot(dir(decision.aim),{x:charge.dx,y:charge.dz})>.9999);
   const after=charge?.routeObservation?.after,before=charge?.routeObservation?.actors?.find(a=>a.id===host),aligned=charge?.routeObservation?.alignedOnset;
@@ -79,14 +79,15 @@ try{
   const initialSpin=load.every(x=>x.rpm>0),earlyRail=events.some(e=>e.kind==='rail'&&e.at<=2.65);
   const wrongMiss=!!(mode==='wrong'&&directionOK&&!award&&!events.some(e=>e.kind==='hit'&&e.chargedIds?.includes(host)&&e.at>=charge.at&&e.at-charge.at<=.7501));
   const row={mode,room:code,round,host,load,first,recognition,decision,lastChoice,openingEnd:openingEnd?.time,opening:openingEnd?.fighters.find(x=>x.id==='bot0')?.arcadeOpening,firstContact,initialSpin,earlyRail,charge,ack,award,hit,paint,actual,proof,aimError,deltaV,directionOK,drift,rivalAtCharge,wrongMiss,inputs,result,finishTime:ticks.at(-1)?.time,observations,view,events,ticks};report.rounds.push(row);
-  console.log('RC1100_CASE '+JSON.stringify({...row,view:{overlay:view.overlay,scoreHidden:view.scoreHidden,tip:view.tip},events:undefined,ticks:undefined,observations:undefined,inputs:inputs.slice(0,5)}));
+  console.log('RC1101_CASE '+JSON.stringify({...row,view:{overlay:view.overlay,scoreHidden:view.scoreHidden,tip:view.tip},events:undefined,ticks:undefined,observations:undefined,inputs:inputs.slice(0,5)}));
   if(mode==='cut'||mode==='wrong'){await tap('#dynamicOverlayBtn');await wait(r=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.round>r,round);}
   if(mode==='repeat'){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');await p.locator('#shortScoreMode').uncheck();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.shortMode===false);}
  }
  const [A,V,B,O]=report.rounds;
- const readOK=r=>!!(r.initialSpin&&!r.earlyRail&&r.recognition&&r.decision&&r.decision.elapsed>=.9);
+ const readOK=r=>!!(r.initialSpin&&!r.earlyRail&&r.recognition&&r.decision?.seamCross&&r.decision.elapsed>=.20);
  const same=!!(A.recognition&&V.recognition&&B.recognition&&[V,B].every(r=>dist(r.recognition.b,A.recognition.b)<70));
  const ordinary=!!(!O.result.shortScore&&O.view.scoreHidden&&!O.opening&&O.ack?.accepted&&O.charge?.routeObservation?.mode==='direct'&&O.view.tip===originalTip);
+ const distinct=!!(A.charge&&B.charge&&Math.abs(B.charge.at-A.charge.at)>=.10);
  const tip=shortTip.includes('單按 SPACE 沿滑行方向')&&!shortTip.includes('直追');
- report.gate={defaultOff:report.defaultOff,routeHidden,readable:readOK(A),wrongReadable:readOK(V),repeat:readOK(B),same,real:A.proof||B.proof,directionAll:[A,V,B].every(r=>r.directionOK),wrongMiss:V.wrongMiss,ordinary,tip,pass:report.defaultOff&&routeHidden&&readOK(A)&&readOK(V)&&readOK(B)&&same&&(A.proof||B.proof)&&[A,V,B].every(r=>r.directionOK)&&V.wrongMiss&&ordinary&&tip&&report.errors.length===0};console.log('RC1100_GATE '+JSON.stringify(report.gate));
+ report.gate={defaultOff:report.defaultOff,routeHidden,readable:readOK(A),wrongReadable:readOK(V),repeat:readOK(B),same,real:A.proof&&B.proof,distinct,chargeTimes:[A.charge?.at,V.charge?.at,B.charge?.at],directionAll:[A,V,B].every(r=>r.directionOK),wrongMiss:V.wrongMiss,ordinary,tip,pass:report.defaultOff&&routeHidden&&readOK(A)&&readOK(V)&&readOK(B)&&same&&distinct&&(A.proof&&B.proof)&&[A,V,B].every(r=>r.directionOK)&&V.wrongMiss&&ordinary&&tip&&report.errors.length===0};console.log('RC1101_GATE '+JSON.stringify(report.gate));
 }finally{await fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));await ctx?.close();await browser?.close();server.kill();}

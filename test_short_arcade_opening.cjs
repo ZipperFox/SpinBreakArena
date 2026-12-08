@@ -1,9 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict'),A=require('./short-arcade-opening.cjs');
 const r={shortMode:true,shortScore:{},arena:'colosseum',age:.1},members=[{bot:false},{bot:true}];
-assert(A.eligible(r,members));assert(!A.eligible({...r,shortMode:false},members));assert(!A.eligible({...r,launchObserve:true},members));assert(!A.eligible({...r,duelExchange:true},members));assert(!A.eligible({...r,arena:'vortex'},members));assert(A.spawn(true).x<A.spawn(false).x);
-let v={x:1,y:.2,z:.7},n=0;
-const p={bot:true,alive:true,spinEnergy:100,railTimer:0,stunUntil:0,arcadeOpening:{ended:false,steps:0},body:{translation:()=>({x:-3,z:1}),linvel:()=>({...v}),mass:()=>2,applyImpulse:i=>{assert.equal(i.y,0);assert.equal(i.z,0);assert(i.x<=2*A.ACCEL/90+1e-9);v.x+=i.x/2;n++;}}};
-A.step(r,p,1/90);assert(n===1&&v.z===.7&&v.y===.2);A.stop(r,p,'real-contact');A.step(r,p,1/90);assert(n===1);
+assert(A.eligible(r,members));assert(!A.eligible({...r,shortMode:false},members));assert(!A.eligible({...r,launchObserve:true},members));assert(!A.eligible({...r,duelExchange:true},members));assert(!A.eligible({...r,arena:'vortex'},members));assert(!A.eligible(r,[...members,{bot:true}]));
+const spawn=A.spawn(true),h=A.H;assert(spawn.x>A.spawn(false).x&&spawn.z<A.spawn(false).z);assert(h.x<0&&h.z>0);assert(Math.abs(Math.hypot(spawn.vx,spawn.vz)-A.SPEED)<1e-9);
+let v={x:1,y:.2,z:.7},n=0,impulse=null;
+const p={bot:true,alive:true,spinEnergy:100,railTimer:0,stunUntil:0,arcadeOpening:{ended:false,steps:0},body:{linvel:()=>({...v}),mass:()=>2,applyImpulse:i=>{assert.equal(i.y,0);assert(Math.hypot(i.x,i.z)<=2*A.ACCEL/90+1e-9);assert(Math.abs(i.x*h.z-i.z*h.x)<1e-9);assert(i.x*h.x+i.z*h.z>0);v.x+=i.x/2;v.z+=i.z/2;impulse=i;n++;}}};
+const lateral=v.x*h.z-v.z*h.x;A.step(r,p,1/90);assert(n===1&&v.y===.2);assert(Math.abs(v.x*h.z-v.z*h.x-lateral)<1e-9);
+A.stop(r,p,'real-contact');A.step(r,p,1/90);assert(n===1);
 const p2={...p,arcadeOpening:{ended:false,steps:0}};assert(!A.active({...r,age:A.END},p2));assert(p2.arcadeOpening.ended);
-console.log('RC199_ARCADE_RULES pass');
+assert(!A.active({...r,shortScore:null},p2));console.log('RC1101_CROSSING_RULES pass');
