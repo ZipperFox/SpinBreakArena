@@ -12,24 +12,24 @@
   <meta name="description" content="SPIN//BREAK ARENA：免費的即時多人戰鬥陀螺競技遊戲，12 款陀螺、5 大競技場、必殺技與房間對戰。" />
   <title>SPIN//BREAK ARENA | 戰鬥陀螺競技場</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/style.css?v=11.0-rc1.95" />
-  <script src="/perf.js?v=11.0-rc1.95" defer></script>
-  <script src="/render-diagnostics.js?v=11.0-rc1.95" defer></script>
-  <script src="/boot.js?v=11.0-rc1.95" defer></script>
-  <script src="/sync.js?v=11.0-rc1.95" defer></script>
-  <script src="/audio.js?v=11.0-rc1.95" defer></script>
-  <script src="/colosseum-layout.js?v=11.0-rc1.95" defer></script>
-  <script src="/combat-readability.js?v=11.0-rc1.95" defer></script>
-  <script src="/client.js?v=11.0-rc1.95" defer></script>
+  <link rel="stylesheet" href="/style.css?v=11.0-rc1.96" />
+  <script src="/perf.js?v=11.0-rc1.96" defer></script>
+  <script src="/render-diagnostics.js?v=11.0-rc1.96" defer></script>
+  <script src="/boot.js?v=11.0-rc1.96" defer></script>
+  <script src="/sync.js?v=11.0-rc1.96" defer></script>
+  <script src="/audio.js?v=11.0-rc1.96" defer></script>
+  <script src="/colosseum-layout.js?v=11.0-rc1.96" defer></script>
+  <script src="/combat-readability.js?v=11.0-rc1.96" defer></script>
+  <script src="/client.js?v=11.0-rc1.96" defer></script>
   <script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/":"/vendor/addons/"}}</script>
-  <script type="module" src="/forge-audio.mjs?v=11.0-rc1.95"></script>
-  <script type="module" src="/arena3d.js?v=11.0-rc1.95"></script>
+  <script type="module" src="/forge-audio.mjs?v=11.0-rc1.96"></script>
+  <script type="module" src="/arena3d.js?v=11.0-rc1.96"></script>
 </head>
 <body>
   <div class="background-fx" aria-hidden="true"></div>
   <header class="site-header">
     <div class="brand"><div class="brand-mark"><span class="mark-disc"></span><span class="mark-core"></span></div><div><div class="brand-title">SPIN<span>//</span>BREAK</div><div class="brand-sub">ARENA · 次世代陀螺競技</div></div></div>
-    <div class="header-right"><div class="live-tag"><span class="live-dot" id="netDot"></span><span id="netState">正在連線</span></div><details class="settings-fold"><summary>設定</summary><div class="settings-body"><label class="graphics-select-label" for="graphicsQuality">畫質 <select id="graphicsQuality" aria-label="遊戲畫質"><option value="auto">自動</option><option value="low">流暢</option><option value="medium">標準</option><option value="high">精緻</option></select></label><label class="combat-text-control"><input type="checkbox" id="combatText"> 顯示戰況文字</label><span id="graphicsFps" class="graphics-fps" aria-live="off">— FPS</span><button type="button" id="renderDiagToggle" class="icon-btn render-diag-toggle" aria-controls="renderDiagPanel" aria-expanded="false">效能診斷</button><label class="volume-control" title="音效音量">音量 <input id="effectsVolume" type="range" min="0" max="100" step="5" value="50" aria-label="音效音量"></label><label class="volume-control" title="背景音樂">音樂 <input id="musicVolume" type="range" min="0" max="100" step="5" value="32" aria-label="背景音樂音量"></label><button id="btnSound" class="icon-btn" title="開啟或關閉戰鬥音效與背景音樂">♫ <span id="soundText">音效關</span></button></div></details><span class="version">V11.0 · FORGE RC1.95</span></div>
+    <div class="header-right"><div class="live-tag"><span class="live-dot" id="netDot"></span><span id="netState">正在連線</span></div><details class="settings-fold"><summary>設定</summary><div class="settings-body"><label class="graphics-select-label" for="graphicsQuality">畫質 <select id="graphicsQuality" aria-label="遊戲畫質"><option value="auto">自動</option><option value="low">流暢</option><option value="medium">標準</option><option value="high">精緻</option></select></label><label class="combat-text-control"><input type="checkbox" id="combatText"> 顯示戰況文字</label><span id="graphicsFps" class="graphics-fps" aria-live="off">— FPS</span><button type="button" id="renderDiagToggle" class="icon-btn render-diag-toggle" aria-controls="renderDiagPanel" aria-expanded="false">效能診斷</button><label class="volume-control" title="音效音量">音量 <input id="effectsVolume" type="range" min="0" max="100" step="5" value="50" aria-label="音效音量"></label><label class="volume-control" title="背景音樂">音樂 <input id="musicVolume" type="range" min="0" max="100" step="5" value="32" aria-label="背景音樂音量"></label><button id="btnSound" class="icon-btn" title="開啟或關閉戰鬥音效與背景音樂">♫ <span id="soundText">音效關</span></button></div></details><span class="version">V11.0 · FORGE RC1.96</span></div>
   </header>
   <aside id="renderDiagPanel" class="render-diag-panel" aria-label="效能診斷" hidden><div class="render-diag-heading"><strong>渲染診斷</strong><button type="button" id="renderDiagClose" class="icon-btn">關閉</button></div><pre id="renderDiagText">診斷尚未就緒</pre><div class="cadence-probe"><strong>前景節奏對照</strong><p>僅在大廳執行。正常畫面／不提交 3D 與車庫，各量測 6 秒；兩段皆顯示相同的 2D 移動點。全程約 15 秒，可隨時停止。</p><div class="cadence-actions"><button type="button" id="cadenceRun" class="icon-btn" disabled>開始對照</button><button type="button" id="cadenceStop" class="icon-btn" disabled>停止並恢復</button></div><div id="cadenceTrack" class="cadence-track" hidden aria-label="獨立 2D 更新動畫"><span id="cadenceDot"></span></div><pre id="cadenceResult">尚未執行</pre></div></aside>
   <div class="marquee" hidden><div class="marquee-inner"><span>IGNITE YOUR SPIRIT <b>✦</b> 超越極限的碰撞 <b>✦</b> 1,728 種物理改造組合 <b>✦</b> 5 大決戰舞台 <b>✦</b> <strong>LET IT RIP</strong> <b>✦</b> 引爆你的鬥志 <b>✦</b> </span><span aria-hidden="true">IGNITE YOUR SPIRIT <b>✦</b> 超越極限的碰撞 <b>✦</b> 1,728 種物理改造組合 <b>✦</b> 5 大決戰舞台 <b>✦</b> <strong>LET IT RIP</strong> <b>✦</b> 引爆你的鬥志 <b>✦</b> </span></div></div>
@@ -104,7 +104,7 @@
         <div class="bots-picker"><div><label class="field-label" for="botCount">電腦對手 / AI RIVALS</label><small>可單人練習，最多 4 人同場</small></div><select id="botCount" disabled><option value="1">1 位</option></select></div>
         <div class="arena-picker hidden" id="openingPacePanel"><label class="field-label" for="openingPace">深淵 1V1 · 開場節奏（A/B）</label><select id="openingPace" disabled><option value="original">A · 原速</option><option value="read">B · 看線開場</option></select></div>
         <div class="arena-picker hidden" id="duelExchangePanel"><label class="combat-text-control"><input type="checkbox" id="duelExchange" disabled> 首次蓄力攻防（測試）</label></div>
-        <div id="launchRouteHome" hidden></div><div class="arena-picker hidden" id="launchRoutePanel"><label class="field-label" for="launchRoute">王者競技場 · 起手路線</label><select id="launchRoute"><option value="custom">自訂發射</option><option value="central">中央切入 · +35°</option><option value="side">側導槽迴旋 · −30°</option></select><div class="duel-opening hidden" id="duelOpeningChoices"><button type="button" data-route="central" aria-pressed="false"><strong>中央切入</strong><small>+35° · 直接爭取接觸</small></button><button type="button" data-route="side" aria-pressed="false"><strong>側槽迴旋</strong><small>−30° · 外側回場角度</small></button></div><div class="arena-description" id="launchRouteHint">發射前選擇路線；碰撞與回場仍由實際物理決定。</div><label id="launchObserveOption" hidden class="combat-text-control"><input type="checkbox" id="launchObserve"> 先觀察對手，再發射（最多 2 秒）</label><label id="shortScoreOption" hidden class="combat-text-control"><input type="checkbox" id="shortScoreMode"> 搶分短局 · 最多三回／每回 6 秒／先得 2 分（方向鍵控線，Space 衝鋒）</label></div>
+        <div id="launchRouteHome" hidden></div><div class="arena-picker hidden" id="launchRoutePanel"><label class="field-label" for="launchRoute">王者競技場 · 起手路線</label><select id="launchRoute"><option value="custom">自訂發射</option><option value="central">中央切入 · +35°</option><option value="side">側導槽迴旋 · −30°</option></select><div class="duel-opening hidden" id="duelOpeningChoices"><button type="button" data-route="central" aria-pressed="false"><strong>中央切入</strong><small>+35° · 直接爭取接觸</small></button><button type="button" data-route="side" aria-pressed="false"><strong>側槽迴旋</strong><small>−30° · 外側回場角度</small></button></div><div class="arena-description" id="launchRouteHint">發射前選擇路線；碰撞與回場仍由實際物理決定。</div><label id="launchObserveOption" hidden class="combat-text-control"><input type="checkbox" id="launchObserve"> 先觀察對手，再發射（最多 2 秒）</label><label id="shortScoreOption" hidden class="combat-text-control"><input type="checkbox" id="shortScoreMode"> 搶分短局 · 20 秒／先得 2 分（方向鍵控線＋Space 指向衝鋒；單按沿滑行方向）</label></div>
         <button class="start-btn" id="btnStart" disabled>LET IT RIP! <small>開始戰鬥</small><span>➤</span></button>
         <button class="secondary-btn full hidden" id="btnAgain">重新選角 / 再戰一場</button>
         <button class="leave-btn hidden" id="btnLeave">離開房間</button>

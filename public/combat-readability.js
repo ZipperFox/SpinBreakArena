@@ -334,6 +334,15 @@
    // Owner: a solid downward pennant plus two cut-out shoulders. Target:
    // open square corners. Both work in monochrome and avoid the spinning rim.
    if(duel&&state.room?.status==='playing'&&me?.alive){const a=P(point(me));if(inside(a)){for(const sign of [-1,1]){const u=P({x:me.x+sign*29,y:me.y-8}),v=P({x:me.x+sign*29,y:me.y+8});line(u,v,'#101719',5);line(u,v,'#e0dfcf',2.5);}last.ownerMark={id:me.id,shape:'paired-identity-seams'};}}
+   if(duel&&state.room?.shortMode&&state.room.status==='playing'&&me?.alive){
+    // Reuse the short direction notch on the owner's rim. Only current
+    // selected direction or the owner's actual motion, never rival lead.
+    const own=fighter(state.authoritative||s,state.ownId),aim=state.chargeAim,manual=Number.isInteger(aim)&&aim>=0&&aim<8;
+    if(own?.chargeAvailable===true&&!own.rail&&!own.actionBlocked&&!own.charging&&now-lastSimProgress<=250){
+     const d=manual?{x:Math.cos(aim*Math.PI/4),y:Math.sin(aim*Math.PI/4)}:len(own.vx,own.vy)>=14?norm(own.vx,own.vy):null;
+     if(d){const tip=P(add(me,d,33)),back=P(add(me,d,25));if(inside(tip)&&inside(back)){const n=norm(tip.x-back.x,tip.y-back.y);if(n){const side={x:-n.y,y:n.x};ctx.globalAlpha=.94;for(const sign of [-1,1]){const a=add(back,side,4*sign);line(a,tip,'#101518',5);line(a,tip,'#e9d6ac',2.6);}last.chargeAim={mode:manual?'cut':'momentum',aim:manual?aim:null,heading:d,target:null,sampleTime:(state.authoritative||s).time,shape:'short-direction-notch'};}}}
+    }
+   }
    if(ordinary&&!duel&&state.room?.status==='playing'&&me?.alive){
     const a=P(point(me)),e=P({x:me.x+23,y:me.y});
     if(inside(a)){

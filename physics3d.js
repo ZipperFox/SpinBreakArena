@@ -1,5 +1,6 @@
 'use strict';
 const LINE=require('./short-line-control.cjs');
+const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -215,14 +216,16 @@ function makeEngine(tops,parts,callbacks){
  function bSet(p,v,speed,cap){p.body.setLinvel(V(v.x*cap/speed,v.y,v.z*cap/speed),true);}
  function charge(r,p,id,aim=null,requestedOverride=undefined){if(!p.alive||p.launchPending||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
+  const shortManual=!!(r.shortScore&&!p.bot&&!r.practice&&r.arena==='colosseum'),ownVelocity=p.body.linvel(),chosen=shortManual?MANUAL_CHARGE.direction(aim,ownVelocity.x,ownVelocity.z):null;
+  if(shortManual&&!chosen)return false;
   endOpeningPace(r,'charge');
   const a=p.body.translation(),b=q.body.translation(),vel=q.body.linvel();
   // Explicit human-only, one-shot compass impulse. No subsequent steering.
   const manualArena=r.arena==='colosseum'||r.arena==='vortex'&&r.players?.length===1&&r.bots===1;
   const manual=!p.bot&&!r.practice&&manualArena&&Number.isInteger(aim)&&aim>=0&&aim<8;
-  const [nx,nz]=manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
+  const [nx,nz]=shortManual?[chosen.x,chosen.z]:manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
   const strength=chargeStrength(p);
-  const routeObservation=!p.bot&&!r.practice&&manualArena?{requested:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:manual?0:.12,aim:manual?aim:null,mode:manual?'cut':'direct',impulse:strength*U,actors:routeSample(r)}:null;
+  const routeObservation=!p.bot&&!r.practice&&manualArena?{requested:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:shortManual||manual?0:.12,aim:manual?aim:null,mode:shortManual?chosen.mode:manual?'cut':'direct',...(shortManual?{manualDirection:true,heading:{x:nx,z:nz},ownVelocity:{x:ownVelocity.x,z:ownVelocity.z}}:{}),impulse:strength*U,actors:routeSample(r)}:null;
   if(manual&&r.arena==='vortex'){
    const v=p.body.linvel(),turn=limitedCompassTurn(v.x,v.z,aim,strength),mass=p.body.mass();
    // No additional lift or planar acceleration: preserve full linear speed.

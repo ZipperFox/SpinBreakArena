@@ -304,21 +304,24 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in physics3d.js short-score.cjs short-line-control.cjs public/sync.js public/arena3d.js public/colosseum-layout.js public/combat-readability.js; do git show 2d7a921a939bcf286506acfb7d48a67739e5eee1:$f | cmp - "$f"; done
+          for f in short-score.cjs short-line-control.cjs public/sync.js public/arena3d.js public/colosseum-layout.js; do git show 2d7a921a939bcf286506acfb7d48a67739e5eee1:$f | cmp - "$f"; done
+          test ! -e short-series.cjs
+          node --check physics3d.js
           node --check server.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-short-series.mjs
+          node --check public/combat-readability.js
+          node --check labs/forge-zero/scripts/verify-short-manual-intercept.mjs
           node test_short_score.cjs
           node test_short_line_control.cjs
-          node test_short_series.cjs
+          node test_short_manual_charge.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-short-series.mjs
+      - run: node labs/forge-zero/scripts/verify-short-manual-intercept.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc195-short-series
-          path: captures-nextgen/short-series/
+          name: rc196-short-manual-intercept
+          path: captures-nextgen/short-manual-intercept/
           retention-days: 7
