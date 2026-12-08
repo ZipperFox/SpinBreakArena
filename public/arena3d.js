@@ -664,7 +664,7 @@ window.SPINBREAK_CADENCE_CONTROL={
  get paused(){return cadencePaused;},
  get config(){return {arena:stageName,room:metadata().room?.code||null,status:metadata().room?.status||'idle',quality:qualityChoice,tier:graphics.level,ratio:graphics.ratio,canvas:[surface.width,surface.height],camera:cam.matrixWorld.toArray(),viewport:[innerWidth,innerHeight]};}
 };
-function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(t);if(lastRaf!==null)perf?.mark('rafInterval',t-lastRaf);lastRaf=t;if(!window.SPIN3D_READY||document.hidden){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
+function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(t);if(lastRaf!==null)perf?.mark('rafInterval',t-lastRaf);lastRaf=t;if(!window.SPIN3D_READY||document.hidden||window.SPINBREAK_PREVIEW_2D){lastBattleFrame=null;windowStart=performance.now();windowFrames=0;return;}
  if(cadencePaused){if(metadata().room?.status==='playing'){window.SPINBREAK_CADENCE_CONTROL.setPaused(false);}else return;}
  const frameBegin=performance.now();pollFences();
  // The lobby must never monopolize a software GPU before the other clients join.
@@ -804,11 +804,11 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
 
 }
 // Preserve the existing 2D renderer as a fallback only if WebGL setup fails.
-stage.style.visibility='hidden';window.SPIN3D_READY=true;
+stage.style.visibility=window.SPINBREAK_PREVIEW_2D?'visible':'hidden';surface.style.visibility=window.SPINBREAK_PREVIEW_2D?'hidden':'visible';window.SPIN3D_READY=true;
 boot?.update({renderer:'ready'});
 // Context loss is reported separately; do not reload a live room.
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&cadencePaused)window.SPINBREAK_CADENCE_CONTROL.setPaused(false);lastRaf=null;windowStart=performance.now();windowFrames=0;oldFrame=performance.now();if(document.hidden&&fpsLabel){fpsLabel.textContent='暫停';fpsLabel.title='背景分頁停止戰場渲染';}});
 surface.addEventListener('webglcontextlost',e=>{e.preventDefault();if(cadencePaused)window.SPINBREAK_CADENCE_CONTROL.setPaused(false);perf?.setDevice?.({kind:'unavailable'});window.SPIN3D_READY=false;stage.style.visibility='visible';surface.style.visibility='hidden';boot?.update({renderer:'failed',detail:'WebGL 畫面中斷，已切換 2D 備援；連線及房間保留。'});});
-surface.addEventListener('webglcontextrestored',()=>{perf?.setDevice?.(gpuInfo);stage.style.visibility='hidden';surface.style.visibility='visible';window.SPIN3D_READY=true;boot?.update({renderer:'ready',detail:''});});
+surface.addEventListener('webglcontextrestored',()=>{perf?.setDevice?.(gpuInfo);stage.style.visibility=window.SPINBREAK_PREVIEW_2D?'visible':'hidden';surface.style.visibility=window.SPINBREAK_PREVIEW_2D?'hidden':'visible';window.SPIN3D_READY=true;boot?.update({renderer:'ready',detail:''});});
 requestAnimationFrame(loop);
 console.info('[SpinBreak] Three.js WebGL3D renderer enabled, authoritative Rapier snapshots');

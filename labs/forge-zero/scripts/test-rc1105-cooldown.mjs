@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';import {cooldownAfter} from './rc1105-cooldown.mjs';
+const ack={accepted:true,actor:'P1',code:'ABCDE',round:2,requestId:'2:1',at:1.2,afterSeq:37},charge={id:'P1',round:2,at:1.2,spinSmash:{owner:'P1',requestId:'2:1'}};
+const tick=(seq,time,cd,available,id='P1',round=2)=>({seq,time,round,fighters:[{id,chargeCd:cd,chargeAvailable:available}]});
+const before=tick(37,1.2,0,true),after=tick(38,1.2333,4,false),base={ack,charge,actor:'P1',room:'ABCDE',round:2};
+assert.equal(cooldownAfter({...base,ticks:[before,after]}).pass,true);
+assert.equal(cooldownAfter({...base,ticks:[before]}),null);
+assert.equal(cooldownAfter({...base,ticks:[before,tick(45,1.7,3.5,false)]}),null);
+assert.equal(cooldownAfter({...base,ticks:[before,tick(38,1.2333,4,false,'P2')]}),null);
+assert.equal(cooldownAfter({...base,ticks:[before,tick(38,1.2333,4,false,'P1',3)]}),null);
+assert.equal(cooldownAfter({...base,ticks:[before,after],ack:{...ack,afterSeq:undefined}}),null);
+assert.equal(cooldownAfter({...base,ticks:[before,after],ack:{...ack,requestId:'2:2'}}),null);
+assert.equal(cooldownAfter({...base,ticks:[before,tick(38,1.2333,0,true),tick(39,1.2667,4,false)]}).pass,false);
+assert.equal(cooldownAfter({...base,ticks:[before,after],ack:{...ack,accepted:false}}),null);
+console.log('RC1105_COOLDOWN_UNIT PASS');
