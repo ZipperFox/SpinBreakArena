@@ -330,22 +330,14 @@ jobs:
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - name: Preserve exact previously tested product
-        run: git diff --exit-code df89be74eb8f478c2e50c1864efdab8029b9e258 HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1108-midround.mjs' ':!test_rc1108_prior.cjs'
-      - uses: actions/download-artifact@v4
-        with:
-          name: rc1108-stance
-          run-id: 48036979770
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: captures-nextgen/rc1108-prior
-      - run: node test_rc1108_prior.cjs
-      - run: node labs/forge-zero/scripts/verify-rc1108-midround.mjs
+      - name: Preserve RC1.108 physics, AI, skills and presentation
+        run: |
+          for f in physics3d.js short-score.cjs short-spin-smash.cjs short-arcade-opening.cjs short-line-control.cjs public/combat-readability.js public/arena3d.js public/audio.js public/forge-audio.mjs labs/forge-zero/src/audio.mjs; do git show d005d24aa1b5570acd641e5cf87ba2e3c3bf7bf0:$f | cmp - "$f"; done
+          node test_rc1109_result.cjs
+      - run: node labs/forge-zero/scripts/verify-rc1109-rematch.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1108-midround
-          path: |
-            captures-nextgen/rc1108-stance/
-            captures-nextgen/rc1108-midround/
-            captures-nextgen/rc1107-rebound/
+          name: rc1109-rematch
+          path: captures-nextgen/rc1109-rematch/
           retention-days: 7
