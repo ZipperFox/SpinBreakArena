@@ -304,22 +304,21 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in physics3d.js short-line-control.cjs public/sync.js public/arena3d.js public/colosseum-layout.js; do git show 2d7a921a939bcf286506acfb7d48a67739e5eee1:$f | cmp - "$f"; done
+          for f in physics3d.js short-score.cjs short-line-control.cjs public/sync.js public/arena3d.js public/colosseum-layout.js public/combat-readability.js; do git show 2d7a921a939bcf286506acfb7d48a67739e5eee1:$f | cmp - "$f"; done
           node --check server.js
           node --check public/client.js
-          node --check public/combat-readability.js
-          node --check labs/forge-zero/scripts/verify-short-center.mjs
+          node --check labs/forge-zero/scripts/verify-short-series.mjs
           node test_short_score.cjs
           node test_short_line_control.cjs
-          node test_short_center.cjs
+          node test_short_series.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-short-center.mjs
+      - run: node labs/forge-zero/scripts/verify-short-series.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc194-short-center
-          path: captures-nextgen/short-center/
+          name: rc195-short-series
+          path: captures-nextgen/short-series/
           retention-days: 7

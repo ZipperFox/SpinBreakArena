@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const PHYSICS = require('./physics3d');
-const SHORT=require('./short-score.cjs');
+const SHORT=require('./short-series.cjs');
 const LINE=require('./short-line-control.cjs');
 const PRACTICE=require('./practice-launch.cjs');
 const {opportunity:practiceGeometry}=require('./public/combat-readability.js');
@@ -157,7 +157,7 @@ function ko(r,p,reason,observation={}){if(!p.alive)return;p.railPrep=null;p.aliv
  if(r.status==='playing'&&r.fighters.filter(f=>f.alive).length<=1)finish(r);
 }
 function finish(r,practiceReason=null){if(r.status!=='playing')return;
- if(r.shortScore){const st=r.shortScore,out=SHORT.finish(st,r.age>=SHORT.SECONDS-1e-7?'time':'stopped');r.results=r.fighters.map(p=>({id:p.id,name:p.name,top:p.top,rank:out.draw?1:out.winnerId===p.id?1:2,points:st.points[p.id],spin:Math.round(p.spin),reason:p.koReason||(out.draw?'平手':out.winnerId===p.id?'搶分勝利':'搶分落敗')})).sort((a,b)=>a.rank-b.rank);for(const f of r.fighters)f.railPrep=null;r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,shortScore:SHORT.publicState(st),shortGate:r.shortGate||null,practice:null});updateLobby(r);return;}
+ if(r.shortScore){const st=r.shortScore,out=SHORT.finish(st,r.age>=SHORT.SECONDS-1e-7?'time':'stopped');r.results=r.fighters.map(p=>({id:p.id,name:p.name,top:p.top,rank:(st.match.outcome||out).draw?1:(st.match.outcome||out).winnerId===p.id?1:2,points:st.match.points[p.id],spin:Math.round(p.spin),reason:p.koReason||(out.draw?'平手':out.winnerId===p.id?'搶分勝利':'搶分落敗')})).sort((a,b)=>a.rank-b.rank);for(const f of r.fighters)f.railPrep=null;r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,shortScore:SHORT.publicState(st),shortGate:r.shortGate||null,practice:null});updateLobby(r);return;}
  if(r.practice){r.practice.progress.endReason=practiceReason||'自然結束';if(PRACTICE.comparisonMode(r.practice.mode)){r.practice.comparison??={};r.practice.comparison[r.practice.mode]=PRACTICE.summarize(r.practice.progress);}}const ranked=[...r.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin||a.wobble-b.wobble);
  r.results=ranked.map((p,i)=>({id:p.id,name:p.name,top:p.top,rank:i+1,spin:Math.round(p.spin),reason:p.koReason|| (r.age>=90?'時間到：轉速判定':i===0?'最後旋轉者':'轉速判定')}));
  for(const f of r.fighters)f.railPrep=null;r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,practice:r.practice?.progress||null});updateLobby(r);
@@ -178,7 +178,9 @@ function start(r){startTrace(r,'request');if(r.status!=='lobby'){startTrace(r,'r
  r.round++;r.frameSeq=0;r.status='playing';r.age=0;r.results=null;r.hitPairs.clear();r.events=[];if(r.practice){r.practice.progress=PRACTICE.newProgress();if(r.practice.mode!=='central')r.practice.progress.goalTarget=practicePlan.goalTarget;}
  try{
   r.fighters=fightersFor(r);
-  r.shortMode=!!r.shortMode&&SHORT.eligible(r);r.shortScore=r.shortMode?SHORT.create(r.fighters.map(f=>f.id)):null;r.shortGate=null;
+  r.shortMode=!!r.shortMode&&SHORT.eligible(r);
+  r.shortScore=r.shortMode?SHORT.create(r.fighters.map(f=>f.id),r.shortSeries||null,{...r.players[0].launch}):null;
+  r.shortSeries=r.shortScore?.match||null;r.shortGate=null;
   const expected=r.players.length+r.bots;
   if(r.fighters.length!==expected||new Set(r.fighters.map(f=>f.id)).size!==expected)
    throw new Error(`Fighter roster mismatch: got ${r.fighters.length}, expected ${expected}`);
@@ -214,8 +216,7 @@ function processRailPrep(r){for(const p of r.fighters){const q=p.railPrep;if(!q)
 function tickRoom(r,dt){
  if(r.status!=='playing')return;
  engine.tick(r,dt);
- if(r.status==='playing'&&r.shortScore){const change=SHORT.centerStep(r.shortScore,r.fighters.map(p=>{const t=p.body.translation();return {id:p.id,x:t.x*40,y:t.z*40,alive:p.alive,blocked:!!p.fallen||!!p.launchPending||p.posture==='tumbling'||p.spin<13};}),r.age);if(change){const award=change.award;if(award)event(r,'center_score','中央佔領 +1',award.id,1,{scoreAward:award,center:{...r.shortScore.center}});else event(r,'center_change','中央佔領狀態',change.id,0,{center:{...r.shortScore.center},previous:change.previous,contested:change.contested});}}
- if(r.status==='playing'&&r.shortScore&&(r.age>=SHORT.SECONDS-1e-7||Object.values(r.shortScore.points).some(n=>n>=SHORT.GOAL))){finish(r);return;}
+ if(r.status==='playing'&&r.shortScore&&(r.age>=SHORT.SECONDS-1e-7||r.shortScore.terminal)){finish(r);return;}
  if(r.status==='playing')processRailPrep(r);
  if(r.status==='playing'&&r.practice){const p=r.fighters.find(x=>x.id===r.host);PRACTICE.observeRail(r.practice.progress,p,r.age);if(!p?.alive||r.age>=PRACTICE.SECONDS){finish(r,!p?.alive?'玩家已淘汰':'練習時間結束');return;}}
  if(r.status==='playing')broadcastFrame(r);
@@ -255,7 +256,7 @@ function practiceExit(ws,r){
 function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;const r=ws.room;
  switch(msg.t){
   case 'resume':return resume(ws,msg.token);
-  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.94'});
+  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.95'});
   case 'ping':return send(ws,{t:'pong',sentAt:Number.isFinite(msg.sentAt)?msg.sentAt:null,serverNow:now()});
   case 'practice_start':ws.practiceName=msg.name;return practiceStart(ws,msg.mode);
   case 'practice_exit':return practiceExit(ws,r);
@@ -266,7 +267,7 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
   case 'set':if(!r||r.practice||r.status!=='lobby')return;{const p=r.players.find(p=>p.id===ws.id);if(p){if(TOP_BY_ID[msg.top])p.top=msg.top;if(msg.build)p.build=validBuild(msg.build);if(msg.launch)p.launch=validLaunch(msg.launch);if(msg.name)p.name=safeName(msg.name);updateLobby(r);}}return;
   case 'arena':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||!ARENA_IDS.has(msg.id))return; r.arena=msg.id;if(!SHORT.eligible(r)){r.shortMode=false;r.shortScore=null;}return updateLobby(r);
   case 'chaos':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.chaos=msg.enabled;return updateLobby(r);
-  case 'short_score':if(!r||!SHORT.eligible(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.shortMode=msg.enabled;r.shortScore=null;return updateLobby(r);
+  case 'short_score':if(!r||!SHORT.eligible(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.shortMode=msg.enabled;r.shortScore=null;r.shortSeries=null;return updateLobby(r);
   case 'launch_observe':if(!r||r.practice||r.arena!=='colosseum'||r.players.length!==1||r.bots!==1||r.duelExchange||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.launchObserve=msg.enabled;if(msg.enabled)r.shortMode=false;return updateLobby(r);
   case 'duel_exchange':if(!r||!rivalDuel(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.duelExchange=msg.enabled;if(msg.enabled)r.shortMode=false;return updateLobby(r);
   case 'opening_pace':if(!r||!rivalDuel(r)||r.arena!=='vortex'||r.host!==ws.id||r.status!=='lobby'||!['original','read'].includes(msg.mode))return;r.openingPace=msg.mode;return updateLobby(r);
@@ -275,6 +276,9 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
   case 'again':if(!r||r.practice||r.host!==ws.id||r.status!=='results')return error(ws,'目前不能再戰：必須由一般房房主在結算後操作');{
    const immediate=msg.immediate===true&&rivalDuel(r),route=msg.route,routes=DUEL_ROUTES[r.arena];
    if(immediate&&route!==undefined&&route!==null&&!Object.hasOwn(routes,route))return error(ws,'未知起手路線');
+   const continuing=!!(r.shortMode&&r.shortScore?.outcome&&!r.shortScore.match.outcome);
+   if(continuing&&!immediate)return error(ws,'三回合尚未結束，請選擇原線或換線');
+   if(!continuing)r.shortSeries=null;
    engine.free(r);r.status='lobby';r.fighters=[];r.results=null;r.shortScore=null;r.shortGate=null;
    if(immediate){if(route)r.players[0].launch=validLaunch(routes[route]);start(r);if(r.status==='playing')return;}
    return updateLobby(r);
@@ -295,7 +299,7 @@ function parseFrames(ws,chunk){ws.buffer=Buffer.concat([ws.buffer,chunk]);if(ws.
  } }
 const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.wav':'audio/wav','.ogg':'audio/ogg'};
 const server=http.createServer((req,res)=>{
-  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.94',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
+  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.95',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end('Method not allowed');return;}
   let uri;try{uri=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);res.end('Invalid path');return;}const file=path.resolve(ROOT,'.'+(uri==='/'?'/index.html':uri));
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
@@ -310,7 +314,7 @@ server.on('upgrade',(req,sock,head)=>{
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\n\r\n');
   const ws={id:'P'+(++nextClient),sock,closed:false,buffer:Buffer.alloc(0),room:null,rateStart:now(),rateCount:0};sockets.add(ws);
   sock.on('data',c=>{if(!ws.closed)parseFrames(ws,c);});sock.on('close',()=>disconnect(ws));sock.on('error',()=>disconnect(ws));sock.setNoDelay(true);if(head.length)parseFrames(ws,head);
-  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.94' });
+  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.95' });
 });
 if (require.main === module) {
   PHYSICS.init().then(()=>{engine=PHYSICS.makeEngine(TOPS,PARTS,{event,ko,finish});console.log('[SPIN//BREAK] RAPier 3D engine initialized');}) .catch(e=>{console.error('[SPIN//BREAK] Rapier initialization failed:',e);process.exit(1);});

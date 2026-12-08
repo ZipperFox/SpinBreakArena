@@ -1,0 +1,7 @@
+'use strict';
+const assert=require('node:assert/strict'),S=require('./short-series.cjs');
+const ids=['P1','bot0'],charge={kind:'charge',id:'P1',seq:'c',at:1,dx:1,dz:0},hit={kind:'hit',seq:'h',at:1.2,id:'P1',otherId:'bot0',chargedIds:['P1'],force:100,dx:1,dz:0,contact:{approach:3,before:[4,0],otherBefore:[-2,0]}};
+let r=S.create(ids,null,{angle:35});S.observe(r,charge,{actor:'P1',requestId:'1'});assert.equal(S.observe(r,hit).points,1);assert(!S.observe(r,{kind:'ko',id:'P1',gateConfirmed:true,seq:'k',at:1.2}));assert.equal(S.finish(r,'time').winnerId,'P1');S.finish(r,'time');assert.equal(r.match.rounds.length,1);
+const m=r.match;r=S.create(ids,m,{angle:-30});assert.equal(S.publicState(r).points.P1,1);assert.equal(S.finish(r,'time').draw,true);r=S.create(ids,m,{angle:35});S.observe(r,{kind:'ko',id:'bot0',gateConfirmed:true,seq:'k2',at:2});assert.equal(S.finish(r,'stopped').winnerId,'P1');assert.equal(m.outcome.winnerId,'P1');assert.equal(m.points.P1,2);assert.equal(m.rounds.length,3);
+r=S.create(ids);S.observe(r,charge);S.observe(r,hit);S.finish(r,'time');r=S.create(ids,r.match);S.observe(r,charge);assert.equal(S.observe(r,hit).points,2);S.finish(r,'time');assert.equal(r.match.outcome.reason,'goal');assert.equal(r.match.rounds.length,2);
+r=S.create(ids);for(let i=0;i<3;i++){S.finish(r,'time');if(i<2)r=S.create(ids,r.match);}assert(r.match.outcome.draw);assert.equal(r.match.rounds.length,3);console.log('RC195_SERIES_RULES pass');

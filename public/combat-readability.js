@@ -769,36 +769,17 @@
   }
   return {paint,clear,receipt:()=>receipt};
  }
- // Refinish the existing 64-unit engraved circle, not an extra radius.
- // No prediction: use the presented authoritative center state.
- function paintCenter(ctx,state,project,w,h){
-  const c=state.room?.shortMode&&state.latest?.shortScore?.center;
-  if(!c||!['playing','results'].includes(state.room.status)||state.room.arena!=='colosseum')return null;
-  const owner=c.claimedBy||c.owner,own=owner===state.ownId,progress=Math.max(0,Math.min(1,c.progress||0)),segments=48;
-  const p=(a)=>project({x:64*Math.cos(a),y:64*Math.sin(a)});
-  const masks=(state.latest.fighters||[]).filter(f=>f.alive).map(f=>{const a=project(f),b=project({x:f.x+25,y:f.y});return a&&b?{x:a.x,y:a.y,r:Math.max(9,Math.hypot(a.x-b.x,a.y-b.y))}:null;}).filter(Boolean);
-  const safe=a=>a&&finite(a.x)&&finite(a.y)&&a.x>2&&a.y>2&&a.x<w-2&&a.y<h-2&&!masks.some(m=>Math.hypot(a.x-m.x,a.y-m.y)<m.r);
-  let lit=0,base=0;ctx.save();ctx.lineCap='butt';
-  for(let i=0;i<segments;i++){
-   const a=-Math.PI/2+2*Math.PI*i/segments,b=a+2*Math.PI/segments*.87,A=p(a),B=p(b);
-   if(!safe(A)||!safe(B)||!safe(p((a+b)/2)))continue;
-   const filled=!!owner&&(i+.5)/segments<=progress;
-   ctx.strokeStyle=filled?(own?'#e2c58b':'#b1d4df'):c.contested?'#a59076':'#6d7d7f';
-   ctx.lineWidth=filled?3.2:1.65;ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();base++;if(filled)lit++;
-  }
-  ctx.restore();return {owner:owner||null,progress,contested:!!c.contested,claimedBy:c.claimedBy,lit,segments:base,radius:64,simTime:state.latest.time};
- }
  function attach(root){
   if(!root||!root.document)return null;
   const canvas=root.document.getElementById('combatCues');if(!canvas)return null;
   const ctx=canvas.getContext('2d');if(!ctx)return null;
-  const layer=create(),landmark=createLaunchLandmark();let width=0,height=0,ratio=0,centerPaint=null;
+  const layer=create(),landmark=createLaunchLandmark();let width=0,height=0,ratio=0;
   root.addEventListener('spinbreak-impact',e=>layer.event(e.detail,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now()));
   return {draw(state,project,w,h){if(!(w>0&&h>0))return;const dpr=Math.min(root.devicePixelRatio||1,2);
     if(w!==width||h!==height||dpr!==ratio){width=w;height=h;ratio=dpr;canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));}
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();paintDuelPlate(ctx,{...state,launch:meta?.launch},project,w,h);centerPaint=paintCenter(ctx,state,project,w,h);layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());landmark.paint(ctx,state,project,w,h,performance.now());},
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);const meta=root.SPINBREAK_3D_BRIDGE?.getMeta?.();paintDuelPlate(ctx,{...state,launch:meta?.launch},project,w,h);layer.paint(ctx,w,h,project,{...state,authoritative:meta?.latest,chargeAim:meta?.chargeAim},performance.now());landmark.paint(ctx,state,project,w,h,performance.now());},
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
-    clear(){ctx.clearRect(0,0,width,height);layer.reset();landmark.clear();centerPaint=null;},diagnostic:()=>({...layer.diagnostic(),launchLandmark:landmark.receipt(),centerPaint}),windowReport:layer.windowReport,feedback:layer.feedback};
+    clear(){ctx.clearRect(0,0,width,height);layer.reset();landmark.clear();},diagnostic:()=>({...layer.diagnostic(),launchLandmark:landmark.receipt()}),windowReport:layer.windowReport,feedback:layer.feedback};
  }
  return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose};
 });
