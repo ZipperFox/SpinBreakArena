@@ -317,14 +317,11 @@ jobs:
           node --check short-aligned-charge.cjs
           for f in physics3d.js short-aligned-charge.cjs short-line-control.cjs public/combat-readability.js; do git show fe991acbc05eaf850a1fb2395a1fc38ae612de2f:$f | cmp - "$f"; done
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node scripts/copy-three.js
-      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
-      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
       - run: git show 52f95baa17e6cf6ac14e2ac4d1accac4ea5cc6a7:short-arcade-opening.cjs | cmp - short-arcade-opening.cjs
-      - run: node test_rc1103_infield_space.cjs
+      - run: node test_rc1103_infield_refine.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1103-space-diagnostic
-          path: captures-nextgen/rc1103-space/
+          name: rc1103-space-refined
+          path: captures-nextgen/rc1103-space-refined/
           retention-days: 7
