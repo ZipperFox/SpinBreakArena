@@ -325,19 +325,26 @@ jobs:
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
       - run: node test_rc1108_stance.cjs
-      - run: |
-          for f in short-spin-smash.cjs short-score.cjs short-line-control.cjs short-arcade-opening.cjs public/arena3d.js public/sync.js; do git show 381aaec9a61b95ca9e1f31b93b4940caa31ad6de:$f | cmp - "$f"; done
-          node scripts/copy-three.js
-          npm install --prefix labs/forge-zero --no-audit --no-fund
-          cd labs/forge-zero && npx playwright install --with-deps chromium
-      - name: Preserve RC1.108 physics, AI, skills and presentation
+      - name: Preserve exact previously tested product
         run: |
-          for f in physics3d.js short-score.cjs short-spin-smash.cjs short-arcade-opening.cjs short-line-control.cjs public/combat-readability.js public/arena3d.js public/audio.js public/forge-audio.mjs labs/forge-zero/src/audio.mjs; do git show d005d24aa1b5570acd641e5cf87ba2e3c3bf7bf0:$f | cmp - "$f"; done
+          git diff --exit-code 5e8a948951e947bf5467996ef2f86c083eb9773f HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1109_evidence.cjs' ':!labs/forge-zero/scripts/verify-rc1109-rematch.mjs'
           node test_rc1109_result.cjs
-      - run: node labs/forge-zero/scripts/verify-rc1109-rematch.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: rc1109-rematch
+          run-id: 48046811881
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: captures-nextgen/rc1109-original
+      - uses: actions/download-artifact@v4
+        with:
+          name: rc1108-midround
+          run-id: 48040734125
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: captures-nextgen/rc1109-prior
+      - run: node test_rc1109_evidence.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1109-rematch
-          path: captures-nextgen/rc1109-rematch/
+          name: rc1109-audit
+          path: captures-nextgen/rc1109-audit/
           retention-days: 7
