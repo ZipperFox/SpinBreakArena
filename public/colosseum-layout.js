@@ -57,7 +57,7 @@
   return Object.freeze({id,center:Object.freeze(center),a:Object.freeze([x-t[0]*half,z-t[1]*half]),b:Object.freeze([x+t[0]*half,z+t[1]*half])});
  }));
  const crossingColors={groove:'#151e23',edge:'#9aa9ab'};
- function crossingVisible(r){return !!(r?.shortMode&&!r.practice&&r.arena==='colosseum'&&!r.duelExchange&&!r.launchObserve&&r.players?.length===1&&r.bots===1);}
+ function crossingVisible(r){return false;} // RC1.104: no timing gates or special floor hints.
  function drawCrossing2D(ctx){ctx.save();ctx.scale(40,40);ctx.lineCap='butt';for(const l of crossingLines){ctx.beginPath();ctx.moveTo(...l.a);ctx.lineTo(...l.b);ctx.strokeStyle=crossingColors.groove;ctx.lineWidth=.145;ctx.stroke();ctx.strokeStyle=crossingColors.edge;ctx.lineWidth=.060;ctx.stroke();}ctx.restore();}
  return {shapes,colors,draw2D,crossingLines,crossingColors,crossingVisible,drawCrossing2D};
 });
