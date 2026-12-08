@@ -317,13 +317,10 @@ jobs:
           node --check short-aligned-charge.cjs
           git show cebe6bd7880fb511b142249a29aeb3098873ec8f:short-arcade-opening.cjs | cmp - short-arcade-opening.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node scripts/copy-three.js
-      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
-      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node test_rc1101_intersection_probe.cjs
+      - run: node test_rc1101_crossing_probe.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1101-physics-probe
-          path: captures-nextgen/rc1101-physics/
+          name: rc1101-crossing-physics
+          path: captures-nextgen/rc1101-cross/
           retention-days: 7
