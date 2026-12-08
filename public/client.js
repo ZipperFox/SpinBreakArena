@@ -437,8 +437,8 @@ els.stage.addEventListener('pointerdown',e=>{
 // masked collisions, and sounded distorted on some mobile devices.
 function playEffect(kind,detail){if(audioOn&&soundEngine){const d=detail||{},ordinary=room?.arena==='colosseum'&&!room.practice,feedback=window.SPINBREAK_CUES?.feedback?.(d.seq);
  if(kind==='hit'&&feedback?.exchangeCounter)return soundEngine.play('counter_rebound',{...d,amount:180});
- if(ordinary&&kind==='charge'&&d.kind==='charge'){if(d.id!==ownId)return;if(d.spinSmash){return soundEngine.play('spin_smash_start',{...d,amount:100});}return soundEngine.play('charge',{...d,industrialCharge:true,amount:25});}
- if(ordinary&&kind==='hit'){const ownPair=d.id===ownId||d.otherId===ownId,heavy=room?.shortMode?d.spinSmash?.owner===ownId:feedback?.ownHeavy===true;return soundEngine.play(kind,{...d,industrial:true,ownPair,ownHeavy:heavy,impactTier:heavy?'heavy':'light',amount:heavy?d.amount:ownPair?70:30});}
+ if(ordinary&&kind==='charge'&&d.kind==='charge'){if(d.id!==ownId)return;if(room?.shortMode){if(!window.SPINBREAK_CUES?.takeSmashSound?.(d.seq,'charge'))return false;return soundEngine.play('spin_smash_start',{...d,amount:100});}return soundEngine.play('charge',{...d,industrialCharge:true,amount:25});}
+ if(ordinary&&kind==='hit'){const ownPair=d.id===ownId||d.otherId===ownId,heavy=room?.shortMode?window.SPINBREAK_CUES?.takeSmashSound?.(d.seq,'hit')===true:feedback?.ownHeavy===true;return soundEngine.play(kind,{...d,industrial:true,ownPair,ownHeavy:heavy,impactTier:heavy?'heavy':'light',amount:heavy?d.amount:ownPair?70:30});}
  return soundEngine.play(kind,d);}}
 els.btnSound.addEventListener('click',()=>{
  if(!soundEngine)return;
