@@ -200,7 +200,7 @@ function stageLighting(name){
  scene.background.set(mode.sky);scene.fog.color.set(mode.fog);
  const shared=STAGES[({colosseum:'forge',vortex:'void',tempest:'storm'})[name]];if(shared){scene.background.set(shared.bg);scene.fog.color.set(shared.bg);sun.color.set(shared.key);rimA.color.set(shared.rim);rimB.color.set(shared.key)}else{sun.color.set(mode.acc);rimA.color.set(mode.accent);rimB.color.set(mode.acc);}
 }
-let stageName='',stageBankZ=-2.35,stageSouthwestX=-2.8,stageQuietDuel=false;
+let stageName='',stageBankZ=-2.35,stageSouthwestX=-2.8,stageQuietDuel=false,crossingFloor=null;
 // Opaque floor plates remain flush with the real floor. Extruded shoulders
 // outside the gate are decorative only; the transparent guard colliders stay aligned.
 function addColosseumReadability(){
@@ -226,13 +226,14 @@ function addColosseumReadability(){
   const cap=mesh(new THREE.BoxGeometry(.27,.055,.97),edge,group);cap.position.copy(o.position);cap.position.y=.43;cap.rotation.y=o.rotation.y;
  }
 }
+function addCrossingFloor(){const layout=window.SPINBREAK_COLOSSEUM_LAYOUT;crossingFloor=new THREE.Group();crossingFloor.name='Static machined crossing seams';crossingFloor.visible=false;battleground.add(crossingFloor);for(const l of layout.crossingLines){const dx=l.b[0]-l.a[0],dz=l.b[1]-l.a[1],len=Math.hypot(dx,dz);for(const [width,y,color] of [[.145,.108,layout.crossingColors.groove],[.060,.110,layout.crossingColors.edge]]){const material=new THREE.MeshStandardMaterial({color,metalness:.32,roughness:.78,emissive:0x000000,side:THREE.DoubleSide});const o=mesh(new THREE.PlaneGeometry(len,width),material,crossingFloor);o.rotation.order='YXZ';o.rotation.x=-Math.PI/2;o.rotation.y=-Math.atan2(dz,dx);o.position.set(l.center[0],y,l.center[1]);o.receiveShadow=true;}}}
 function ringTube(radius,start,end,y,color,tube=.06,parent=battleground){const pts=[];for(let i=0;i<=Math.max(4,Math.round((end-start)*radius*3));i++){const a=start+(end-start)*i/Math.max(4,Math.round((end-start)*radius*3));pts.push(new THREE.Vector3(Math.cos(a)*radius,y,Math.sin(a)*radius));}const path=new THREE.CatmullRomCurve3(pts);return mesh(new THREE.TubeGeometry(path,pts.length*2,tube,6,false),mat(color,.75,.24,color,.2),parent);}
 function createStage(name,bankZ=-2.35,southwestX=-2.8,quietDuel=false){
  stageQuietDuel=quietDuel;
  stageBankZ=bankZ;stageSouthwestX=southwestX;
  // Previous stages need GPU cleanup to avoid accumulating buffers on repeated room selection.
  battleground.traverse(o=>{if(o.isMesh||o.isLine){o.geometry?.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];for(const m of mats)if(m&&!Object.values(forgeMaterials).includes(m))m.dispose();}});
- battleground.clear();pillarTrim=null;pillarQuiet=null;stageName=name;stageLighting(name);
+ battleground.clear();crossingFloor=null;pillarTrim=null;pillarQuiet=null;stageName=name;stageLighting(name);
  const [base,hot,cyan]=palette[name]||palette.colosseum;
  // Shared FORGE ZERO architecture. The authoritative Rapier floor is flat, so use
  // the same floor surface shader/texture and markings with a flat height profile.
@@ -287,7 +288,7 @@ function createStage(name,bankZ=-2.35,southwestX=-2.8,quietDuel=false){
  const studMaterial=mat('#24435e',.72,.3,cyan,.15);for(let i=0;i<48;i++){const a=i*Math.PI*2/48;const stud=mesh(new THREE.BoxGeometry(.22,.08,.5),legacy?mat('#24435e',.72,.3,cyan,.15):studMaterial,battleground);stud.position.set(Math.cos(a)*6.22,-.19,Math.sin(a)*6.22);stud.rotation.y=-a;}
  const middle=mesh(new THREE.CylinderGeometry(1.16,1.16,.015,40),new THREE.MeshBasicMaterial({color:hot,transparent:true,opacity:.06}),battleground);middle.position.y=.029;
  if(name==='volcano'||name==='eclipse')stageScenery(name,hot,cyan);
- stageBatch=legacy?null:batchRigidMeshes(battleground);
+ stageBatch=legacy?null:batchRigidMeshes(battleground);if(name==='colosseum')addCrossingFloor();
 }
 const models=new Map(),effects=[];
 // Roster badges are independent of spinning/tilting models, so every competitor
@@ -670,6 +671,7 @@ function loop(t){requestAnimationFrame(loop);if(probeRunning)return;perf?.raf?.(
  const idleRoom=(legacy?source():metadata()).room?.status!=='playing';if(idleRoom&&t-lastLobbyDraw<66)return;if(idleRoom)lastLobbyDraw=t;
  const elapsed=Math.max(.001,(t-oldFrame)/1000),dt=Math.min(.05,elapsed);oldFrame=t;time+=dt;
  const stateStart=performance.now();const state=source(),s=state.latest;measure('timelineSampleAndEvents',stateStart);const name=state.room?.arena||'colosseum';const duelBank=name==='vortex'&&!state.room?.practice&&state.room?.players?.length===1&&state.room?.bots===1,bankZ=name==='vortex'?(s?.geometry?.pillars?.find(p=>p.x===112&&p.y<0)?.y??(duelBank?-86:-94))/40:-2.35;const southwestX=name==='vortex'?(s?.geometry?.pillars?.find(p=>p.x<0&&p.y===94)?.x??(duelBank?-144:-112))/40:-2.8;const quietDuel=name==='colosseum'&&!state.room?.practice&&state.room?.players?.length===1&&state.room?.bots===1;if(name!==stageName||bankZ!==stageBankZ||southwestX!==stageSouthwestX||quietDuel!==stageQuietDuel)createStage(name,bankZ,southwestX,quietDuel);if(pillarTrim){const quiet=['playing','results'].includes(state.room?.status);if(quiet!==pillarQuiet){pillarQuiet=quiet;pillarTrim.color.set(quiet?'#77766a':palette.colosseum[1]);pillarTrim.emissiveIntensity=quiet?0:.65;pillarTrim.roughness=quiet?.53:.29;}}
+ if(crossingFloor)crossingFloor.visible=window.SPINBREAK_COLOSSEUM_LAYOUT.crossingVisible(state.room);
  duelEdgeLight.visible=stageQuietDuel;
  const rect=wrapper.getBoundingClientRect(),w=Math.max(2,Math.floor(rect.width)),h=Math.max(2,Math.floor(rect.height)),layoutChanged=w!==baseline?.w||h!==baseline?.h;if(layoutChanged){renderer.setSize(w,h,false);if(legacy||graphics.level==='high')composer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();baseline={w,h};}
  const sceneStart=performance.now();updateAnomaly3D(s,dt);
@@ -754,6 +756,7 @@ if(myTopSilhouette.visible){myTopSilhouette.position.copy(myModel.group.position
  }
  cam.updateMatrixWorld(true);
  if(competitive){const bounds=colosseumFramePoints.map(p=>new THREE.Vector3(p.x,p.y,p.z).project(cam));window.SPINBREAK_RENDER_DIAGNOSTICS.arenaFrame={allInside:bounds.every(p=>p.z>=-1&&p.z<=1&&Math.abs(p.x)<=.985&&Math.abs(p.y)<=.985),maxX:Math.max(...bounds.map(p=>Math.abs(p.x))),maxY:Math.max(...bounds.map(p=>Math.abs(p.y))),firstBattleFrame};}
+ window.SPINBREAK_RENDER_DIAGNOSTICS.crossingFloor={visible:!!crossingFloor?.visible,marks:crossingFloor?.children.length||0,projected:crossingFloor?.visible?window.SPINBREAK_COLOSSEUM_LAYOUT.crossingLines.map(l=>({id:l.id,ends:[l.a,l.b].map(([x,z])=>{const v=new THREE.Vector3(x,.11,z).project(cam);return {x:(v.x+1)*w/2,y:(1-v.y)*h/2};})})):[]};
  window.SPINBREAK_RENDER_DIAGNOSTICS.framedIds=fighters.filter(p=>p.alive&&models.get(p.id)?.group.visible).filter(p=>{const v=models.get(p.id).group.position.clone().project(cam);return v.z>=-1&&v.z<=1&&Math.abs(v.x)<=.94&&Math.abs(v.y)<=.94;}).map(p=>p.id);
  battleground.rotation.y=0;
  for(let i=effects.length-1;i>=0;i--){const p=effects[i];p.life-=dt;

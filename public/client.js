@@ -487,7 +487,7 @@ function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const pal
 function drawGeometry(geometry,radius,t){
  // Physical guard segments, recessed exit pockets, outside acceleration lanes and contact bumpers.
  ctx.save();ctx.translate(CX,CY);
- if(['colosseum','vortex'].includes(room?.arena||'colosseum')&&window.SPINBREAK_COLOSSEUM_LAYOUT){window.SPINBREAK_COLOSSEUM_LAYOUT.draw2D(ctx,productDuel());}else{
+ if(['colosseum','vortex'].includes(room?.arena||'colosseum')&&window.SPINBREAK_COLOSSEUM_LAYOUT){window.SPINBREAK_COLOSSEUM_LAYOUT.draw2D(ctx,productDuel());if(window.SPINBREAK_COLOSSEUM_LAYOUT.crossingVisible(room))window.SPINBREAK_COLOSSEUM_LAYOUT.drawCrossing2D(ctx);}else{
  for(let i=0;i<4;i++){
   const start=-Math.PI+i*Math.PI/2+.26,end=-Math.PI+(i+1)*Math.PI/2-.26;
   ctx.beginPath();ctx.strokeStyle='#8ce7ff55';ctx.lineWidth=15;ctx.arc(0,0,radius+11,start,end);ctx.stroke();

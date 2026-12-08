@@ -48,5 +48,16 @@
  // Draw in original world coordinates (40 pixels per metre), directly on
  // the existing canvas. Polygon silhouettes carry meaning without text/color.
  function draw2D(ctx,quietDuel=false){ctx.save();ctx.scale(40,40);for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=quietDuel&&s.material==='laneChevron'?'#4f686c':quietDuel&&s.material==='laneEdge'?'#769194':colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}ctx.restore();}
- return {shapes,colors,draw2D};
+ // RC1.102: static machined floor seams, calibrated from RC1.101 measured
+ // ground tracks (Lynx/Fox) and rendered decision-to-charge delay .49-.56 s.
+ // Centres are in metres; both lines cross the observed approach, not a
+ // projected future target. No state/time/charge-dependent animation.
+ const crossingLines=Object.freeze([{id:'entry',center:[1.50,.35]},{id:'exit',center:[.875,.80]}].map(({id,center})=>{
+  const [x,z]=center,t=[.60,.80],half=.90;
+  return Object.freeze({id,center:Object.freeze(center),a:Object.freeze([x-t[0]*half,z-t[1]*half]),b:Object.freeze([x+t[0]*half,z+t[1]*half])});
+ }));
+ const crossingColors={groove:'#151e23',edge:'#9aa9ab'};
+ function crossingVisible(r){return !!(r?.shortMode&&!r.practice&&r.arena==='colosseum'&&!r.duelExchange&&!r.launchObserve&&r.players?.length===1&&r.bots===1);}
+ function drawCrossing2D(ctx){ctx.save();ctx.scale(40,40);ctx.lineCap='butt';for(const l of crossingLines){ctx.beginPath();ctx.moveTo(...l.a);ctx.lineTo(...l.b);ctx.strokeStyle=crossingColors.groove;ctx.lineWidth=.145;ctx.stroke();ctx.strokeStyle=crossingColors.edge;ctx.lineWidth=.060;ctx.stroke();}ctx.restore();}
+ return {shapes,colors,draw2D,crossingLines,crossingColors,crossingVisible,drawCrossing2D};
 });

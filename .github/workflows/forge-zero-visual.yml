@@ -304,7 +304,7 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in short-score.cjs short-manual-charge.cjs short-line-control.cjs public/sync.js public/arena3d.js public/colosseum-layout.js public/combat-readability.js; do git show c88f846477a9dd13f7e3f4019f3eaa314bcf9a82:$f | cmp - "$f"; done
+          for f in short-score.cjs short-manual-charge.cjs short-line-control.cjs public/sync.js public/combat-readability.js; do git show c88f846477a9dd13f7e3f4019f3eaa314bcf9a82:$f | cmp - "$f"; done
           test ! -e short-ai-approach.cjs
           node --check physics3d.js
           node --check public/client.js
@@ -315,15 +315,17 @@ jobs:
           node test_short_arcade_opening.cjs
           node test_short_aligned_charge.cjs
           node --check short-aligned-charge.cjs
-          for f in physics3d.js short-aligned-charge.cjs short-line-control.cjs public/client.js public/combat-readability.js public/colosseum-layout.js public/arena3d.js; do git show fe991acbc05eaf850a1fb2395a1fc38ae612de2f:$f | cmp - "$f"; done
+          for f in physics3d.js short-aligned-charge.cjs short-line-control.cjs public/combat-readability.js; do git show fe991acbc05eaf850a1fb2395a1fc38ae612de2f:$f | cmp - "$f"; done
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: git show 52f95baa17e6cf6ac14e2ac4d1accac4ea5cc6a7:short-arcade-opening.cjs | cmp - short-arcade-opening.cjs
+      - run: node test_rc1102_adjacent_preflight.cjs
       - run: node labs/forge-zero/scripts/verify-short-arcade-exchange.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1101-robust-exchange
-          path: captures-nextgen/short-crossing-exchange/
+          name: rc1102-crossing-floor
+          path: captures-nextgen/rc1102-crossing-floor/
           retention-days: 7
