@@ -256,7 +256,7 @@ function makeEngine(tops,parts,callbacks){
  }
  function stanceBlock(r,p){if(!smashScope(r,p))return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';return null;}
  function counter(r,p,requestId=null){
-  if(smashScope(r,p)){if(stanceBlock(r,p)||typeof requestId!=='string'||!requestId.length||requestId.length>64)return false;p.counterUntil=r.age+1.4;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);p.recoilStance={requestId,at:+r.age.toFixed(4),until:p.counterUntil};callbacks.event(r,'counter_ready',`${p.name} · 反震架勢`,p.id,0,{x:p.x,y:p.y,recoilStance:{owner:p.id,...p.recoilStance}});return true;}
+  if(smashScope(r,p)){if(stanceBlock(r,p)||typeof requestId!=='string'||!requestId.length||requestId.length>64)return false;p.counterUntil=r.age+2.5;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);p.recoilStance={requestId,at:+r.age.toFixed(4),until:p.counterUntil};callbacks.event(r,'counter_ready',`${p.name} · 反震架勢`,p.id,0,{x:p.x,y:p.y,recoilStance:{owner:p.id,...p.recoilStance}});return true;}
   if(!p.alive||p.launchPending||p.fallen||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
   callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y});return true;

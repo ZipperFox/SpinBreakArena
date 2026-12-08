@@ -204,8 +204,8 @@
   function event(ev,state,now){
    if(!scope(state?.room)||!ev||ev.round!==state.room.round)return;
    const st=state.room.shortMode&&ev.recoilStance,stq=st&&requestID(st.requestId)&&stanceRequests.get(st.requestId);const stValid=!!(stq?.accepted&&st.owner===state.ownId&&finite(ev.at));
-   if(ev.kind==='counter_ready'&&state.room.shortMode){if(stValid&&ev.id===state.ownId&&Math.abs(st.at-stq.at)<.0002&&!stq.readySeq){stq.readySeq=ev.seq;stanceMark={id:ev.id,seq:ev.seq,requestId:st.requestId,at:ev.at,until:st.until,wall:now};feedback.set(ev.seq,{stanceReady:true});}return;}
-   const stanceHit=!!(stValid&&ev.kind==='hit'&&stq.readySeq&&!stq.hitSeq&&Math.abs(st.armedAt-stq.at)<.0002&&ev.at>=stq.at&&ev.at-stq.at<=1.4001&&ev.counterBy===state.ownId&&[ev.id,ev.otherId].includes(state.ownId)&&st.attacker!==state.ownId&&st.trim>0&&ev.contact?.rebound>0);if(stanceHit){stq.hitSeq=ev.seq;if(stanceMark?.requestId===st.requestId)stanceMark.until=ev.at;}
+   if(ev.kind==='counter_ready'&&state.room.shortMode){if(stValid&&ev.id===state.ownId&&Math.abs(st.at-stq.at)<.0002&&!stq.readySeq){stq.readySeq=ev.seq;stq.until=st.until;stanceMark={id:ev.id,seq:ev.seq,requestId:st.requestId,at:ev.at,until:st.until,wall:now};feedback.set(ev.seq,{stanceReady:true});}return;}
+   const stanceHit=!!(stValid&&ev.kind==='hit'&&stq.readySeq&&!stq.hitSeq&&Math.abs(st.armedAt-stq.at)<.0002&&ev.at>=stq.at&&finite(stq.until)&&ev.at<=stq.until+.0001&&ev.counterBy===state.ownId&&[ev.id,ev.otherId].includes(state.ownId)&&st.attacker!==state.ownId&&st.trim>0&&ev.contact?.rebound>0);if(stanceHit){stq.hitSeq=ev.seq;if(stanceMark?.requestId===st.requestId)stanceMark.until=ev.at;}
    // Scope the new receipt to the one announced AI charge, not later combat.
    const exchangeMode=state.room.duelExchange===true&&!state.room.practice&&state.room.players?.length===1&&state.room.bots===1;
    if(exchangeMode&&ev.kind==='duel_windup'&&ev.targetId===state.ownId&&!firstExchange){firstExchange={attacker:ev.id,owner:ev.targetId,until:ev.until,release:null,closed:false};return;}

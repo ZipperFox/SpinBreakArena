@@ -324,18 +324,18 @@ jobs:
       - run: node test_rc1106_rebound.cjs
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
-      - run: node test_rc1108_stance.cjs
+      - run: node test_rc1111_stance.cjs
       - name: Preserve skills and rematch, verify isolated cut
         run: |
-          for f in short-score.cjs short-spin-smash.cjs short-arcade-opening.cjs short-line-control.cjs public/client.js public/arena3d.js public/sync.js public/audio.js public/forge-audio.mjs labs/forge-zero/src/audio.mjs; do git show 5c36d226d3ca7eccb54609d3e05e8d82d35bb2af:$f | cmp - "$f"; done
+          for f in short-score.cjs short-spin-smash.cjs short-arcade-opening.cjs short-line-control.cjs public/client.js public/arena3d.js public/sync.js public/audio.js public/forge-audio.mjs labs/forge-zero/src/audio.mjs; do git show 695cac1b9ad7e6061acbde97124eaf91357657a6:$f | cmp - "$f"; done
           node test_rc1109_result.cjs
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1110-cut.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1111-stance.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1110-cut
-          path: captures-nextgen/rc1110-cut/
+          name: rc1111-stance
+          path: captures-nextgen/rc1111-stance/
           retention-days: 7
