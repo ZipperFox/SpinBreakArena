@@ -326,7 +326,9 @@ jobs:
       - run: node test_rc1106_rebound.cjs
       - run: node test_rc1107_receipt.cjs
       - run: |
-          for f in short-spin-smash.cjs short-score.cjs short-line-control.cjs short-arcade-opening.cjs public/arena3d.js public/forge-audio.mjs public/audio.js physics3d.js; do git show 8e742b81b42032f149560fb40b02723507446757:$f | cmp - "$f"; done
+          for f in short-spin-smash.cjs short-score.cjs short-line-control.cjs short-arcade-opening.cjs public/arena3d.js public/forge-audio.mjs public/audio.js physics3d.js; do git show 126b6c41c6bac8b4757415741f48e7f8d8c02fa4:$f | cmp - "$f"; done
+          mkdir -p captures-nextgen/rc1107-smash
+          cp captures-nextgen/rc1106-smash/rebound-fixture.json captures-nextgen/rc1107-smash/
           node labs/forge-zero/scripts/verify-rc1107-smash.mjs
       - if: always()
         uses: actions/upload-artifact@v4
