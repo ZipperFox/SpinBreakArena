@@ -333,14 +333,12 @@ jobs:
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - name: Verify unchanged product from first brake A/B
-        run: git diff --exit-code 166f41deee62095b6851bb84e74aa1e505f1b867 HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1114-rescue.mjs'
-      - run: node labs/forge-zero/scripts/verify-rc1114-rescue.mjs
+      - name: Verify exact RC1.114 product, no gameplay changes
+        run: git diff --exit-code 7bad464f6bd088a0c0b64fcdc38af79fab29bf2a HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1115-choice.mjs'
+      - run: node labs/forge-zero/scripts/verify-rc1115-choice.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1114-rescue
-          path: |
-            captures-nextgen/rc1114-rescue/
-            captures-nextgen/rc1114-brake/
+          name: rc1115-choice
+          path: captures-nextgen/rc1115-choice/
           retention-days: 7
