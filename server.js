@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const PHYSICS = require('./physics3d');
 const SHORT=require('./short-score.cjs');
+const CENTER=require('./short-center-control.cjs');
 const LINE=require('./short-line-control.cjs');
 const PRACTICE=require('./practice-launch.cjs');
 const {opportunity:practiceGeometry}=require('./public/combat-readability.js');
@@ -94,10 +95,11 @@ const now = () => Date.now();
 function safeName(v) { return String(v || '挑戰者').replace(/[<>\\\r\n\t]/g,'').slice(0,16).trim() || '挑戰者'; }
 function code() { let s; do { s = [...crypto.randomBytes(5)].slice(0,5).map(v=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[v%32]).join(''); } while(rooms.has(s)); return s; }
 const dualShort=r=>r.shortMode===true&&r.shortOpponent==='dual'&&r.bots===2&&SHORT.eligible(r);
-function publicRoom(r) {return {code:r.code,host:r.host,status:r.status,arena:r.arena,chaos:r.chaos!==false,openingPace:r.openingPace==='read'?'read':'original',duelExchange:r.duelExchange===true,...(!r.practice&&r.arena==='colosseum'&&r.players.length===1&&(r.bots===1||dualShort(r))?{launchObserve:!!r.launchObserve&&!r.duelExchange,shortMode:!!r.shortMode&&SHORT.eligible(r),...(r.shortMode&&SHORT.eligible(r)&&r.chaos===false?{shortOpponent:dualShort(r)?'dual':r.shortOpponent==='sentinel'?'sentinel':'pursuit'}:{}),shortScore:dualShort(r)?null:SHORT.publicState(r.shortScore),...(r.shortScore&&r.shortGate&&!dualShort(r)?{shortGate:r.shortGate}:{})}:{}),bots:r.bots,players:r.players.map(p=>({id:p.id,name:p.name,top:p.top,build:p.build,launch:p.launch,bot:p.bot,connected:p.connected!==false,ready:p.connected!==false})),results:r.results||null,round:r.round,practice:r.practice?{mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress,comparison:r.practice.comparison||{},launch:PRACTICE.playerLaunch(r.practice.mode,practicePlan)}:null};}
+const centerShort=r=>dualShort(r)&&r.centerTrial===true;
+function publicRoom(r) {return {code:r.code,host:r.host,status:r.status,arena:r.arena,chaos:r.chaos!==false,openingPace:r.openingPace==='read'?'read':'original',duelExchange:r.duelExchange===true,...(!r.practice&&r.arena==='colosseum'&&r.players.length===1&&(r.bots===1||dualShort(r))?{launchObserve:!!r.launchObserve&&!r.duelExchange,shortMode:!!r.shortMode&&SHORT.eligible(r),...(r.shortMode&&SHORT.eligible(r)&&r.chaos===false?{shortOpponent:dualShort(r)?'dual':r.shortOpponent==='sentinel'?'sentinel':'pursuit',...(dualShort(r)?{centerTrial:centerShort(r)}:{})}:{}),shortScore:dualShort(r)?null:SHORT.publicState(r.shortScore),...(r.shortScore&&r.shortGate&&!dualShort(r)?{shortGate:r.shortGate}:{})}:{}),bots:r.bots,players:r.players.map(p=>({id:p.id,name:p.name,top:p.top,build:p.build,launch:p.launch,bot:p.bot,connected:p.connected!==false,ready:p.connected!==false})),results:r.results||null,round:r.round,practice:r.practice?{mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress,comparison:r.practice.comparison||{},launch:PRACTICE.playerLaunch(r.practice.mode,practicePlan)}:null};}
 function send(ws, obj) { if (!ws || ws.closed) return; if(ws.sock.writableLength>1024*1024)return disconnect(ws); const data = Buffer.from(JSON.stringify(obj)); let head; if (data.length<126) {head=Buffer.from([0x81,data.length]);} else if(data.length<65536){head=Buffer.alloc(4);head[0]=0x81;head[1]=126;head.writeUInt16BE(data.length,2);}else {head=Buffer.alloc(10);head[0]=0x81;head[1]=127;head.writeBigUInt64BE(BigInt(data.length),2);} try{ws.sock.write(Buffer.concat([head,data]));}catch{disconnect(ws);} }
 function broadcast(r,obj){for(const p of r.players){if(!p.bot)send(p.ws,obj);}}
-function updateLobby(r){ r.updated=now();broadcast(r,{t:'room',room:publicRoom(r)}); }
+function updateLobby(r){ if(!dualShort(r)){r.centerTrial=false;r.centerControl=null;}r.updated=now();broadcast(r,{t:'room',room:publicRoom(r)}); }
 function error(ws,msg){send(ws,{t:'error',msg});}
 function exitRoom(ws,temporary=false){
   const r=ws.room;if(!r)return;ws.room=null;
@@ -159,8 +161,8 @@ function ko(r,p,reason,observation={}){if(!p.alive)return;p.railPrep=null;p.fort
 }
 function finish(r,practiceReason=null){if(r.status!=='playing')return;
  if(r.shortScore&&!dualShort(r)){const st=r.shortScore,out=SHORT.finish(st,r.age>=SHORT.SECONDS-1e-7?'time':'stopped');r.results=r.fighters.map(p=>({id:p.id,name:p.name,top:p.top,rank:out.draw?1:out.winnerId===p.id?1:2,points:st.points[p.id],spin:Math.round(p.spin),reason:p.koReason||(out.draw?'平手':out.winnerId===p.id?'搶分勝利':'搶分落敗')})).sort((a,b)=>a.rank-b.rank);for(const f of r.fighters){f.railPrep=null;f.fortressArmed=false;}r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,shortScore:SHORT.publicState(st),shortGate:r.shortGate||null,practice:null});updateLobby(r);return;}
- if(r.practice){r.practice.progress.endReason=practiceReason||'自然結束';if(PRACTICE.comparisonMode(r.practice.mode)){r.practice.comparison??={};r.practice.comparison[r.practice.mode]=PRACTICE.summarize(r.practice.progress);}}const ranked=[...r.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin||a.wobble-b.wobble);
- r.results=ranked.map((p,i)=>({id:p.id,name:p.name,top:p.top,rank:i+1,spin:Math.round(p.spin),reason:p.koReason|| (r.age>=(dualShort(r)?SHORT.SECONDS-1e-7:90)?'時間到：轉速判定':i===0?'最後旋轉者':'轉速判定')}));
+ if(r.practice){r.practice.progress.endReason=practiceReason||'自然結束';if(PRACTICE.comparisonMode(r.practice.mode)){r.practice.comparison??={};r.practice.comparison[r.practice.mode]=PRACTICE.summarize(r.practice.progress);}}const center=centerShort(r)?r.centerControl:null;if(center)CENTER.sample(center,r.fighters,false);const ranked=[...r.fighters].sort((a,b)=>center?CENTER.compare(center,a,b):Number(b.alive)-Number(a.alive)||b.spin-a.spin||a.wobble-b.wobble);
+ r.results=ranked.map((p,i)=>({id:p.id,name:p.name,top:p.top,rank:i+1,spin:Math.round(p.spin),...(center?{controlTicks:center.ticks[p.id],controlSeconds:center.ticks[p.id]/CENTER.TPS}:{}),reason:p.koReason|| (r.age>=(dualShort(r)?SHORT.SECONDS-1e-7:90)?(center?'時間到：中央占領／同分轉速':'時間到：轉速判定'):i===0?'最後旋轉者':'轉速判定')}));
  for(const f of r.fighters)f.railPrep=null;r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,practice:r.practice?.progress||null});updateLobby(r);
 }
 const rivalDuel=r=>!r.practice&&['colosseum','vortex'].includes(r.arena)&&r.players.length===1&&r.bots===1;
@@ -188,6 +190,7 @@ function start(r,transaction=null){startTrace(r,'request');if(r.status!=='lobby'
   r.shortMode=!!r.shortMode&&SHORT.eligible(r);r.shortOpponent=r.shortMode&&r.chaos===false&&['sentinel','dual'].includes(r.shortOpponent)?r.shortOpponent:'pursuit';r.fighters=fightersFor(r);
   // Keep the existing short-mode control scope; the dual room never awards short-score points and uses normal ranking.
   r.shortScore=r.shortMode?SHORT.create(r.fighters.map(f=>f.id)):null;r.shortGate=null;
+  r.centerControl=centerShort(r)?CENTER.create(r.fighters.map(f=>f.id)):null;if(r.centerControl)CENTER.sample(r.centerControl,r.fighters,false);
   const expected=r.players.length+r.bots;
   if(r.fighters.length!==expected||new Set(r.fighters.map(f=>f.id)).size!==expected)
    throw new Error(`Fighter roster mismatch: got ${r.fighters.length}, expected ${expected}`);
@@ -202,7 +205,7 @@ function broadcastFrame(r){
  state.rosterExpected=r.rosterExpected??(r.players.length+r.bots);
  state.rosterActual=state.fighters.length;
  state.aliveCount=state.fighters.filter(p=>p.alive).length;
- state.round=r.round;if(r.shortScore&&!dualShort(r)){state.shortScore=SHORT.publicState(r.shortScore);if(r.shortGate){state.shortGate=r.shortGate;const g=r.shortGate;state.fighters=state.fighters.map(f=>f.id===g.id&&!f.alive?{...f,x:g.x,y:g.y,h:Number.isFinite(g.h)?g.h:f.h,q:g.q?[g.q.x,g.q.y,g.q.z,g.q.w]:f.q,vx:Number.isFinite(g.vx)?g.vx:f.vx,vy:Number.isFinite(g.vy)?g.vy:f.vy}:f);}}
+ state.round=r.round;if(centerShort(r)&&r.centerControl)state.centerControl=CENTER.publicState(r.centerControl);if(r.shortScore&&!dualShort(r)){state.shortScore=SHORT.publicState(r.shortScore);if(r.shortGate){state.shortGate=r.shortGate;const g=r.shortGate;state.fighters=state.fighters.map(f=>f.id===g.id&&!f.alive?{...f,x:g.x,y:g.y,h:Number.isFinite(g.h)?g.h:f.h,q:g.q?[g.q.x,g.q.y,g.q.z,g.q.w]:f.q,vx:Number.isFinite(g.vx)?g.vx:f.vx,vy:Number.isFinite(g.vy)?g.vy:f.vy}:f);}}
  if(r.practice){if(r.practice.progress.initial===null&&r.age===0)r.practice.progress.initial=PRACTICE.initialState(state,r.host);r.practice.lastSnapshot={radius:state.radius,geometry:state.geometry,fighters:state.fighters,time:state.time};state.practice={mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress};}
  state.seq=++r.frameSeq;
  state.serverNow=now();
@@ -224,6 +227,7 @@ function processRailPrep(r){for(const p of r.fighters){const q=p.railPrep;if(!q)
 function tickRoom(r,dt){
  if(r.status!=='playing')return;
  engine.tick(r,dt);
+ if(r.status==='playing'&&centerShort(r)&&r.centerControl)CENTER.sample(r.centerControl,r.fighters);
  if(r.status==='playing'&&r.shortScore&&(r.age>=SHORT.SECONDS-1e-7||!dualShort(r)&&Object.values(r.shortScore.points).some(n=>n>=SHORT.GOAL))){finish(r);return;}
  if(r.status==='playing')processRailPrep(r);
  if(r.status==='playing'&&r.practice){const p=r.fighters.find(x=>x.id===r.host);PRACTICE.observeRail(r.practice.progress,p,r.age);if(!p?.alive||r.age>=PRACTICE.SECONDS){finish(r,!p?.alive?'玩家已淘汰':'練習時間結束');return;}}
@@ -277,6 +281,7 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
   case 'chaos':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.chaos=msg.enabled;if(msg.enabled){if(r.shortOpponent==='dual'){r.bots=1;r.shortMode=false;r.shortScore=null;}r.shortOpponent='pursuit';}return updateLobby(r);
   case 'short_score':if(!r||!SHORT.eligible(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;if(r.shortOpponent==='dual')r.bots=1;r.shortMode=msg.enabled;r.shortOpponent='pursuit';r.shortScore=null;return updateLobby(r);
   case 'short_opponent':if(!r||!r.shortMode||r.chaos!==false||!SHORT.eligible(r)||r.host!==ws.id||r.status!=='lobby'||!['pursuit','sentinel','dual'].includes(msg.id))return;r.bots=msg.id==='dual'?2:1;r.shortOpponent=msg.id;return updateLobby(r);
+  case 'center_trial':if(!r||!dualShort(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.centerTrial=msg.enabled;return updateLobby(r);
   case 'launch_observe':if(!r||r.practice||r.arena!=='colosseum'||r.players.length!==1||r.bots!==1||r.duelExchange||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.launchObserve=msg.enabled;if(msg.enabled){r.shortMode=false;r.shortOpponent='pursuit';}return updateLobby(r);
   case 'duel_exchange':if(!r||!rivalDuel(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.duelExchange=msg.enabled;if(msg.enabled){r.shortMode=false;r.shortOpponent='pursuit';}return updateLobby(r);
   case 'opening_pace':if(!r||!rivalDuel(r)||r.arena!=='vortex'||r.host!==ws.id||r.status!=='lobby'||!['original','read'].includes(msg.mode))return;r.openingPace=msg.mode;return updateLobby(r);
@@ -309,7 +314,7 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
   case 'again':if(!r||r.practice||r.host!==ws.id||r.status!=='results')return error(ws,'目前不能再戰：必須由一般房房主在結算後操作');{
    const immediate=msg.immediate===true&&rivalDuel(r),route=msg.route,routes=DUEL_ROUTES[r.arena];
    if(immediate&&route!==undefined&&route!==null&&!Object.hasOwn(routes,route))return error(ws,'未知起手路線');
-   engine.free(r);r.status='lobby';r.fighters=[];r.results=null;r.shortScore=null;r.shortGate=null;
+   engine.free(r);r.status='lobby';r.fighters=[];r.results=null;r.shortScore=null;r.shortGate=null;r.centerControl=null;
    if(immediate){if(route)r.players[0].launch=validLaunch(routes[route]);start(r);if(r.status==='playing')return;}
    return updateLobby(r);
   }

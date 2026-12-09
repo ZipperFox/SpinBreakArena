@@ -344,10 +344,10 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1149-push:
+  rc1150-center:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
@@ -356,11 +356,13 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code a4f7dccadc156f351eb6c22d3e0f836ffb9c19eb HEAD -- . ':!public/client.js' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1149-push.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code a4f7dccadc156f351eb6c22d3e0f836ffb9c19eb HEAD -- . ':!server.js' ':!public/client.js' ':!public/index.html' ':!short-center-control.cjs' ':!test_rc1150_center.cjs' ':!labs/forge-zero/scripts/verify-rc1150-center.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rc1149-push.mjs
+          node --check labs/forge-zero/scripts/verify-rc1150-center.mjs
+          node --check short-center-control.cjs
+          node test_rc1150_center.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node test_rc1141_timeline.cjs
       - run: node scripts/copy-three.js
@@ -372,10 +374,10 @@ jobs:
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
           cd labs/forge-zero
           npx playwright install ffmpeg
-      - run: node labs/forge-zero/scripts/verify-rc1149-push.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1150-center.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1149-push
-          path: captures-nextgen/rc1149/
+          name: rc1150-center
+          path: captures-nextgen/rc1150/
           retention-days: 7

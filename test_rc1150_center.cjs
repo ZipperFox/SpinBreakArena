@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict'),C=require('./short-center-control.cjs');
+const p=(id,x,z,spin=50)=>({id,alive:true,spin,wobble:0,body:{translation:()=>({x,z})}});
+const a=p('P1',0,0,60),b=p('bot0',4,0,80),c=p('bot1',0,4,90),s=C.create(['P1','bot0','bot1']);
+C.sample(s,[a,b,c],false);assert.equal(s.owner,'P1');assert.equal(s.ticks.P1,0);
+for(let i=0;i<30;i++)C.sample(s,[a,b,c]);assert.equal(s.ticks.P1,30);
+const inside=p('bot1',2.4,0,90);C.sample(s,[a,b,inside]);assert.equal(s.owner,null);assert.equal(s.ticks.P1,30);assert.equal(s.ticks.bot1,0);
+C.sample(s,[{...a,alive:false},b,inside]);assert.equal(s.owner,'bot1');assert.equal(s.ticks.bot1,1);
+assert.equal([a,b,c].sort((a,b)=>C.compare(s,a,b))[0].id,'P1');assert.equal([{...a,alive:false},b,c].sort((a,b)=>C.compare(s,a,b))[0].id,'bot1');
+s.ticks.bot1=0;assert.equal([b,c].sort((a,b)=>C.compare(s,a,b))[0].id,'bot1');
+assert.equal([{...a,alive:false},b,{...c,alive:false}].sort((a,b)=>C.compare(s,a,b))[0].id,'bot0');
+assert.equal(C.publicState(s).radius,96);console.log('RC1150_RULE_PASS');
