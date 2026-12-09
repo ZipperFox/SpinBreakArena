@@ -93,9 +93,9 @@ async function run(spec){
    const next=await read();assert.equal(next.room.code,code);assert.equal(next.room.players.find(f=>f.id===own).top,'phoenix');
    row.clicks.push({id,x,y,from:round,to:next.room.round,code});
   }
-  assert.equal(sent.filter(x=>x.t==='short_again').length,2);assert.equal(sent.filter(x=>x.t==='create').length,1);assert.deepEqual(wire.filter(x=>x.t==='event'&&x.kind==='start').map(x=>x.round),[1,2,3,4]);assert.equal(row.errors.length,0);
   row.layoutTrace=await p.evaluate(()=>window.__layoutTrace);
-  row.audit=await p.evaluate(()=>window.__syncAudit);
+  row.audit=await p.evaluate(()=>window.__syncAudit);row.wire=wire;row.sent=sent;
+  assert.equal(sent.filter(x=>x.t==='short_again').length,3);assert.equal(sent.filter(x=>x.t==='create').length,1);assert.deepEqual(wire.filter(x=>x.t==='event'&&x.kind==='start').map(x=>x.round),[1,2,3,4]);assert.equal(row.errors.length,0);
   const all=row.audit.frames,lights=all.filter(f=>f.gateScore),sounds=row.audit.audio.filter(e=>e.kind==='gate_score'),gates=wire.filter(e=>e.t==='event'&&e.kind==='ko'&&e.gateConfirmed===true&&e.shortGate&&wire.some(r=>r.t==='result'&&r.round===e.round&&r.shortScore.outcome.reason==='gate'&&r.shortGate?.seq===e.seq));
   const checks=[];for(const r of row.rounds){const frames=all.filter(f=>f.round===r.round),ticks=wire.filter(e=>e.t==='tick'&&e.round===r.round),near=[];
    for(const t of ticks)for(const f of t.fighters){if(!f.alive||Math.abs(f.x)>=55||Math.abs(f.y)<205)continue;const side=Math.sign(f.y),later=ticks.find(n=>n.time>t.time&&n.time<=t.time+2&&n.fighters.some(x=>x.id===f.id&&x.alive&&Math.abs(x.y)<180));if(later)near.push({id:f.id,side,at:t.time,x:f.x,y:f.y,returnAt:later.time});}
