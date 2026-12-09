@@ -42,7 +42,7 @@ try{
    const visible={round:s.room.round,A,B,diameter:Math.hypot(right.x-left.x,right.y-left.y),alive:me.alive&&bot.alive,button:button.textContent,disabled:button.disabled||button.classList.contains('cooling')};
    window.__jqa.last=visible;
    window.__jqa.frames.push({...visible,time:s.latest.time,rendered:d.actors.map(a=>({id:a.id,alive:a.alive,posture:a.posture})),heat:d.blastHeat||null,renderer:d.renderer,text:s.combatText});
-   const h=d.blastHeat;if(h&&h.front>=h.radius-.01&&!window.__jqa.shots[s.room.round]){const stage=document.getElementById('stage');if(stage?.toDataURL)window.__jqa.shots[s.room.round]=stage.toDataURL('image/png');}
+   const heat=d.blastHeat;if(heat&&heat.front>=heat.radius-.01&&!window.__jqa.shots[s.room.round]){const stage=document.getElementById('stage');if(stage?.toDataURL)window.__jqa.shots[s.room.round]=stage.toDataURL('image/png');}
    return ret;
   };
  });
