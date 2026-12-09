@@ -555,7 +555,7 @@ function makeEngine(tops,parts,callbacks){
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
      const amount=Math.round(rel*40),heavy=amount>=160,originalTelemetry=contactTelemetry(),spinSmash=SMASH.contact(a,b,r.age,normal,before,otherBefore,originalTelemetry,heavy,parrier);
      // After the ordinary collision response and original smash qualification.
-     // Retain hit damage, torque and all K logic. Optional limited return impulse on this same hit.
+     // Retain the opposing body's impulse, hit damage, torque and all K logic.
      // A true opposing contact with actual positive outward recoil consumes J.
      let fortressHit=null;
      const tank=!parrier&&[a,b].find(p=>fortressReady(r,p));
@@ -568,14 +568,6 @@ function makeEngine(tops,parts,callbacks){
        const m=tank.body.mass();tank.body.applyImpulse(V(-nx*trim*m,0,-nz*trim*m),true);
        const w=tank.body.linvel();tank.fortressArmed=false;
        fortressHit={owner:tank.id,attacker:(tank===a?b:a).id,normal:[nx,nz],rawRetreat:raw,priorRetreat:prior,trim,retreat:w.x*nx+w.z*nz,rawVelocity:[v.x,v.y,v.z],afterVelocity:[w.x,w.y,w.z]};
-       // Return at most 35% of the absorbed normal momentum, capped by
-       // opponent delta-v; no lift, torque, extra hit, energy or gate record.
-       if(r.fortressReturnTrial===true&&r.chaos===false){
-        const foe=tank===a?b:a,foeMass=foe.body.mass(),budget=Math.min(trim*m*.35,foeMass*2.6);
-        const u=foe.body.linvel();foe.body.applyImpulse(V(-nx*budget,0,-nz*budget),true);const q=foe.body.linvel();
-        const dv=[q.x-u.x,q.y-u.y,q.z-u.z],out=-nx*dv[0]-nz*dv[2];
-        if(out>.01)fortressHit.returnPush={target:foe.id,normal:[-nx,-nz],impulse:budget,absorbed:trim*m,before:[u.x,u.y,u.z],after:[q.x,q.y,q.z],dv,outward:out};
-       }
       }
      }
      const telemetry=fortressHit?contactTelemetry():originalTelemetry;
