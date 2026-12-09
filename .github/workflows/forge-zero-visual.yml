@@ -373,10 +373,8 @@ jobs:
           test -x "$CHROME"
           "$CHROME" --version
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
-          # Playwright recording uses its own ffmpeg executable. Use runner
-          # ffmpeg rather than downloading browser/dependencies.
           cd labs/forge-zero
-          node -e 'const path=require("path"),fs=require("fs"),os=require("os");const dir=path.dirname(require.resolve("playwright-core/package.json"));const rev=require(path.join(dir,"browsers.json")).browsers.find(b=>b.name==="ffmpeg").revision;const dst=path.join(os.homedir(),".cache/ms-playwright","ffmpeg-"+rev);fs.mkdirSync(dst,{recursive:true});fs.symlinkSync("/usr/bin/ffmpeg",path.join(dst,"ffmpeg-linux"));'
+          npx playwright install ffmpeg
       - run: node labs/forge-zero/scripts/verify-rc1131-slip.mjs
       - if: always()
         uses: actions/upload-artifact@v4
