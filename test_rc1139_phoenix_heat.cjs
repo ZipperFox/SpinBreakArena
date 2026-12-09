@@ -1,0 +1,42 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {TOPS,PARTS,validBuild,validLaunch}=require('./server'),{init,makeEngine}=require('./physics3d'),SHORT=require('./short-score.cjs');
+// Technical checks only: no J action or simulated player press.
+(async()=>{await init();
+ const members=[{id:'P1',name:'P',top:'phoenix',build:validBuild({ratchet:'wide7',bit:'taper',core:'alloy'}),launch:validLaunch({power:85,angle:0,lane:0}),bot:false},{id:'bot0',name:'R',top:'raptor',build:validBuild({ratchet:'heavy5',bit:'rush'}),launch:validLaunch({power:78,angle:-16,lane:-1}),bot:true}];
+ const r={arena:'colosseum',status:'playing',age:1,round:1,chaos:false,shortMode:true,players:[members[0]],bots:1};
+ const e=makeEngine(TOPS,PARTS,{event:()=>{},ko:()=>{},finish:()=>{}});r.fighters=e.create(r,members);r.shortScore=SHORT.create(members.map(x=>x.id));
+ try{
+  const [a,b]=r.fighters;
+  const place=d=>{a.body.setTranslation({x:0,y:.39,z:0},true);b.body.setTranslation({x:d,y:.39,z:0},true);};
+  const read=()=>e.snapshot(r).fighters[0],flag=()=>read().phoenixJReady;
+  const checks={};
+  place(3.39999);checks.inside=flag();assert.equal(checks.inside,true);
+  place(3.40001);checks.outside=flag();assert.equal(checks.outside,false);
+  place(2);a.cool=.02;checks.cool=read();assert.equal(checks.cool.cool,0);assert.equal(checks.cool.phoenixJReady,false);a.cool=0;
+  a.spinEnergy=11.99;checks.spin=read();assert.equal(checks.spin.spin,12);assert.equal(checks.spin.phoenixJReady,false);a.spinEnergy=12;assert.equal(flag(),true);a.spinEnergy=100;
+  a.fallen=true;assert.equal(flag(),false);a.fallen=false;
+  b.launchPending=true;assert.equal(flag(),false);b.launchPending=false;
+  b.alive=false;assert.equal(flag(),false);b.alive=true;
+  a.launchPending=true;assert.equal(flag(),false);a.launchPending=false;
+  r.status='results';assert.equal(flag(),false);r.status='playing';
+  a.top='behemoth';assert.equal(flag(),undefined);a.top='phoenix';
+  r.shortMode=false;assert.equal(flag(),undefined);r.shortMode=true;
+  assert.equal(flag(),true);assert.equal(e.snapshot(r).fighters[1].phoenixJReady,undefined);
+  const client=fs.readFileSync('public/client.js','utf8'),begin=client.indexOf('function phoenixHeatEdge(p){'),end=client.indexOf('\nfunction drawFortressLatch',begin);
+  const me={id:'P1',top:'phoenix',alive:true,phoenixJReady:true,x:0,y:0},foe={id:'bot0',alive:true,x:135,y:0};
+  const ctx={room:{code:'X',shortMode:true,status:'playing',round:1},blastReadyTrialCode:'X',ownId:'P1',productDuel:()=>true,ws:{readyState:1},status:'online',timeline:{lastArrival:1000},Date:{now:()=>1050},latest:{round:1,fighters:[{...me},foe]},visual:{round:1,fighters:[me,foe]},Math,Number};
+  ctx.presentationState=()=>ctx.visual;vm.createContext(ctx);vm.runInContext(client.slice(begin,end),ctx);
+  const cue=()=>ctx.phoenixHeatEdge(me);
+  assert.equal(cue(),true);ctx.blastReadyTrialCode=null;assert.equal(cue(),null);ctx.blastReadyTrialCode='X';
+  ctx.latest.fighters[0].phoenixJReady=false;assert.equal(cue(),false);ctx.latest.fighters[0].phoenixJReady=true;
+  me.phoenixJReady=false;assert.equal(cue(),false);me.phoenixJReady=true;
+  foe.x=136;assert.equal(cue(),false);foe.x=135;
+  ctx.timeline.lastArrival=800;assert.equal(cue(),false);ctx.timeline.lastArrival=1000;
+  ctx.latest.round=2;assert.equal(cue(),false);ctx.latest.round=1;
+  ctx.room.status='results';assert.equal(cue(),null);ctx.room.status='playing';
+  assert.equal(ctx.phoenixHeatEdge({...me,id:'bot0'}),null);
+  assert.equal(ctx.phoenixHeatEdge({...me,top:'behemoth'}),null);
+  console.log('RC1139_TECH_PASS exact boundary, unrounded cooldown/spin, inactive actors, non-scope, A/off, newest receipt, presented range, stale packet, round reset; no gameplay input');
+ }finally{e.free(r);}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -268,6 +268,7 @@ const OPENING_ROUTES=Object.freeze({central:{power:100,angle:35,lane:0},side:{po
 const VORTEX_ROUTES=Object.freeze({bank:{power:100,angle:-35,lane:0},gap:{power:100,angle:0,lane:0}});
 const roomRoutes=()=>room?.arena==='vortex'?VORTEX_ROUTES:OPENING_ROUTES;
 const productDuel=()=>room?.arena==='colosseum'&&!room.practice&&room.players?.length===1&&room.bots===1;
+let blastReadyTrialCode=null; // Local A/B choice; default off in each new room.
 let duelWitness={key:null,normal:null,heavy:null,return:null,exit:null};
 function witnessDuel(e){
  if(!productDuel()||e.round!==room.round)return null;
@@ -289,7 +290,7 @@ function syncShortScore(){const el=$('shortScoreBoard'),st=room?.shortScore,on=!
 let shortVisible=null,shortRound=null,shortGatePaint=null;
 function syncProductDuel(){
  const duel=productDuel(),dock=$('duelRouteDock'),panel=$('launchRoutePanel'),home=$('launchRouteHome'),lobby=duel&&room.status==='lobby';
- document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const so=$('shortScoreOption'),sc=$('shortScoreMode');so.hidden=!lobby||room.duelExchange===true||room.launchObserve===true;so.style.display=so.hidden?'none':'';sc.disabled=so.hidden;sc.checked=!!room?.shortMode;const sr=room?.shortMode&&room.status!=='lobby'?room.code+':'+room.round:null;if(sr!==shortRound){shortGatePaint=null;shortRound=sr;shortVisible=sr?{...(room.shortScore?.points||{})}:null;}syncShortScore();
+ document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const so=$('shortScoreOption'),sc=$('shortScoreMode');so.hidden=!lobby||room.duelExchange===true||room.launchObserve===true;so.style.display=so.hidden?'none':'';sc.disabled=so.hidden;sc.checked=!!room?.shortMode;const ho=$('phoenixHeatOption'),hc=$('phoenixHeatTrial');ho.hidden=so.hidden||!room?.shortMode||room.host!==ownId;ho.style.display=ho.hidden?'none':'';hc.disabled=ho.hidden;hc.checked=!!room&&blastReadyTrialCode===room.code;const sr=room?.shortMode&&room.status!=='lobby'?room.code+':'+room.round:null;if(sr!==shortRound){shortGatePaint=null;shortRound=sr;shortVisible=sr?{...(room.shortScore?.points||{})}:null;}syncShortScore();
  if(lobby&&panel.parentNode!==dock)dock.append(panel);
  else if(!lobby&&panel.parentNode===dock)home.after(panel);
  const key=duel?room.code+':'+room.round:null;if(key!==duelWitness.key){duelWitness={key,normal:null,heavy:null,return:null,exit:null};$('duelCause').textContent='';}
@@ -335,6 +336,7 @@ for(const id of ['launchPower','launchAngle','launchLane'])els[id].addEventListe
  launch={power:+els.launchPower.value,angle:+els.launchAngle.value,lane:+els.launchLane.value};applyGarage();
 });
 $('shortScoreMode').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange&&!room.launchObserve)send({t:'short_score',enabled:e.target.checked});});
+$('phoenixHeatTrial').addEventListener('change',e=>{if(productDuel()&&room.shortMode&&room.status==='lobby'&&room.host===ownId)blastReadyTrialCode=e.target.checked?room.code:null;});
 $('launchObserve').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange)send({t:'launch_observe',enabled:e.target.checked});});
 $('duelOpeningChoices').addEventListener('click',e=>{const b=e.target.closest('button[data-route]');if(!b||!rivalDuel()||room.status!=='lobby')return;$('launchRoute').value=b.dataset.route;$('launchRoute').dispatchEvent(new Event('change'));});
 $('launchRoute').addEventListener('change',()=>{if(room?.status!=='lobby'||room.practice||!(room.arena==='colosseum'||room.arena==='vortex'&&rivalDuel())){syncOpeningRoute();return;}const preset=roomRoutes()[$('launchRoute').value];if(preset){launch={...preset};applyGarage();}else syncOpeningRoute();});
@@ -708,6 +710,14 @@ function drawIdentityPads(r){
  ctx.restore();
 }
 // Four solid mechanical clamps attached to the rotor rim, not a halo.
+// B uses only the current authority receipt AND the currently presented
+// state. No prediction, grace window, hysteresis, input or skill change.
+function phoenixHeatEdge(p){
+ if(!productDuel()||!room?.shortMode||room.status!=='playing'||blastReadyTrialCode!==room.code||p.id!==ownId||p.top!=='phoenix')return null;
+ const visual=presentationState(),me=latest?.fighters?.find(f=>f.id===ownId),foe=visual?.fighters?.find(f=>f.id!==ownId&&f.alive&&!f.launchPending);
+ const age=Date.now()-timeline.lastArrival;
+ return !!(ws?.readyState===1&&status==='online'&&Number.isFinite(timeline.lastArrival)&&age>=0&&age<=160&&latest?.round===room.round&&visual?.round===room.round&&me?.phoenixJReady===true&&p.phoenixJReady===true&&p.alive&&!p.launchPending&&!p.actionBlocked&&foe&&Math.hypot(p.x-foe.x,p.y-foe.y)<136);
+}
 function drawFortressLatch(r){
  ctx.save();
  for(let i=0;i<4;i++){ctx.save();ctx.rotate(i*TAU/4+Math.PI/4);ctx.beginPath();ctx.moveTo(r-5,-6);ctx.lineTo(r+3,-6);ctx.lineTo(r+5,-3);ctx.lineTo(r+5,3);ctx.lineTo(r+3,6);ctx.lineTo(r-5,6);ctx.closePath();ctx.fillStyle='#35536a';ctx.fill();ctx.strokeStyle='#a6d6ec';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#dcf0f7';ctx.fillRect(r-2,-4,4,8);ctx.restore();}
@@ -741,11 +751,12 @@ function drawTop(p,t,tm,dt){
  // The visible thickness follows the measured axis, not a cosmetic wobble oscillator.
  if(ordinary&&Math.hypot(a[0],a[2])>.20){const sx=-a[0]*8,sy=-a[2]*8;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#303c43','#9da9a9',ang,p.build,t.id);ctx.restore();}
  ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);
- drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w,identity);
+ const heatEdge=phoenixHeatEdge(p);
+ drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w,identity,heatEdge);
  const broken=fortressMark?.key===room?.code+':'+room?.round&&fortressMark.owner===p.id&&poseTime>=fortressMark.at-.005;
  const latch=room?.shortMode&&room.status==='playing'&&p.id===ownId&&p.top==='behemoth'&&p.fortressArmed===true&&!broken;
  if(latch)drawFortressLatch(r);
- if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w,...(p.top==='behemoth'&&p.id===ownId&&room?.shortMode?{fortressLatch:!!latch}:{}),windupVisible:tell,identity:identity?'steel-six-pad':null,paint:p.build?.paint||t.color});
+ if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w,...(p.top==='behemoth'&&p.id===ownId&&room?.shortMode?{fortressLatch:!!latch}:{}),...(heatEdge!==null?{phoenixHeatEdge:heatEdge}:{}),windupVisible:tell,identity:identity?'steel-six-pad':null,paint:p.build?.paint||t.color});
  if(a[1]<0){ctx.fillStyle='#252c30';pathCircle(0,0,8);ctx.fill();ctx.fillStyle='#b9b7a3';pathCircle(0,0,3);ctx.fill();}
  ctx.restore();
  // fighter callout
@@ -754,7 +765,7 @@ function drawTop(p,t,tm,dt){
  if(p.cool===0){ctx.fillStyle=color(acc,.8);ctx.fillRect(x-13,y+30,26,3);}else{ctx.fillStyle='#101a2b';ctx.fillRect(x-13,y+30,26,3);ctx.fillStyle=color(col,.8);ctx.fillRect(x-13,y+30,26*clamp(1-p.cool/(t.cd||10),0,1),3);}
 }
 // Four representative attack-ring silhouettes, independent of ratchet teeth.
-function drawColosseumRotor(x,y,r,col,acc,ang,build,id,w,identity=false){
+function drawColosseumRotor(x,y,r,col,acc,ang,build,id,w,identity=false,heatEdge=null){
  const styles={phoenix:{lobes:3,root:.70,tip:1.27,land:.72,segments:3},solar:{lobes:5,root:1.01,tip:1.11,land:.83,segments:0},glacier:{lobes:8,root:1.03,tip:1.14,land:.89,segments:0},leviathan:{lobes:6,root:.79,tip:1.20,land:.68,segments:6}};
  const s=styles[id];if(!s)return false;
  ctx.save();ctx.translate(x,y);ctx.rotate(ang);
@@ -765,7 +776,7 @@ function drawColosseumRotor(x,y,r,col,acc,ang,build,id,w,identity=false){
  pathCircle(0,0,r*s.land);ctx.fillStyle='#202a30';ctx.fill();
  if(id==='solar'){pathCircle(0,0,r*.76);ctx.strokeStyle=acc;ctx.lineWidth=r*.23;ctx.stroke();pathCircle(0,0,r*.38);ctx.fillStyle=col;ctx.fill();}
  else if(id==='glacier'){pathCircle(0,0,r*.89);ctx.strokeStyle='#c7d0ce';ctx.lineWidth=r*.18;ctx.stroke();pathCircle(0,0,r*.53);ctx.strokeStyle='#64787c';ctx.lineWidth=r*.15;ctx.stroke();}
- else {for(let i=0;i<s.segments;i++){const a=i*TAU/s.segments;ctx.beginPath();ctx.arc(0,0,r*(id==='phoenix'?.82:.91),a+.13,a+TAU/s.segments-(id==='phoenix'?.47:.29));ctx.strokeStyle=id==='phoenix'?acc:'#bccdca';ctx.lineWidth=r*(id==='phoenix'?.19:.15);ctx.stroke();}pathCircle(0,0,r*.43);ctx.strokeStyle=id==='leviathan'?col:acc;ctx.lineWidth=r*.13;ctx.stroke();}
+ else {for(let i=0;i<s.segments;i++){const a=i*TAU/s.segments;ctx.beginPath();ctx.arc(0,0,r*(id==='phoenix'?.82:.91),a+.13,a+TAU/s.segments-(id==='phoenix'?.47:.29));const fin=id==='phoenix'&&heatEdge!==null&&i<2;ctx.strokeStyle=fin?'#794524':id==='phoenix'?acc:'#bccdca';ctx.lineWidth=r*(id==='phoenix'?.19:.15);ctx.stroke();if(fin){ctx.beginPath();ctx.arc(0,0,r*.875,a+.13,a+TAU/s.segments-.47);ctx.strokeStyle=heatEdge?'#ffdb84':'#a35d30';ctx.lineWidth=r*.08;ctx.stroke();}}pathCircle(0,0,r*.43);ctx.strokeStyle=id==='leviathan'?col:acc;ctx.lineWidth=r*.13;ctx.stroke();}
  drawSpinEtch(r,id,w);if(identity)drawIdentityPads(r);pathCircle(0,0,r*.20);ctx.fillStyle='#10181b';ctx.fill();pathCircle(0,0,r*.105);ctx.fillStyle='#c3c9c4';ctx.fill();
  ctx.restore();return true;
 }
@@ -778,7 +789,7 @@ function drawSpinEtch(r,id,w){
  ctx.beginPath();ctx.arc(0,0,rad,from,to);ctx.strokeStyle='#10191f';ctx.lineWidth=r*.23;ctx.stroke();
  ctx.beginPath();ctx.arc(0,0,rad+r*.066,from,to);ctx.strokeStyle='#d4d9cf';ctx.lineWidth=r*.085;ctx.stroke();ctx.restore();
 }
-function drawTopBody(x,y,r,col,acc,ang,build,id,w,identity=false){if((room?.arena||'colosseum')==='colosseum'&&drawColosseumRotor(x,y,r,col,acc,ang,build,id,w,identity))return;ctx.save();ctx.translate(x,y);ctx.rotate(ang);ctx.shadowColor='#000';ctx.shadowBlur=3;ctx.fillStyle='#202a30';pathCircle(0,3,r+3);ctx.fill();ctx.shadowBlur=0;
+function drawTopBody(x,y,r,col,acc,ang,build,id,w,identity=false,heatEdge=null){if((room?.arena||'colosseum')==='colosseum'&&drawColosseumRotor(x,y,r,col,acc,ang,build,id,w,identity,heatEdge))return;ctx.save();ctx.translate(x,y);ctx.rotate(ang);ctx.shadowColor='#000';ctx.shadowBlur=3;ctx.fillStyle='#202a30';pathCircle(0,3,r+3);ctx.fill();ctx.shadowBlur=0;
  // Cutting teeth and outer chassis
  const teeth=Math.max(2,Math.min(9,+(parts.ratchets.find(x=>x.id===build?.ratchet)?.gear||5)));for(let i=0;i<teeth;i++){const a=i*TAU/teeth;ctx.save();ctx.rotate(a);ctx.fillStyle=i%2?col:acc;ctx.beginPath();ctx.moveTo(r-2,-6);ctx.lineTo(r+7,-5);ctx.lineTo(r+5,5);ctx.lineTo(r-2,6);ctx.closePath();ctx.fill();if(productDuel()){ctx.strokeStyle='#182124';ctx.lineWidth=1;ctx.stroke();ctx.beginPath();ctx.moveTo(r+5.8,-4);ctx.lineTo(r+4,4);ctx.strokeStyle='#c9d4d3';ctx.lineWidth=1.2;ctx.stroke();}ctx.restore();}
  const g=ctx.createRadialGradient(-6,-7,1,0,0,r);g.addColorStop(0,acc);g.addColorStop(.32,col);g.addColorStop(.55,'#1b2741');g.addColorStop(.82,col);g.addColorStop(1,'#0d1528');ctx.fillStyle=g;pathCircle(0,0,r);ctx.fill();ctx.strokeStyle=acc;ctx.lineWidth=2;pathCircle(0,0,r-2);ctx.stroke();if(productDuel()){const edge=ctx.createLinearGradient(-r,-r,r,r);edge.addColorStop(0,'#eef1e9');edge.addColorStop(.55,'#75868a');edge.addColorStop(1,'#d3dedb');ctx.strokeStyle=identity?identityEdge(r):edge;ctx.lineWidth=1.4;pathCircle(0,0,r-1);ctx.stroke();}ctx.strokeStyle='#dceef0aa';ctx.lineWidth=1;pathCircle(0,0,r-8);ctx.stroke();

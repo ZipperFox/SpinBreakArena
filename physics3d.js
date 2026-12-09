@@ -9,6 +9,7 @@ const SMASH=require('./short-spin-smash.cjs');
 const R = require('@dimforge/rapier3d-compat');
 let initialized = false;
 const U=40, RING=5.75, TICK=1/90, TAU=Math.PI*2;
+const BLAST_RANGE=3.4; // Existing blast radius shared by cast and observation.
 const READ_OPENING_SCALE=.60; // RC1.67 B: same planar launch fraction for both participants.
 // V9.2: the lethal N/S gates are narrow, and a confirmed opponent impact is
 // required for a gate KO. This reduces unforced accidents without removing KOs.
@@ -268,9 +269,9 @@ function makeEngine(tops,parts,callbacks){
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
-  const blastHeat=t.power==='blast'&&smashScope(r,p)?{x:p.x,y:p.y,radius:3.4*U,pushed:[]}:null;
+  const blastHeat=t.power==='blast'&&smashScope(r,p)?{x:p.x,y:p.y,radius:BLAST_RANGE*U,pushed:[]}:null;
   switch(t.power){
-   case 'blast':near(3.4,q=>{
+   case 'blast':near(BLAST_RANGE,q=>{
     if(!blastHeat)return burst(r,q,p,6.0,1.5);
     const v=q.body.linvel(),x=q.x,y=q.y;
     burst(r,q,p,6.0,1.5);
@@ -734,7 +735,7 @@ function makeEngine(tops,parts,callbacks){
   if(r.age>=90){callbacks.finish(r);return;} // A time-limit decision is not a physical KO.
   if(r.fighters.filter(p=>p.alive).length<=1)callbacks.finish(r);
  }
- function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
+ function snapshot(r){const state={t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
    geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
    openingPace:r.physics?.openingPace?{...r.physics.openingPace}:null,
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
@@ -750,6 +751,12 @@ function makeEngine(tops,parts,callbacks){
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true}:{}),
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
+  // Read-only opportunity receipt AFTER all live actors are synced. Test the
+  // same unrounded positions and exact eligibility as the existing blast.
+  for(const [i,p] of r.fighters.entries())if(p.top==='phoenix'&&smashScope(r,p)){
+   state.fighters[i].phoenixJReady=r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.cool<=0&&p.spin>=12&&r.fighters.some(q=>q.id!==p.id&&q.alive&&!q.launchPending&&length((p.x-q.x)/U,(p.y-q.y)/U)<BLAST_RANGE);
+  }
+  return state;
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}
  return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,smashBlock,stanceBlock};
