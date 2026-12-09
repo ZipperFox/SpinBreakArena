@@ -344,7 +344,7 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1130-relief-audit:
+  rc1131-slip:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -355,18 +355,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Exact RC1.127 game files
+      - name: Verify narrow runtime change
         run: |
-          git diff --exit-code 8435b43ab6662caa7fb82108fd0fb870be22eba6 HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1130-relief.mjs'
-          node --check labs/forge-zero/scripts/verify-rc1130-relief.mjs
+          git diff --exit-code 8435b43ab6662caa7fb82108fd0fb870be22eba6 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!test_rc1131_blast_slip.cjs' ':!labs/forge-zero/scripts/verify-rc1131-slip.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          node --check physics3d.js
+          node --check server.js
+          node --check public/client.js
+          node --check test_rc1131_blast_slip.cjs
+          node --check labs/forge-zero/scripts/verify-rc1131-slip.mjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node test_rc1131_blast_slip.cjs
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
-      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1130-relief.mjs
+      - name: Use preinstalled runner Chrome; no Chromium install
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME"
+          "$CHROME" --version
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+          # Playwright recording uses its own ffmpeg executable. Use runner
+          # ffmpeg rather than downloading browser/dependencies.
+          cd labs/forge-zero
+          node -e 'const path=require("path"),fs=require("fs"),os=require("os");const dir=path.dirname(require.resolve("playwright-core/package.json"));const rev=require(path.join(dir,"browsers.json")).browsers.find(b=>b.name==="ffmpeg").revision;const dst=path.join(os.homedir(),".cache/ms-playwright","ffmpeg-"+rev);fs.mkdirSync(dst,{recursive:true});fs.symlinkSync("/usr/bin/ffmpeg",path.join(dst,"ffmpeg-linux"));'
+      - run: node labs/forge-zero/scripts/verify-rc1131-slip.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1130-relief-audit
-          path: captures-nextgen/rc1130/
+          name: rc1131-slip
+          path: captures-nextgen/rc1131/
           retention-days: 7

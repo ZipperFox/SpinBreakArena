@@ -261,7 +261,7 @@ function makeEngine(tops,parts,callbacks){
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
   callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y});return true;
  }
- function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+ function skill(r,p,aim=null){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
@@ -284,8 +284,20 @@ function makeEngine(tops,parts,callbacks){
    case 'vortex':near(4.2,q=>{const a=p.body.translation(),b=q.body.translation(),[nx,nz]=norm(a.x-b.x,a.z-b.z);q.body.applyImpulse(V(nx*2*q.body.mass(),.1,nz*2*q.body.mass()),true);});break;
    case 'nova':near(3.8,q=>burst(r,q,p,7,1.9));break;
   }
+  // RC1.131 opt-in private 2D: one additive planar impulse, only on
+  // authoritative real horizontal blast push. No new contact, lift or timer.
+  let blastSlip=null;
+  if(r.blastSlipTrial===true&&r.chaos===false&&smashScope(r,p)&&
+     Number.isInteger(aim)&&aim>=0&&aim<8&&
+     blastHeat?.pushed.some(q=>Math.hypot(q.dv[0],q.dv[2])>.01)){
+   const v=p.body.linvel(),pos=p.body.translation(),a=aim*Math.PI/4,m=p.body.mass();
+   const dx=2.8*Math.cos(a),dz=2.8*Math.sin(a);
+   p.body.applyImpulse(V(dx*m,0,dz*m),true);
+   const w=p.body.linvel();
+   blastSlip={aim,at:r.age,x:pos.x,z:pos.z,before:[v.x,v.y,v.z],after:[w.x,w.y,w.z],dv:[w.x-v.x,w.y-v.y,w.z-v.z]};
+  }
   p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
-  callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0,blastHeat?{x:blastHeat.x,y:blastHeat.y,blastHeat}:{});return true;
+  callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0,blastHeat?{x:blastHeat.x,y:blastHeat.y,blastHeat,...(blastSlip?{blastSlip}:{})}:{});return true;
  }
  // A floor manifold on the chassis/core, not tip contact or pose alone, is
  // required. A small separation tolerance accommodates discrete solver steps.

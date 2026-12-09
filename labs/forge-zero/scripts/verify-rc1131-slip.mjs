@@ -1,12 +1,12 @@
 import {chromium} from 'playwright';
 import fs from 'node:fs/promises';import {spawn} from 'node:child_process';import assert from 'node:assert/strict';
-const out='captures-nextgen/rc1130',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const out='captures-nextgen/rc1131',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 await fs.mkdir(out,{recursive:true});
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31996',HOST:'127.0.0.1'},stdio:'inherit'});
-let browser,ctx;const report={rounds:[],errors:[],rule:'Four prespecified same-room normal UI rounds J/no-J/J/no-J. One first clearly approaching cue each, coarse rendered screen center bins in half rotor diameters, sampled at 250ms. Not human/pixel vision, no seed, no hidden physics or elapsed-time trigger, no reroll. Authority data analyzed only after each round.'};
+let browser,ctx;const report={rounds:[],errors:[],rule:'Four prespecified same-room ordinary UI A/B/A/B. Same first clear approach and coarse cardinal direction away from opponent for both, single direction+J chord. No seed, hidden physics, time trigger or reroll. Automated screen projection proxy, not human play. Authority analyzed afterward.'};
 try{
- let healthy=false;for(let i=0;i<120;i++){try{healthy=(await(await fetch(url+'/health')).json()).version==='11.0-rc1.127';if(healthy)break;}catch{}await sleep(100);}assert(healthy);
- browser=await chromium.launch({headless:true,args:['--disable-webgl']});
+ let healthy=false;for(let i=0;i<120;i++){try{healthy=(await(await fetch(url+'/health')).json()).version==='11.0-rc1.131';if(healthy)break;}catch{}await sleep(100);}assert(healthy);
+ browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--disable-webgl']});
  ctx=await browser.newContext({viewport:{width:1280,height:800},recordVideo:{dir:out,size:{width:1280,height:800}}});
  await ctx.addInitScript(()=>{localStorage.setItem('spinbreak-graphics-quality','low');localStorage.setItem('spinbreak-portrait-hint-v2','1');});
  const p=await ctx.newPage(),wire=[],sent=[];
@@ -19,7 +19,7 @@ try{
  await p.locator('.workshop-fold summary').click();await p.selectOption('#bladeSelect','phoenix');await p.selectOption('#ratchetSelect','wide7');await p.selectOption('#bitSelect','taper');await p.selectOption('#coreSelect','alloy');await p.locator('.workshop-fold summary').click();
  await p.locator('#duelExchange').setChecked(false);await p.locator('#launchObserve').setChecked(false);
  report.defaultOff=!await p.locator('#shortScoreMode').isChecked();
- await p.locator('#shortScoreMode').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.shortMode);
+ await p.locator('#shortScoreMode').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.shortMode);report.trialDefaultOff=!await p.locator('#blastSlipTrial').isChecked();assert(report.trialDefaultOff);
  await p.evaluate(()=>{
   const c=window.SPINBREAK_CUES,draw=c.draw.bind(c);window.__jqa={frames:[],last:null,sounds:[],shots:{}};
   const a=window.SPINBREAK_FORGE_AUDIO,play=a.play.bind(a);a.play=(kind,d)=>{const ok=play(kind,d);window.__jqa.sounds.push({kind,d,ok});return ok;};
@@ -35,9 +35,9 @@ try{
  });
  await tap('#dynamicOverlayBtn');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');
  const code=(await read()).room.code;let firstLoad;
- for(const [index,kind] of ['J','no-J','J','no-J'].entries()){
+ for(const [index,kind] of ['A','B','A','B'].entries()){
   const meta=await read(),round=meta.room.round,own=meta.ownId;assert.equal(meta.room.code,code);
-  const startSent=sent.length;let decision=null,prev=null;const samples=[];
+  assert.equal(meta.room.blastSlipTrial,kind==='B');const startSent=sent.length;let decision=null,prev=null;const samples=[];
   // Only painted centres and apparent rotor diameter (not world coordinates,
   // timers, velocities, hidden skill range or server state) enter the decision.
   for(let i=0;i<280&&!wire.some(x=>x.t==='result'&&x.round===round);i++){
@@ -52,8 +52,13 @@ try{
     samples.push({visibleTime:f.time,gap,previousGap,botApproach,approaching:!!approaching,ready:!f.disabled});
     if(!decision&&approaching&&!f.disabled){
      // Record authority timestamp only AFTER deciding, not to trigger input.
-     decision={...f,gap,previousGap,botApproach,authorityAt:wire.filter(x=>x.t==='tick'&&x.round===round).at(-1)?.time??null};
-     if(kind==='J')await p.keyboard.press('j');
+     const dx=f.A.x-f.B.x,dy=f.A.y-f.B.y;
+     // Four coarse cardinal choices, same rule in A and B. No angle
+     // optimization, predicted collision or trajectory search.
+     const key=Math.abs(dx)>=Math.abs(dy)?(dx>=0?'ArrowRight':'ArrowLeft'):(dy>=0?'ArrowDown':'ArrowUp');
+     const aim={ArrowRight:0,ArrowDown:2,ArrowLeft:4,ArrowUp:6}[key];
+     decision={...f,gap,previousGap,botApproach,key,aim,authorityAt:wire.filter(x=>x.t==='tick'&&x.round===round).at(-1)?.time??null};
+     await p.keyboard.down(key);await p.keyboard.press('j');await p.keyboard.up(key);
     }
     prev=f;
    }else prev=null;
@@ -65,8 +70,8 @@ try{
   if(!firstLoad)firstLoad=load;else assert.deepEqual(load,firstLoad,'same room rival and build');
   const skill=events.find(e=>e.kind==='skill'&&e.id===own),inputs=sent.slice(startSent).filter(x=>x.t==='input'),view=await p.evaluate(round=>({frames:window.__jqa.frames.filter(x=>x.round===round),sounds:window.__jqa.sounds.filter(x=>x.d?.round===round)}),round);
   const shot=await p.evaluate(r=>window.__jqa.shots[r]||null,round);if(shot)await fs.writeFile(out+'/'+kind+'-'+round+'-range.png',Buffer.from(shot.split(',')[1],'base64'));const row={kind,round,code,own,load,decision,samples,inputs,skill,events,ticks,view,result};report.rounds.push(row);
-  console.log('RC1130_ROOM '+JSON.stringify({kind,round,load,decision,inputs,skill,outcome:result.shortScore?.outcome||result.results,heatFrames:view.frames.filter(x=>x.heat).length,ordinaryHits:events.filter(e=>e.kind==='hit').length}));
-  if(index<3){await tap('#dynamicOverlayBtn');await wait(r=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.round>r,round);}
+  console.log('RC1131_ROOM '+JSON.stringify({kind,round,load,decision,inputs,skill,outcome:result.shortScore?.outcome||result.results,heatFrames:view.frames.filter(x=>x.heat).length,ordinaryHits:events.filter(e=>e.kind==='hit').length}));
+  if(index<3){await tap('#duelAlternate');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');const next=index%2===0;await p.locator('#blastSlipTrial').setChecked(next);await wait(v=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.blastSlipTrial===v,next);await tap('#dynamicOverlayBtn');await wait(r=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.round>r&&window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing',round);}
  }
  const checks=report.rounds.map(r=>{
   const t0=r.skill?.at??r.decision?.authorityAt??null,push=r.skill?.blastHeat?.pushed?.find(q=>q.id!==r.own)||null;
@@ -93,13 +98,16 @@ try{
    else run=null;
   }
   const window=runs.map(x=>({...x,duration:+(x.end-x.start).toFixed(3)}));
+  const slip=r.skill?.blastSlip||null,aim=r.decision?.aim,axis=Number.isInteger(aim)?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:null;
+  const advance=dt=>{const p=atDelta(dt);return p&&pre&&axis?(p.own[0]-pre.own[0])*axis[0]+(p.own[1]-pre.own[1])*axis[1]:null;};
   const nextBotCharge=t0===null?null:r.events.find(e=>e.kind==='charge'&&e.id!==r.own&&e.at>=t0);
   const priorBotCharge=t0===null?null:r.events.filter(e=>e.kind==='charge'&&e.id!==r.own&&e.at<=t0).at(-1)||null;
-  return {kind:r.kind,round:r.round,decision:r.decision?{visibleTime:r.decision.time,authorityAt:r.decision.authorityAt,gap:r.decision.gap,previousGap:r.decision.previousGap,botApproach:r.decision.botApproach}:null,load:r.load,inputs:r.inputs,skillAt:r.skill?.at??null,push,pre,after025:atDelta(.25),after05:atDelta(.5),after1:atDelta(1),after2:atDelta(2),after3:atDelta(3),nextHit:next?{at:next.at,delay:+(next.at-t0).toFixed(3),force:next.force,impactTier:next.impactTier}:null,priorHit:beforeHits.at(-1)?.at??null,priorBotCharge:priorBotCharge?.at??null,nextBotCharge:nextBotCharge?.at??null,ko:ko?{at:ko.at,id:ko.id,reason:ko.reason,gateConfirmed:ko.gateConfirmed}:null,observationEnd:all.at(-1)?.at??null,spaceWindows:window,traceFrames:r.view.frames.filter(f=>f.trace.length).length,outcome:r.result.shortScore?.outcome||r.result.results,allPairHits:r.events.filter(pair).map(e=>({at:e.at,force:e.force,impactTier:e.impactTier})),textOff:r.view.frames.every(f=>!f.text)};
+  return {kind:r.kind,round:r.round,decision:r.decision?{visibleTime:r.decision.time,authorityAt:r.decision.authorityAt,gap:r.decision.gap,previousGap:r.decision.previousGap,botApproach:r.decision.botApproach,key:r.decision.key,aim:r.decision.aim}:null,load:r.load,inputs:r.inputs,skillAt:r.skill?.at??null,push,slip,chosenAdvance025:advance(.25),chosenAdvance05:advance(.5),chosenAdvance1:advance(1),pre,after025:atDelta(.25),after05:atDelta(.5),after1:atDelta(1),after2:atDelta(2),after3:atDelta(3),nextHit:next?{at:next.at,delay:+(next.at-t0).toFixed(3),force:next.force,impactTier:next.impactTier}:null,priorHit:beforeHits.at(-1)?.at??null,priorBotCharge:priorBotCharge?.at??null,nextBotCharge:nextBotCharge?.at??null,ko:ko?{at:ko.at,id:ko.id,reason:ko.reason,gateConfirmed:ko.gateConfirmed}:null,observationEnd:all.at(-1)?.at??null,spaceWindows:window,traceFrames:r.view.frames.filter(f=>f.trace.length).length,outcome:r.result.shortScore?.outcome||r.result.results,allPairHits:r.events.filter(pair).map(e=>({at:e.at,force:e.force,impactTier:e.impactTier})),textOff:r.view.frames.every(f=>!f.text)};
  });
- report.checks=checks;console.log('RC1130_SUMMARY '+JSON.stringify({checks,errors:report.errors,defaultOff:report.defaultOff}));
- assert(report.rounds.length===4&&report.defaultOff&&report.errors.length===0);
- assert(checks.every(x=>x.inputs.filter(i=>i.burst).length<=(x.kind==='J'?1:0)&&!x.inputs.some(i=>i.counter||i.charge)&&x.textOff));
- console.log('RC1130_AUDIT_COMPLETE');
+ report.checks=checks;console.log('RC1131_SUMMARY '+JSON.stringify({checks,errors:report.errors,defaultOff:report.defaultOff}));
+ assert(report.rounds.length===4&&report.defaultOff&&report.trialDefaultOff&&report.errors.length===0);
+ assert(checks.every(x=>x.inputs.filter(i=>i.burst).length<=1&&!x.inputs.some(i=>i.counter||i.charge)&&x.textOff));
+ assert(checks.every(x=>!x.slip||x.kind==='B'&&x.push&&x.slip.aim===x.decision.aim&&Math.abs(Math.hypot(x.slip.dv[0],x.slip.dv[2])-2.8)<.001&&Math.abs(x.slip.dv[1])<.001));
+ console.log('RC1131_AUDIT_COMPLETE');
  const v=p.video();await ctx.close();ctx=null;if(v)await v.saveAs(out+'/uncut.webm');
 }finally{await fs.writeFile(out+'/results.json',JSON.stringify(report,null,2));await ctx?.close();await browser?.close();server.kill();}
