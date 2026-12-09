@@ -174,7 +174,7 @@ function makeEngine(tops,parts,callbacks){
    const launchState=launchPending?{v:body.linvel(),w:body.angvel()}:null;
    if(launchPending){body.setEnabled(false);}
    return {...p,...(arcade&&p.bot?{arcadeOpening:{ended:false,steps:0}}:{}),launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
-      supportColliders:contacts.slice(0,-1),tipCollider:tip,posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
+      supportColliders:contacts.slice(0,-1),tipCollider:tip,tipRadius,posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,fortressArmed:false,fortressUsed:false,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
@@ -268,7 +268,10 @@ function makeEngine(tops,parts,callbacks){
  // recovery impulse or a new attack. No target or input angle is read.
  function breakScope(r,p){return r.breakLineTrial===true&&r.chaos===false&&fortressScope(r,p);}
  function tipGrounded(r,p){
-  if(!p.tipCollider||quatAxis(p.body.rotation()).y<.65||Math.abs(p.body.linvel().y)>.45)return false;
+  const pos=p.body.translation(),axis=quatAxis(p.body.rotation());
+  // A cached solver manifold alone is insufficient after a body lifts.
+  // Current tip sphere bottom versus the actual floor top (-.02 m).
+  if(!p.tipCollider||axis.y<.65||Math.abs(p.body.linvel().y)>.45||pos.y-.25*axis.y-p.tipRadius>-.02+.012)return false;
   let contact=false;r.physics.world.contactPair(p.tipCollider,r.physics.floor,m=>{
    for(let i=0;i<m.numSolverContacts();i++)if(m.solverContactDist(i)<=.012)contact=true;
   });return contact;
