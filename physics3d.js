@@ -261,6 +261,9 @@ function makeEngine(tops,parts,callbacks){
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
   callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y});return true;
  }
+ // Only the player's existing Behemoth skill in the private 2D short duel.
+ function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
+ function fortressReady(r,p){return fortressScope(r,p)&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressUntil>r.age;}
  function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
@@ -276,7 +279,7 @@ function makeEngine(tops,parts,callbacks){
    });break;
    case 'dash':case 'speed':p.boostUntil=r.age+3;charge(r,p,p.input.targetId);p.chargeCd=Math.min(p.chargeCd,2.3);break;
    case 'blade':p.bladeUntil=r.age+4.2;break;
-   case 'fortress':case 'heal':p.fortressUntil=r.age+5.5;p.body.setAngvel(V(0,Math.max(55,p.body.angvel().y),0),true);break;
+   case 'fortress':case 'heal':p.fortressUntil=r.age+(fortressScope(r,p)?2:5.5);p.body.setAngvel(V(0,Math.max(55,p.body.angvel().y),0),true);break;
    case 'ice':near(3.5,q=>{q.slowUntil=r.age+2.6;burst(r,q,p,4,.4);});break;
    case 'quake':near(3.6,q=>{burst(r,q,p,8,2.7);q.stunUntil=r.age+.35;});break;
    case 'phase':p.phaseUntil=r.age+1.25;p.boostUntil=r.age+2;break;
@@ -550,8 +553,25 @@ function makeEngine(tops,parts,callbacks){
      const loss=clamp(rel*.20+(charged?3.0:0)+impulse*.0002,.6,9.0);
      a.spinEnergy=Math.max(0,a.spinEnergy-loss*stats(a).drain);
      b.spinEnergy=Math.max(0,b.spinEnergy-loss*stats(b).drain);
-     const amount=Math.round(rel*40),heavy=amount>=160,telemetry=contactTelemetry(),spinSmash=SMASH.contact(a,b,r.age,normal,before,otherBefore,telemetry,heavy,parrier);
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:telemetry,...(stanceHit?{recoilStance:stanceHit}:{}),...(spinSmash?{spinSmash}:{})});
+     const amount=Math.round(rel*40),heavy=amount>=160,originalTelemetry=contactTelemetry(),spinSmash=SMASH.contact(a,b,r.age,normal,before,otherBefore,originalTelemetry,heavy,parrier);
+     // After the ordinary collision response and original smash qualification.
+     // Retain the opposing body's impulse, hit damage, torque and all K logic.
+     // A true opposing contact with actual positive outward recoil consumes J.
+     let fortressHit=null;
+     const tank=!parrier&&[a,b].find(p=>fortressReady(r,p));
+     if(tank){
+      const sign=tank===a?-1:1,nx=normal[0]*sign,nz=normal[1]*sign;
+      const v=tank.body.linvel(),pre=tank===a?before:otherBefore;
+      const raw=v.x*nx+v.z*nz,prior=pre.x*nx+pre.z*nz;
+      const trim=.5*Math.min(Math.max(0,raw),Math.max(0,raw-prior));
+      if(trim>.05){
+       const m=tank.body.mass();tank.body.applyImpulse(V(-nx*trim*m,0,-nz*trim*m),true);
+       const w=tank.body.linvel();tank.fortressUntil=r.age;
+       fortressHit={owner:tank.id,attacker:(tank===a?b:a).id,normal:[nx,nz],rawRetreat:raw,priorRetreat:prior,trim,retreat:w.x*nx+w.z*nz,rawVelocity:[v.x,v.y,v.z],afterVelocity:[w.x,w.y,w.z]};
+      }
+     }
+     const telemetry=fortressHit?contactTelemetry():originalTelemetry;
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:telemetry,...(stanceHit?{recoilStance:stanceHit}:{}),...(fortressHit?{fortressHit}:{}),...(spinSmash?{spinSmash}:{})});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
@@ -727,7 +747,7 @@ function makeEngine(tops,parts,callbacks){
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
-    ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
+    ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?fortressReady(r,p):p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
