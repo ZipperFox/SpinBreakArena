@@ -398,11 +398,33 @@ function acceptFortressHit(m){
 function drawFortressHit(visual){
  const h=fortressMark;if(!room?.shortMode||!h||h.key!==room.code+':'+room.round||!Number.isFinite(visual?.time))return null;
  const age=visual.time-h.at;if(age<-.005||age>=.36)return null;
- const a=Math.max(0,age),alpha=1-a/.36;
- ctx.save();ctx.translate(CX+h.x,CY+h.y);ctx.rotate(Math.atan2(h.normal[1],h.normal[0]));ctx.globalAlpha=alpha;
- // Two halves of one broken steel latch, at the real contact point.
- for(const side of [-1,1]){ctx.save();ctx.scale(1,side);ctx.translate(0,3+a*24);ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(3,3);ctx.lineTo(4,13);ctx.lineTo(-4,19);ctx.lineTo(-8,11);ctx.closePath();ctx.fillStyle='#456579';ctx.fill();ctx.beginPath();ctx.moveTo(1,4);ctx.lineTo(1,12);ctx.lineTo(-4,17);ctx.strokeStyle='#e0f3ff';ctx.lineWidth=3;ctx.stroke();ctx.restore();}
- ctx.restore();return {seq:h.seq,owner:h.owner,age:a,x:h.x,y:h.y};
+ const a=Math.max(0,age),phase=a<.13?'fold':'scar',alpha=a<.28?1:Math.max(0,(.36-a)/.08);
+ // Anchor to the authoritative contact, never to a moving rotor. The normal
+ // points from the attacker toward the defender. Draw below rotor bodies.
+ ctx.save();
+ // Preserve the north/south exit mouths, even if the contact is beside one.
+ ctx.beginPath();ctx.rect(0,0,W,H);ctx.rect(CX-52,CY-300,104,84);ctx.rect(CX-52,CY+216,104,84);ctx.clip('evenodd');
+ ctx.translate(CX+h.x,CY+h.y);ctx.rotate(Math.atan2(h.normal[1],h.normal[0]));
+ ctx.globalAlpha=alpha;ctx.lineJoin='miter';ctx.lineCap='butt';
+ if(phase==='fold'){
+  // A hard, paired steel fold: bright leading edge facing the blow, dark
+  // backing on the defender side. No glow, particles, or expanding ring.
+  for(const side of [-1,1]){
+   ctx.save();ctx.scale(1,side);
+   ctx.beginPath();ctx.moveTo(-9,24);ctx.lineTo(2,17);ctx.lineTo(7,9);ctx.lineTo(3,3);ctx.lineTo(-3,5);ctx.lineTo(-1,10);ctx.lineTo(-6,15);ctx.lineTo(-13,20);ctx.closePath();
+   ctx.fillStyle='#52758a';ctx.fill();ctx.strokeStyle='#152630';ctx.lineWidth=2.6;ctx.stroke();
+   ctx.beginPath();ctx.moveTo(-12,21);ctx.lineTo(-4,15);ctx.lineTo(2,9);ctx.lineTo(-2,5);ctx.strokeStyle='#edfaff';ctx.lineWidth=3.2;ctx.stroke();ctx.restore();
+  }
+ }else{
+  // Same fixed contact point and direction; one short, sharply bent scrape.
+  // Hold the contrast, then disappear without sliding after either fighter.
+  ctx.beginPath();ctx.moveTo(-9,-23);ctx.lineTo(1,-15);ctx.lineTo(5,-6);ctx.lineTo(5,6);ctx.lineTo(1,15);ctx.lineTo(-9,23);
+  ctx.strokeStyle='#172a36';ctx.lineWidth=7;ctx.stroke();
+  ctx.strokeStyle='#779aaf';ctx.lineWidth=4.2;ctx.stroke();
+  ctx.translate(-1.6,0);ctx.strokeStyle='#e7f8ff';ctx.lineWidth=2.2;
+  ctx.beginPath();ctx.moveTo(-9,-22);ctx.lineTo(1,-14);ctx.lineTo(5,-6);ctx.lineTo(5,6);ctx.lineTo(1,14);ctx.lineTo(-9,22);ctx.stroke();
+ }
+ ctx.restore();return {seq:h.seq,owner:h.owner,age:a,x:h.x,y:h.y,phase};
 }
 function handleEvent(m){acceptFortressHit(m);if(room?.shortMode&&m.shortGate&&m.gateConfirmed===true){shortGatePaint=null;}if(room?.shortMode&&m.scoreAward){shortVisible={...shortVisible,[m.scoreAward.id]:m.scoreAward.points};syncShortScore();}witnessDuel(m);window.dispatchEvent(new CustomEvent('spinbreak-impact',{detail:m}));if(m.kind==='duel_windup'){playEffect('duel_windup',m);return;}if(m.kind==='rail_exit'){if(m.id===ownId&&room?.arena==='colosseum'&&!room.practice&&m.railExit===true)playEffect('rail_exit',m);return;}log(m.msg);if(m.kind==='start'){gameOverShown=false;banner('LET IT RIP!');hideOverlay();playEffect('start',m);return;}const f=latest?.fighters?.find(x=>x.id===m.id);if((f||Number.isFinite(m.x))&&!['colosseum','vortex'].includes(room?.arena)){const t=getTop(f?.top);const fx=m.x??f?.x,fy=m.y??f?.y;spawnBurst(fx,fy,t?.color||'#ff8749',m.kind==='skill'?45:m.kind==='charge'?42:m.kind==='hit'?34:20,m.kind==='hit'?Math.max(100,m.amount*.9):120);shockwaves.push({x:fx,y:fy,r:10,life:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,max:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,c:t?.color||'#ffaa55'});}if(m.kind==='anomaly_warning'){notify(m.msg);banner('ARENA WARNING!');playEffect('warning',m);return;}if(m.kind==='anomaly_start'){notify(m.msg);banner('ARENA CHAOS!');shake=8;playEffect('anomaly',m);return;}if(m.kind==='anomaly_end'){notify(m.msg);return;}if(m.kind==='counter_ready'&&room?.shortMode){playEffect('counter_ready',m);return;}if(m.kind==='counter_success'){if(!window.SPINBREAK_CUES?.feedback?.(m.seq)?.deferCounterSound){banner('PERFECT COUNTER!');if(!['colosseum','vortex'].includes(room?.arena))shake=12;playEffect('counter',m);}}if(m.kind==='precision'){banner('強力碰撞');}if(m.kind==='skill'){notify(m.msg);banner('BURST!!');if(!['colosseum','vortex'].includes(room?.arena)){shake=6;flash=.2;}playEffect('skill',m);acceptBlastHeat(m);}else if(m.kind==='charge'){if(room?.arena!=='vortex'||combatText)banner(m.spinSmash?'爆旋重擊！':'EXTREME CHARGE!');if(!['colosseum','vortex'].includes(room?.arena)){shake=10;flash=.2;}playEffect('charge',m);}else if(m.kind==='ko'){if(m.id===ownId){notify(`你的陀螺已淘汰：${m.msg}`);banner('你已淘汰');}else{notify(m.msg);banner(m.msg.includes('場外')?'RING OUT!':'SPIN FINISH!');}if(!['colosseum','vortex'].includes(room?.arena)){shake=15;flash=.5;}playEffect('ko',m);}else if(m.kind==='hit'){if(m.impactTier==='heavy'&&(room?.arena!=='vortex'||combatText)){banner(m.critical?'強力碰撞！':'重擊！');}playEffect('hit',m);}else if(m.kind==='wall'){if(m.impactTier==='heavy'&&!['colosseum','vortex'].includes(room?.arena))shake=Math.max(shake,5);playEffect('wall',m);}else if(m.kind==='rail'){notify('外圈通道 · 加速準備！');if(!['colosseum','vortex'].includes(room?.arena)){shake=7;playEffect('skill');}else if(room.practice)playEffect('skill');}else if(m.kind==='return'){banner('RAIL RETURN!');if(!['colosseum','vortex'].includes(room?.arena))shake=9;playEffect('charge',m);}}
 function showResults(results){
