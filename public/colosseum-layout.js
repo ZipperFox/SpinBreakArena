@@ -59,5 +59,29 @@
  const crossingColors={groove:'#151e23',edge:'#9aa9ab'};
  function crossingVisible(r){return false;} // RC1.104: no timing gates or special floor hints.
  function drawCrossing2D(ctx){ctx.save();ctx.scale(40,40);ctx.lineCap='butt';for(const l of crossingLines){ctx.beginPath();ctx.moveTo(...l.a);ctx.lineTo(...l.b);ctx.strokeStyle=crossingColors.groove;ctx.lineWidth=.145;ctx.stroke();ctx.strokeStyle=crossingColors.edge;ctx.lineWidth=.060;ctx.stroke();}ctx.restore();}
- return {shapes,colors,draw2D,crossingLines,crossingColors,crossingVisible,drawCrossing2D};
+ // Gate score is a confirmed server outcome, not a proximity or collision cue.
+ function gateScoreReceipt(room,visual,event){
+  const g=room?.shortGate,o=room?.shortScore?.outcome,e=event;
+  if(!room?.shortMode||room.arena!=='colosseum'||room.status!=='results'||room.practice||room.players?.length!==1||room.bots!==1||o?.reason!=='gate'||o.draw||!g||!e||e.kind!=='ko'||e.reason!=='擊出場外'||e.gateConfirmed!==true||e.round!==room.round||g.round!==room.round||g.seq!==e.seq||g.id!==e.id||o.winnerId!==e.lastContact?.otherId||o.winnerId===e.id||!o.winnerId||e.shortGate?.seq!==g.seq)return null;
+  if(![g.x,g.y,g.at].every(Number.isFinite)||Math.abs(g.x)>=50||Math.abs(g.y)<=255.2||g.side!==(g.y>0?'south':'north')||visual?.round!==room.round||!Number.isFinite(visual.time)||visual.time<g.at-.005)return null;
+  const actor=visual.fighters?.find(f=>f.id===g.id);
+  if(!actor||actor.alive||!Number.isFinite(actor.y)||!Number.isFinite(actor.x)||Math.abs(actor.x)>=50||Math.abs(actor.y)<=255.2||Math.sign(actor.y)!==Math.sign(g.y))return null;
+  return {seq:g.seq,side:g.side,sign:Math.sign(g.y),id:g.id,winner:o.winnerId,at:g.at};
+ }
+ // Reuse the existing two machined gate shoulders. In the 2D base layer
+ // only their inlay is emissive; the open throat stays empty.
+ function drawGateScore2D(ctx,sign,age){
+  if(Math.abs(sign)!==1||!Number.isFinite(age)||age<0||age>=620)return null;
+  const stage=age<250?1:2,from=stage===1?5.51:6.04,to=stage===1?5.96:6.49;
+  const x=z=>1.17+(z-5.46)*.205;
+  ctx.save();ctx.scale(40,40);
+  for(const side of [-1,1]){
+   ctx.beginPath();const pts=[[x(from),from],[x(from)+.16,from-.035],[x(to)+.16,to-.035],[x(to),to]];
+   pts.forEach(([a,z],i)=>i?ctx.lineTo(side*a,sign*z):ctx.moveTo(side*a,sign*z));ctx.closePath();
+   ctx.globalAlpha=stage===1?1:Math.min(1,(620-age)/110);ctx.fillStyle='#fff0b1';ctx.fill();ctx.strokeStyle='#513b21';ctx.lineWidth=.045;ctx.stroke();
+   ctx.beginPath();ctx.moveTo(side*(x(from)+.045),sign*(from+.04));ctx.lineTo(side*(x(to)+.045),sign*(to-.04));ctx.strokeStyle='#fffdf1';ctx.lineWidth=.045;ctx.stroke();
+  }
+  ctx.restore();return {stage,segments:2,sign,from,to};
+ }
+ return {shapes,colors,draw2D,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
 });

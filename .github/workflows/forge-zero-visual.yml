@@ -344,10 +344,10 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1141-timeline:
+  rc1142-gate-score:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -355,11 +355,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Only presentation changes
+      - name: Scene and sound only
         run: |
-          git diff --exit-code f8de16c2f6dedd13e5e856def582c3d54595a34a HEAD -- . ':!public/client.js' ':!public/sync.js' ':!test_rc1141_timeline.cjs' ':!labs/forge-zero/scripts/verify-rc1141-timeline.mjs' ':!.github/workflows/forge-zero-visual.yml'
-          git show 096f8da5f47db3fe8d0caf53c099dbe0f9c6a194:public/sync.js | cmp - public/sync.js
+          git diff --exit-code fbf03860b0f683467e0a80a6fe890fab280016f5 HEAD -- . ':!public/client.js' ':!public/colosseum-layout.js' ':!public/combat-readability.js' ':!public/forge-audio.mjs' ':!public/audio.js' ':!public/index.html' ':!test_rc1142_gate_score.cjs' ':!labs/forge-zero/scripts/verify-rc1142-gate-score.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check public/client.js
+          node --check public/combat-readability.js
+          node test_rc1142_gate_score.cjs
           node test_rc1141_timeline.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
@@ -371,10 +372,10 @@ jobs:
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
           cd labs/forge-zero
           npx playwright install ffmpeg
-      - run: node labs/forge-zero/scripts/verify-rc1141-timeline.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1142-gate-score.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1141-timeline
-          path: captures-nextgen/rc1141/
+          name: rc1142-gate-score
+          path: captures-nextgen/rc1142/
           retention-days: 7
