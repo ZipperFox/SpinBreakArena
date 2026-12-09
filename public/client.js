@@ -604,7 +604,32 @@ els.btnSound.addEventListener('click',()=>{
 // Canvas rendering system. World: -285 .. 285, centered at (500,H/2).
 const PI=Math.PI,TAU=2*Math.PI;
 let W=1000,H=740,CX=500,CY=370,scale=1,renderLast=performance.now();
-function canvasResize(){const rect=els.stage.getBoundingClientRect();if(!rect.width||!rect.height)return;const dpr=Math.min(window.devicePixelRatio||1,2);const ww=Math.round(rect.width*dpr),hh=Math.round(rect.height*dpr);if(els.stage.width!==ww||els.stage.height!==hh){els.stage.width=ww;els.stage.height=hh;}scale=productDuel()?Math.min(ww/616,hh/580):ww/1000;W=ww/scale;CX=W/2;H=hh/scale;CY=H/2;ctx.setTransform(scale,0,0,scale,0,0);}
+let lastCompetitionCamera=null;
+// The result layout may resize the canvas before the gate event is presented.
+// Preserve the last painted competition framing, in CSS screen coordinates.
+// Do not retain the playing layout, delay results, or touch the light clock.
+function gateCameraFrame(room,prior,paint,job,shown,now,rect,fit,dpr){
+ const key=room?.code+':'+room?.round,g=room?.shortGate,o=room?.shortScore?.outcome;
+ if(!prior||prior.key!==key||!room?.shortMode||room.arena!=='colosseum'||room.practice||room.players?.length!==1||room.bots!==1||room.status!=='results'||o?.reason!=='gate'||o.draw||!o.winnerId||!g||g.round!==room.round||g.id===o.winnerId||!g.seq||!Number.isFinite(g.x)||!Number.isFinite(g.y)||Math.abs(g.x)>=50||Math.abs(g.y)<=255.2||g.side!==(g.y>0?'south':'north')||shown||job?.key!==key||now-job.started>=3500)return null;
+ if(paint?.key===key&&paint.seq===g.seq&&now-paint.wall>=620)return null;
+ const z=Math.min(fit,prior.scale*dpr);
+ // On a smaller result canvas fit the original full arena, never enlarge
+ // it. Otherwise retain the screen-space centre as well as the scale.
+ const x=Math.max(308*z,Math.min(rect.width*dpr-308*z,(prior.x-rect.left)*dpr));
+ const y=Math.max(290*z,Math.min(rect.height*dpr-290*z,(prior.y-rect.top)*dpr));
+ return {scale:z,cx:x/z,cy:y/z};
+}
+function canvasResize(){
+ const rect=els.stage.getBoundingClientRect();if(!rect.width||!rect.height)return;
+ const dpr=Math.min(window.devicePixelRatio||1,2),ww=Math.round(rect.width*dpr),hh=Math.round(rect.height*dpr);
+ if(els.stage.width!==ww||els.stage.height!==hh){els.stage.width=ww;els.stage.height=hh;}
+ const fit=productDuel()?Math.min(ww/616,hh/580):ww/1000,key=room?.code+':'+room?.round,competition=!!room?.shortMode&&productDuel()&&$('cameraMode')?.value==='arena';
+ if(!competition||lastCompetitionCamera?.key!==key)lastCompetitionCamera=null;
+ const held=competition?gateCameraFrame(room,lastCompetitionCamera,shortGatePaint,shortResultJob,gameOverShown,performance.now(),rect,fit,dpr):null;
+ scale=held?.scale??fit;W=ww/scale;H=hh/scale;CX=held?.cx??W/2;CY=held?.cy??H/2;
+ if(competition&&room.status==='playing')lastCompetitionCamera={key,scale:scale/dpr,x:rect.left+CX*scale/dpr,y:rect.top+CY*scale/dpr};
+ ctx.setTransform(scale,0,0,scale,0,0);
+}
 function pathCircle(x,y,r){ctx.beginPath();ctx.arc(x,y,r,0,TAU);}
 function glowCircle(x,y,r,col,blur=14){ctx.save();ctx.shadowColor=col;ctx.shadowBlur=blur;ctx.fillStyle=col;pathCircle(x,y,r);ctx.fill();ctx.restore();}
 function line(x1,y1,x2,y2,color,width=1){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
