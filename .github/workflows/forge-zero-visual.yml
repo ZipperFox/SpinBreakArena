@@ -358,7 +358,7 @@ jobs:
           node --check public/client.js
           node --check physics3d.js
           node --check server.js
-          node test_rc1122_recovery.cjs
+          git diff --exit-code 27cceb062fe24cfb95752944ac3ee585d7591e4e HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1122-recovery.mjs'
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
