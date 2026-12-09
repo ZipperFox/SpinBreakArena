@@ -4,7 +4,6 @@ const ARCADE=require('./short-arcade-opening.cjs');
 const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
-const BLAST_GATE=require('./short-blast-gate.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -19,14 +18,6 @@ const EXIT_IMPACT_WINDOW=1.6;
 const EXIT_MIN_HIT_SPEED=3.5;
 const EXIT_MIN_OUTWARD_SPEED=3.1;
 const gateImpact=(r,p)=>p.lastHitAt>0 && r.age-p.lastHitAt<=EXIT_IMPACT_WINDOW && p.lastHitSpeed>=EXIT_MIN_HIT_SPEED;
-const blastLimits={line:EXIT_CONFIRM_Z,halfWidth:1.25,minSpeed:EXIT_MIN_OUTWARD_SPEED,life:EXIT_IMPACT_WINDOW};
-const blastTrial=r=>r.blastGateTrial===true&&!!r.shortScore&&r.chaos===false&&ARCADE.eligible(r,r.fighters);
-function blastPermit(r,p,pos,v){
- const g=p.blastGate;
- if(!g)return null;
- if(!blastTrial(r)||!p.alive||p.fallen||p.launchPending||p.railTimer>0||!BLAST_GATE.active(g,r.round,r.age,pos,v,blastLimits)){p.blastGate=null;return null;}
- return g;
-}
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const length=(x,z)=>Math.hypot(x,z);
 const norm=(x,z)=>{const v=Math.max(.0001,length(x,z));return [x/v,z/v]};
@@ -203,7 +194,7 @@ function makeEngine(tops,parts,callbacks){
   p.wobble=clamp(Math.acos(clamp(ax.y,-1,1))*100/1.2,0,100);
  }
  function target(r,p,id){return r.fighters.find(f=>f.alive&&!f.launchPending&&f.id!==p.id&&f.id===id)||r.fighters.filter(f=>f.alive&&!f.launchPending&&f.id!==p.id).sort((a,b)=>length(a.x-p.x,a.y-p.y)-length(b.x-p.x,b.y-p.y))[0];}
- function burst(r,p,other,strength,lift=.2){if(!p?.alive)return;if(p.blastGate)p.blastGate=null;const pos=p.body.translation();let dx=pos.x, dz=pos.z;if(other){const from=other.body.translation();dx=pos.x-from.x;dz=pos.z-from.z;}const [nx,nz]=norm(dx,dz);const mass=p.body.mass();
+ function burst(r,p,other,strength,lift=.2){if(!p?.alive)return;const pos=p.body.translation();let dx=pos.x, dz=pos.z;if(other){const from=other.body.translation();dx=pos.x-from.x;dz=pos.z-from.z;}const [nx,nz]=norm(dx,dz);const mass=p.body.mass();
   const impulse=V(nx*strength*mass,lift*mass,nz*strength*mass);
   p.body.applyImpulseAtPoint(impulse,V(pos.x,pos.y+.13,pos.z),true);
   p.impact=.5;
@@ -246,7 +237,6 @@ function makeEngine(tops,parts,callbacks){
   const aligned=alignOnset&&ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p))?ALIGNED_CHARGE.aligned(ownVelocity.x,ownVelocity.z,nx,nz,strength):null;
   if(alignOnset&&!aligned)return false;
   const routeObservation=!p.bot&&!r.practice&&manualArena?{requested:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:shortManual||manual?0:.12,aim:manual?aim:null,mode:shortManual?chosen.mode:manual?'cut':'direct',...(shortManual?{manualDirection:true,heading:{x:nx,z:nz},ownVelocity:{x:ownVelocity.x,z:ownVelocity.z}}:{}),impulse:strength*U,actors:routeSample(r)}:null;
-  if(p.blastGate)p.blastGate=null;
   if(smash){const mass=p.body.mass();p.body.applyImpulse(V(smash.x*mass,mass*.22,smash.z*mass),true);p.spinSmash={at:r.age,nx,nz,requestId:r.shortInput?.requestId??null,used:false,cancelled:null};if(routeObservation)routeObservation.spinSmash={budget:smash.budget*U,deltaV:Math.hypot(smash.x,smash.z)*U,trim:smash.trim*U,forward:smash.forward*U};
   }else if(aligned){
    const mass=p.body.mass();
@@ -283,12 +273,6 @@ function makeEngine(tops,parts,callbacks){
     burst(r,q,p,6.0,1.5);
     const a=q.body.linvel(),dv=[a.x-v.x,a.y-v.y,a.z-v.z];
     if(Math.hypot(...dv)>.01)blastHeat.pushed.push({id:q.id,x,y,dv});
-    // Only player phoenix, only the opted-in short duel, and never replace
-    // a pre-existing collision-based gate qualification.
-    if(blastTrial(r)&&q.bot&&!gateImpact(r,q)){
-     const g=BLAST_GATE.arm(p.id,q.id,r.round,r.age,q.body.translation(),p.body.translation(),v,a,blastLimits);
-     if(g)q.blastGate=g;
-    }
    });break;
    case 'dash':case 'speed':p.boostUntil=r.age+3;charge(r,p,p.input.targetId);p.chargeCd=Math.min(p.chargeCd,2.3);break;
    case 'blade':p.bladeUntil=r.age+4.2;break;
@@ -428,7 +412,6 @@ function makeEngine(tops,parts,callbacks){
   const phy=r.physics;if(phy.trace){phy.trace.step++;traceStage(r,'step-entry',true);}
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    const b=p.body,pos=b.translation(),w=b.angvel(),v=b.linvel(),axis=quatAxis(b.rotation()),st=stats(p);
-   const bg=blastPermit(r,p,pos,v);if(bg){if(bg.sign*pos.z<=EXIT_CONFIRM_Z)bg.previousZ=bg.sign*pos.z;else p.blastGate=null;}
    anomalyImpulse(r,p);
    // Real angular speed, tip friction and angular momentum: extra spin stabilization is an arcade assist.
    const spinSpeed=w.x*axis.x+w.y*axis.y+w.z*axis.z;
@@ -463,7 +446,7 @@ function makeEngine(tops,parts,callbacks){
    // The mouth of each N/S gate has an arcade-style return lip. Passive orbiting,
    // missed charges and gentle side bumps should bend back into the arena; a
    // recent *strong opponent hit* still has a genuine free exit route.
-   if(Math.abs(pos.z)>4.75 && Math.abs(pos.x)<1.45 && !gateImpact(r,p)&&!blastPermit(r,p,pos,v)){
+   if(Math.abs(pos.z)>4.75 && Math.abs(pos.x)<1.45 && !gateImpact(r,p)){
       const sign=pos.z>=0?1:-1,outward=v.z*sign;
       if(outward>0 && Math.abs(pos.z)>5.02){
         const redirect=clamp((outward+2.4)*.165,0,2.6);
@@ -501,7 +484,6 @@ function makeEngine(tops,parts,callbacks){
    const fallingDebris=phy.debrisColliders.has(c.collider1())||phy.debrisColliders.has(c.collider2());
    if(aid&&bid&&aid===bid)return;
    const a=r.fighters.find(p=>p.id===aid),b=r.fighters.find(p=>p.id===bid);
-   if((a?.blastGate||b?.blastGate)&&(c.maxForceMagnitude?.()||0)>=38&&(a&&b||fallingDebris||phy.pillarColliders.has(c.collider1())||phy.pillarColliders.has(c.collider2())||phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2())||phy.railColliders.has(c.collider1())||phy.railColliders.has(c.collider2()))){if(a?.blastGate)a.blastGate=null;if(b?.blastGate)b.blastGate=null;}
    // Preserve solver rebound before any event throttling. No change to
    // existing collision response or contact qualification.
    if(r.shortScore&&(c.maxForceMagnitude?.()||0)>=38){if(c.collider1()!==phy.floor.handle&&c.collider2()!==phy.floor.handle){ARCADE.stop(r,a,'real-contact');ARCADE.stop(r,b,'real-contact');}const barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b||barrier(c.collider1())||barrier(c.collider2())||fallingDebris){LINE.protect(r,a);LINE.protect(r,b);}}
@@ -593,9 +575,6 @@ function makeEngine(tops,parts,callbacks){
   phy.queue.drainCollisionEvents((c1,c2,started)=>{
    if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-collision',step:phy.trace.step,roomAge:r.age,handles:[c1,c2],started});
    if(started)openingContact(r,c1,c2);
-   if(started&&blastTrial(r)){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);
-    if(a&&b&&a!==b||(a||b)&&(barrier(c1)||barrier(c2)))for(const f of r.fighters)if(f.blastGate&&(f.id===a||f.id===b))f.blastGate=null;
-   }
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if((a||b)&&(barrier(c1)||barrier(c2)))SMASH.cancel(r.fighters.find(f=>f.id===(a||b)),'barrier');}
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b&&a!==b||((a||b)&&(barrier(c1)||barrier(c2))))for(const id of [a,b]){const f=r.fighters.find(x=>x.id===id);if(f){const before=preContact.get(id),after=f.body.linvel();if(before&&Math.hypot(after.x-before.x,after.z-before.z)>.35){LINE.protect(r,f);ARCADE.stop(r,f,'real-contact');}}}}
    if(!started||r.arena!=='vortex')return;
@@ -640,15 +619,11 @@ function makeEngine(tops,parts,callbacks){
    if(Math.abs(nowPos.z)>EXIT_CONFIRM_Z && Math.abs(nowPos.x)<1.25){
      const outward=v.z*sign;
      if(phy.trace&&p.id==='P1')callbacks.diagnostic({kind:'gate',step:phy.trace.step,physicalTime:phy.trace.step*TICK,roomAge:r.age,side:sign>0?'south':'north',position:vec(nowPos),velocity:vec(v),outward,lastHitAt:p.lastHitAt,lastHitSpeed:p.lastHitSpeed,lastHitAge:r.age-p.lastHitAt,eligible:gateImpact(r,p),confirmed:gateImpact(r,p)&&outward>EXIT_MIN_OUTWARD_SPEED});
-     const bg=blastPermit(r,p,nowPos,v),realHit=gateImpact(r,p),blastCross=!realHit&&bg&&BLAST_GATE.crossed(bg,r.round,r.age,nowPos,v,blastLimits);
-     if((realHit||blastCross)&&outward>EXIT_MIN_OUTWARD_SPEED){
-       const blastGate=blastCross?{owner:bg.owner,target:p.id,round:bg.round,castAt:bg.at,side:bg.sign>0?'south':'north',delta:bg.delta,priorOutward:bg.prior,castOutward:bg.outward,exitOutward:outward}:null;
-       p.blastGate=null;
-       callbacks.ko(r,p,'擊出場外',{gateConfirmed:true,exitX:nowPos.x*U,exitY:nowPos.z*U,...(blastGate?{blastGate}:{})});
+     if(gateImpact(r,p)&&outward>EXIT_MIN_OUTWARD_SPEED){
+       callbacks.ko(r,p,'擊出場外',{gateConfirmed:true,exitX:nowPos.x*U,exitY:nowPos.z*U});
      }else{
        // Returning from a missed shot is a controlled impact, not teleportation.
        // Keep the rigid body in the lane and reflect only excessive outward speed.
-       if(p.blastGate)p.blastGate=null;
        if(outward>0.0){
          p.body.setLinvel(V(v.x*.85,Math.min(v.y,1.1),-sign*Math.max(3.2,outward*.46)),true);
          if(r.age-(p.lastExitSaveAt??-100)>.8){

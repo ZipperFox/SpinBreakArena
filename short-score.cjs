@@ -8,7 +8,6 @@ function observe(s,e,input){
  if(!s||s.outcome)return;
  const has=id=>Object.hasOwn(s.points,id);
  if(e.kind==='charge'&&has(e.id)){s.charges.set(e.id,{id:e.seq,at:e.at,dx:e.dx,dz:e.dz,requestId:input?.actor===e.id?input.requestId:null,used:false});return;}
- if(e.kind==='ko'&&e.gateConfirmed===true&&has(e.id)&&e.blastGate?.target===e.id&&has(e.blastGate.owner)&&e.blastGate.owner!==e.id){s.gateWinner=e.blastGate.owner;return;}
  if(e.kind==='ko'&&e.gateConfirmed===true&&has(e.id)&&has(e.lastContact?.otherId)&&e.lastContact.otherId!==e.id){s.gateWinner=e.lastContact.otherId;return;}
  if(e.kind!=='hit'||e.counterBy||e.chargedIds?.length!==1||!has(e.id)||!has(e.otherId)||e.id===e.otherId||s.gateWinner||Object.values(s.points).some(n=>n>=GOAL))return;
  const id=e.chargedIds[0],other=id===e.id?e.otherId:id===e.otherId?e.id:null,q=s.charges.get(id);
