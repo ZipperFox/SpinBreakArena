@@ -299,7 +299,7 @@ function syncShortScore(){const el=$('shortScoreBoard'),st=room?.shortScore,on=!
 let shortVisible=null,shortRound=null,shortGatePaint=null,shortGateEvent=null;
 function syncProductDuel(){
  const duel=productDuel(),dock=$('duelRouteDock'),panel=$('launchRoutePanel'),home=$('launchRouteHome'),lobby=duel&&room.status==='lobby';
- document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||dualShort()||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const so=$('shortScoreOption'),sc=$('shortScoreMode');so.hidden=!lobby||room.duelExchange===true||room.launchObserve===true;so.style.display=so.hidden?'none':'';sc.disabled=so.hidden;sc.checked=!!room?.shortMode;const ro=$('shortOpponentOption'),rs=$('shortOpponent');ro.hidden=so.hidden||!room?.shortMode||room.chaos!==false||room.host!==ownId;ro.style.display=ro.hidden?'none':'';rs.disabled=ro.hidden;rs.value=dualShort()?'dual':room?.shortOpponent==='sentinel'?'sentinel':'pursuit';const sr=room?.shortMode&&room.status!=='lobby'?room.code+':'+room.round:null;if(sr!==shortRound){shortGatePaint=null;shortGateEvent=null;shortRound=sr;shortVisible=sr?{...(room.shortScore?.points||{})}:null;}syncShortScore();
+ document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||dualShort()||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const so=$('shortScoreOption'),sc=$('shortScoreMode');so.hidden=!lobby||room.duelExchange===true||room.launchObserve===true;so.style.display=so.hidden?'none':'';sc.disabled=so.hidden;sc.checked=!!room?.shortMode;const ro=$('shortOpponentOption'),rs=$('shortOpponent');ro.hidden=so.hidden||!room?.shortMode||room.chaos!==false||room.host!==ownId;ro.style.display=ro.hidden?'none':'';rs.disabled=ro.hidden;rs.value=dualShort()?'dual':room?.shortOpponent==='sentinel'?'sentinel':'pursuit';const pt=$('pushTraceOption');pt.hidden=ro.hidden||!dualShort();pt.style.display=pt.hidden?'none':'';$('pushTraceTrial').disabled=pt.hidden;const sr=room?.shortMode&&room.status!=='lobby'?room.code+':'+room.round:null;if(sr!==shortRound){shortGatePaint=null;shortGateEvent=null;shortRound=sr;shortVisible=sr?{...(room.shortScore?.points||{})}:null;}syncShortScore();
  if(lobby&&panel.parentNode!==dock)dock.append(panel);
  else if(!lobby&&panel.parentNode===dock)home.after(panel);
  const key=duel?room.code+':'+room.round:null;if(key!==duelWitness.key){duelWitness={key,normal:null,heavy:null,return:null,exit:null};$('duelCause').textContent='';}
@@ -417,6 +417,7 @@ function drawBlastHeat(visual){
 function drawBlastTrace(visual){
  const m=blastHeatMark;
  if(!blastTraceEnabled||!room?.shortMode||!productDuel()||!m||m.key!==room.code+':'+room.round||!Number.isFinite(visual?.time))return [];
+ if(dualShort()&&$('pushTraceTrial').checked&&room.players.find(p=>p.id===ownId)?.top==='phoenix')return drawAnchoredPushTrace(m,visual);
  const age=visual.time-m.at,life=.32;
  if(age<-.005||age>=life)return [];
  const t=Math.max(0,age),alpha=t<.19?1:Math.max(0,(life-t)/(life-.19)),marks=[];
@@ -432,6 +433,30 @@ function drawBlastTrace(visual){
   ctx.beginPath();ctx.moveTo(31,0);ctx.lineTo(39,-2);ctx.lineTo(59,-.5);ctx.lineTo(52,1.8);ctx.lineTo(38,1.7);ctx.closePath();ctx.fillStyle='#c98a43';ctx.fill();
   ctx.beginPath();ctx.moveTo(36,-1.2);ctx.lineTo(54,-.7);ctx.strokeStyle='#f0c27b';ctx.lineWidth=1.2;ctx.stroke();
   ctx.restore();marks.push({seq:m.seq,id:q.id,age:t,heading:[nx,ny],center:{x:p.x,y:p.y},start:28,end:62,alpha,layer:'floor-before-rotors'});
+ }
+ return marks;
+}
+// RC1.149: one floor-local scrape per actual horizontal impulse receipt.
+// Fixed authoritative position, never a predicted path or a body collision.
+// Existing A/B cast front, sounds and all other contact feedback are untouched.
+function drawAnchoredPushTrace(m,visual){
+ const age=visual.time-m.at,life=.26;
+ if(age<-.005||age>=life)return [];
+ const t=Math.max(0,age),u=Math.min(1,t/.105),reach=25+29*(1-(1-u)*(1-u)),alpha=t<.12?1:Math.max(0,(life-t)/(life-.12)),marks=[];
+ for(const q of m.pushed){
+  const len=Math.hypot(q.dv[0],q.dv[2]);
+  if(len<=.01||!visual.fighters?.some(p=>p.id===q.id&&p.bot))continue;
+  const nx=q.dv[0]/len,ny=q.dv[2]/len;
+  ctx.save();ctx.translate(CX+q.x,CY+q.y);ctx.rotate(Math.atan2(ny,nx));ctx.globalAlpha=alpha;
+  // Two thin torn metal edges fan out of the force origin. The part under
+  // the rotor is naturally occluded; no tracking of its later position.
+  for(const sign of [-1,1]){
+   ctx.beginPath();ctx.moveTo(0,sign*1);ctx.lineTo(22,sign*4);ctx.lineTo(reach,sign*9);ctx.lineTo(reach-10,sign*4);ctx.lineTo(22,sign*1.5);ctx.closePath();
+   ctx.fillStyle='#bd7440';ctx.fill();ctx.strokeStyle='#392a22';ctx.lineWidth=1.2;ctx.stroke();
+   ctx.beginPath();ctx.moveTo(22,sign*3);ctx.lineTo(reach-4,sign*7.5);ctx.strokeStyle='#f4d6a5';ctx.lineWidth=1.8;ctx.stroke();
+  }
+  ctx.restore();
+  marks.push({seq:m.seq,id:q.id,age:t,heading:[nx,ny],center:{x:q.x,y:q.y},start:0,end:reach,alpha,layer:'floor-before-rotors',anchored:true});
  }
  return marks;
 }
