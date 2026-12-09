@@ -344,10 +344,10 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1121-restore-baseline:
+  rc1126-j-audit:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -355,10 +355,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify exact RC1.117 runtime restoration
-        run: |
-          git diff --exit-code 0dc23b542d8a26ee74380659ab59d0abb151bc95 HEAD -- . ':!.github/workflows/forge-zero-visual.yml'
-          node --check server.js
-          node --check physics3d.js
-          node --check public/client.js
-          echo RC1121_BASELINE_RESTORED
+      - run: git diff --exit-code 1980719ca3ef20349b055ab1accde034507ab025 HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1126-j.mjs'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-rc1126-j.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1126-j-audit
+          path: captures-nextgen/rc1126/
+          retention-days: 7
