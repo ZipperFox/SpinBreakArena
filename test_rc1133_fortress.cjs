@@ -9,15 +9,15 @@ function run(mod,{top='behemoth',press=true,normal=false,expire=false,wall=false
  const e=mod.makeEngine(TOPS,PARTS,{event:(r,kind,msg,id,amount,extra={})=>{const ev={kind,id,amount,at:r.age,seq:String(++seq),...extra};events.push(ev);SHORT.observe(r.shortScore,ev);if(kind==='hit')contacts.push({ev,actors:r.fighters.map(snap),score:SHORT.publicState(r.shortScore)});},ko:(r,p,reason,obs={})=>{p.alive=false;p.koReason=reason;p.body.setEnabled(false);events.push({kind:'ko',id:p.id,at:r.age,reason,...obs});},finish:r=>{r.status='results';}});
  function snap(p){return {pos:p.body.translation(),v:p.body.linvel(),w:p.body.angvel(),energy:p.spinEnergy,cool:p.cool,hitAt:p.lastHitAt,hitSpeed:p.lastHitSpeed,contact:p.lastContact,alive:p.alive};}
  try{r.fighters=e.create(r,members);r.shortScore=normal?null:SHORT.create(members.map(x=>x.id));const [a,b]=r.fighters;
- const place=()=>{a.body.setTranslation({x:wall?4.6:0,y:.39,z:0},true);a.body.setRotation({x:0,y:0,z:0,w:1},true);a.body.setLinvel({x:wall?8:0,y:0,z:0},true);
- b.body.setTranslation({x:wall?-3:miss?4:1.9,y:.39,z:0},true);b.body.setRotation({x:0,y:0,z:0,w:1},true);b.body.setLinvel({x:wall||miss?0:-8,y:0,z:0},true);
+ const place=()=>{a.body.setTranslation({x:wall?3.3:0,y:.39,z:wall?3.3:0},true);a.body.setRotation({x:0,y:0,z:0,w:1},true);a.body.setLinvel({x:wall?6:0,y:0,z:wall?6:0},true);
+ b.body.setTranslation({x:wall?-3:miss?4:1.9,y:.39,z:wall?-2:0},true);b.body.setRotation({x:0,y:0,z:0,w:1},true);b.body.setLinvel({x:wall||miss?0:-8,y:0,z:0},true);
  // Disable autonomous opening thrust in this fixed physical fixture, not in normal rooms.
  if(b.arcadeOpening)b.arcadeOpening.ended=true;e.snapshot(r);};
  place();const before=r.fighters.map(snap),accepted=press?e.skill(r,a):null,after=r.fighters.map(snap),shieldAtCast=e.snapshot(r).fighters[0].shield;
  if(expire){r.age+=2.1;place();}
  // Run actual collision solver; stop immediately after first qualifying hit
  // for paired comparison. For expiry/miss/wall preserve the relevant window.
- const max=miss?65:wall?20:35;
+ const max=miss?65:wall?30:35;
  for(let i=0;i<max&&r.status==='playing';i++){e.tick(r,1/30);const st=e.snapshot(r);frames.push({at:r.age,actors:r.fighters.map(snap),shield:st.fighters[0].shield});if(contacts.length&&!wall&&!miss)break;}
  const first=contacts[0]||null,afterShield=e.snapshot(r).fighters[0].shield;
  return {top,press,normal,expire,wall,miss,before,after,accepted,shieldAtCast,afterShield,events,contacts,frames,first};
