@@ -344,7 +344,7 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1133-fortress:
+  rc1134-fortress:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -356,14 +356,14 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code 8435b43ab6662caa7fb82108fd0fb870be22eba6 HEAD -- . ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!server.js' ':!test_rc1133_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1133-fortress.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code 232f2f06ef496b2cba619bdc273f38f1ea5db3f6 HEAD -- . ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!server.js' ':!test_rc1134_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1134-fortress.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check physics3d.js
           node --check public/client.js
-          node --check test_rc1133_fortress.cjs
-          node --check labs/forge-zero/scripts/verify-rc1133-fortress.mjs
-          git show 8435b43ab6662caa7fb82108fd0fb870be22eba6:physics3d.js > physics3d.rc1127-test.js
+          node --check test_rc1134_fortress.cjs
+          node --check labs/forge-zero/scripts/verify-rc1134-fortress.mjs
+          git show 232f2f06ef496b2cba619bdc273f38f1ea5db3f6:physics3d.js > physics3d.rc1133-test.js
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node test_rc1133_fortress.cjs
+      - run: node test_rc1134_fortress.cjs
       - run: node test_rc1117_control.cjs
       - run: node test_rc1109_result.cjs
       - run: node scripts/copy-three.js
@@ -375,10 +375,10 @@ jobs:
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
           cd labs/forge-zero
           npx playwright install ffmpeg
-      - run: node labs/forge-zero/scripts/verify-rc1133-fortress.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1134-fortress.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1133-fortress
-          path: captures-nextgen/rc1133/
+          name: rc1134-fortress
+          path: captures-nextgen/rc1134/
           retention-days: 7

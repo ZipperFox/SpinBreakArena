@@ -175,7 +175,7 @@ function makeEngine(tops,parts,callbacks){
    if(launchPending){body.setEnabled(false);}
    return {...p,...(arcade&&p.bot?{arcadeOpening:{ended:false,steps:0}}:{}),launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
       supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
-      chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
+      chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,fortressArmed:false,fortressUsed:false,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
       lastHit:null,lastHitAt:-100,lastHitSpeed:0,lastContact:null,lastImpactAt:-100,chargeCount:0,flightCount:0,score:0};
@@ -263,8 +263,8 @@ function makeEngine(tops,parts,callbacks){
  }
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
- function fortressReady(r,p){return fortressScope(r,p)&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressUntil>r.age;}
- function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+ function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
+ function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
@@ -279,7 +279,7 @@ function makeEngine(tops,parts,callbacks){
    });break;
    case 'dash':case 'speed':p.boostUntil=r.age+3;charge(r,p,p.input.targetId);p.chargeCd=Math.min(p.chargeCd,2.3);break;
    case 'blade':p.bladeUntil=r.age+4.2;break;
-   case 'fortress':case 'heal':p.fortressUntil=r.age+(fortressScope(r,p)?2:5.5);p.body.setAngvel(V(0,Math.max(55,p.body.angvel().y),0),true);break;
+   case 'fortress':case 'heal':if(fortressScope(r,p)){p.fortressArmed=true;p.fortressUsed=true;}else p.fortressUntil=r.age+5.5;p.body.setAngvel(V(0,Math.max(55,p.body.angvel().y),0),true);break;
    case 'ice':near(3.5,q=>{q.slowUntil=r.age+2.6;burst(r,q,p,4,.4);});break;
    case 'quake':near(3.6,q=>{burst(r,q,p,8,2.7);q.stunUntil=r.age+.35;});break;
    case 'phase':p.phaseUntil=r.age+1.25;p.boostUntil=r.age+2;break;
@@ -566,7 +566,7 @@ function makeEngine(tops,parts,callbacks){
       const trim=.5*Math.min(Math.max(0,raw),Math.max(0,raw-prior));
       if(trim>.05){
        const m=tank.body.mass();tank.body.applyImpulse(V(-nx*trim*m,0,-nz*trim*m),true);
-       const w=tank.body.linvel();tank.fortressUntil=r.age;
+       const w=tank.body.linvel();tank.fortressArmed=false;
        fortressHit={owner:tank.id,attacker:(tank===a?b:a).id,normal:[nx,nz],rawRetreat:raw,priorRetreat:prior,trim,retreat:w.x*nx+w.z*nz,rawVelocity:[v.x,v.y,v.z],afterVelocity:[w.x,w.y,w.z]};
       }
      }
@@ -747,7 +747,7 @@ function makeEngine(tops,parts,callbacks){
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
-    ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?fortressReady(r,p):p.fortressUntil>r.age,
+    ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true}:{}),
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }

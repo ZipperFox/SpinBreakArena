@@ -397,12 +397,11 @@ function acceptFortressHit(m){
 }
 function drawFortressHit(visual){
  const h=fortressMark;if(!room?.shortMode||!h||h.key!==room.code+':'+room.round||!Number.isFinite(visual?.time))return null;
- const age=visual.time-h.at;if(age<-.005||age>=.26)return null;
- const a=Math.max(0,age),alpha=1-a/.26;
+ const age=visual.time-h.at;if(age<-.005||age>=.36)return null;
+ const a=Math.max(0,age),alpha=1-a/.36;
  ctx.save();ctx.translate(CX+h.x,CY+h.y);ctx.rotate(Math.atan2(h.normal[1],h.normal[0]));ctx.globalAlpha=alpha;
- // Distinct cool, transverse single steel plate (not the existing radial sparks).
- ctx.beginPath();ctx.moveTo(-4,-19);ctx.lineTo(4,-13);ctx.lineTo(4,13);ctx.lineTo(-4,19);ctx.lineTo(-8,11);ctx.lineTo(-8,-11);ctx.closePath();ctx.fillStyle='#456579';ctx.fill();
- ctx.beginPath();ctx.moveTo(-4,-17);ctx.lineTo(1,-12);ctx.lineTo(1,12);ctx.lineTo(-4,17);ctx.strokeStyle='#e0f3ff';ctx.lineWidth=3;ctx.stroke();
+ // Two halves of one broken steel latch, at the real contact point.
+ for(const side of [-1,1]){ctx.save();ctx.scale(1,side);ctx.translate(0,3+a*24);ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(3,3);ctx.lineTo(4,13);ctx.lineTo(-4,19);ctx.lineTo(-8,11);ctx.closePath();ctx.fillStyle='#456579';ctx.fill();ctx.beginPath();ctx.moveTo(1,4);ctx.lineTo(1,12);ctx.lineTo(-4,17);ctx.strokeStyle='#e0f3ff';ctx.lineWidth=3;ctx.stroke();ctx.restore();}
  ctx.restore();return {seq:h.seq,owner:h.owner,age:a,x:h.x,y:h.y};
 }
 function handleEvent(m){acceptFortressHit(m);if(room?.shortMode&&m.shortGate&&m.gateConfirmed===true){shortGatePaint=null;}if(room?.shortMode&&m.scoreAward){shortVisible={...shortVisible,[m.scoreAward.id]:m.scoreAward.points};syncShortScore();}witnessDuel(m);window.dispatchEvent(new CustomEvent('spinbreak-impact',{detail:m}));if(m.kind==='duel_windup'){playEffect('duel_windup',m);return;}if(m.kind==='rail_exit'){if(m.id===ownId&&room?.arena==='colosseum'&&!room.practice&&m.railExit===true)playEffect('rail_exit',m);return;}log(m.msg);if(m.kind==='start'){gameOverShown=false;banner('LET IT RIP!');hideOverlay();playEffect('start',m);return;}const f=latest?.fighters?.find(x=>x.id===m.id);if((f||Number.isFinite(m.x))&&!['colosseum','vortex'].includes(room?.arena)){const t=getTop(f?.top);const fx=m.x??f?.x,fy=m.y??f?.y;spawnBurst(fx,fy,t?.color||'#ff8749',m.kind==='skill'?45:m.kind==='charge'?42:m.kind==='hit'?34:20,m.kind==='hit'?Math.max(100,m.amount*.9):120);shockwaves.push({x:fx,y:fy,r:10,life:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,max:m.kind==='hit'?.7:m.kind==='skill'?1.2:.5,c:t?.color||'#ffaa55'});}if(m.kind==='anomaly_warning'){notify(m.msg);banner('ARENA WARNING!');playEffect('warning',m);return;}if(m.kind==='anomaly_start'){notify(m.msg);banner('ARENA CHAOS!');shake=8;playEffect('anomaly',m);return;}if(m.kind==='anomaly_end'){notify(m.msg);return;}if(m.kind==='counter_ready'&&room?.shortMode){playEffect('counter_ready',m);return;}if(m.kind==='counter_success'){if(!window.SPINBREAK_CUES?.feedback?.(m.seq)?.deferCounterSound){banner('PERFECT COUNTER!');if(!['colosseum','vortex'].includes(room?.arena))shake=12;playEffect('counter',m);}}if(m.kind==='precision'){banner('強力碰撞');}if(m.kind==='skill'){notify(m.msg);banner('BURST!!');if(!['colosseum','vortex'].includes(room?.arena)){shake=6;flash=.2;}playEffect('skill',m);acceptBlastHeat(m);}else if(m.kind==='charge'){if(room?.arena!=='vortex'||combatText)banner(m.spinSmash?'爆旋重擊！':'EXTREME CHARGE!');if(!['colosseum','vortex'].includes(room?.arena)){shake=10;flash=.2;}playEffect('charge',m);}else if(m.kind==='ko'){if(m.id===ownId){notify(`你的陀螺已淘汰：${m.msg}`);banner('你已淘汰');}else{notify(m.msg);banner(m.msg.includes('場外')?'RING OUT!':'SPIN FINISH!');}if(!['colosseum','vortex'].includes(room?.arena)){shake=15;flash=.5;}playEffect('ko',m);}else if(m.kind==='hit'){if(m.impactTier==='heavy'&&(room?.arena!=='vortex'||combatText)){banner(m.critical?'強力碰撞！':'重擊！');}playEffect('hit',m);}else if(m.kind==='wall'){if(m.impactTier==='heavy'&&!['colosseum','vortex'].includes(room?.arena))shake=Math.max(shake,5);playEffect('wall',m);}else if(m.kind==='rail'){notify('外圈通道 · 加速準備！');if(!['colosseum','vortex'].includes(room?.arena)){shake=7;playEffect('skill');}else if(room.practice)playEffect('skill');}else if(m.kind==='return'){banner('RAIL RETURN!');if(!['colosseum','vortex'].includes(room?.arena))shake=9;playEffect('charge',m);}}
@@ -649,6 +648,12 @@ function drawIdentityPads(r){
  }
  ctx.restore();
 }
+// Four solid mechanical clamps attached to the rotor rim, not a halo.
+function drawFortressLatch(r){
+ ctx.save();
+ for(let i=0;i<4;i++){ctx.save();ctx.rotate(i*TAU/4+Math.PI/4);ctx.beginPath();ctx.moveTo(r-5,-6);ctx.lineTo(r+3,-6);ctx.lineTo(r+5,-3);ctx.lineTo(r+5,3);ctx.lineTo(r+3,6);ctx.lineTo(r-5,6);ctx.closePath();ctx.fillStyle='#35536a';ctx.fill();ctx.strokeStyle='#a6d6ec';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#dcf0f7';ctx.fillRect(r-2,-4,4,8);ctx.restore();}
+ ctx.restore();
+}
 function drawTop(p,t,tm,dt){
  if(p.launchPending)return;
  const ordinary=['colosseum','vortex'].includes(room?.arena),w=ordinary?witnessFor(p,presentationState()?.time):null,identity=rotorIdentity(p,t);
@@ -678,7 +683,10 @@ function drawTop(p,t,tm,dt){
  if(ordinary&&Math.hypot(a[0],a[2])>.20){const sx=-a[0]*8,sy=-a[2]*8;ctx.save();ctx.translate(sx,sy);ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);drawTopBody(0,0,r,'#303c43','#9da9a9',ang,p.build,t.id);ctx.restore();}
  ctx.rotate(lean);ctx.scale(flat,1);ctx.rotate(-lean);
  drawTopBody(0,0,r,a[1]<0?'#485159':col,a[1]<0?'#b9b7a3':acc,ang,p.build,t.id,w,identity);
- if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w,windupVisible:tell,identity:identity?'steel-six-pad':null,paint:p.build?.paint||t.color});
+ const broken=fortressMark?.key===room?.code+':'+room?.round&&fortressMark.owner===p.id&&poseTime>=fortressMark.at-.005;
+ const latch=room?.shortMode&&room.status==='playing'&&p.id===ownId&&p.top==='behemoth'&&p.fortressArmed===true&&!broken;
+ if(latch)drawFortressLatch(r);
+ if(w)spinDrawn.push({id:p.id,top:p.top,posture:p.posture,alive:true,...w,...(p.top==='behemoth'&&p.id===ownId&&room?.shortMode?{fortressLatch:!!latch}:{}),windupVisible:tell,identity:identity?'steel-six-pad':null,paint:p.build?.paint||t.color});
  if(a[1]<0){ctx.fillStyle='#252c30';pathCircle(0,0,8);ctx.fill();ctx.fillStyle='#b9b7a3';pathCircle(0,0,3);ctx.fill();}
  ctx.restore();
  // fighter callout

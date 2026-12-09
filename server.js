@@ -151,13 +151,13 @@ function createRoom(ws, msg, joinCode) {
 // Rapier 3D runs exclusively on the server. The browser only renders snapshots.
 let engine;
 function event(r,kind,msg,id,amount,extra={}){const e={t:'event',kind,msg,id,amount,...extra,round:r.round,at:+r.age.toFixed(4),seq:crypto.randomBytes(3).toString('hex')};if(kind==='rail_exit'){const f=r.fighters.find(x=>x.id===id),q=f?.railPrep;if(q&&q.enteredAt===extra.enteredAt&&q.side===extra.side)q.releaseAt=e.at;}const award=SHORT.observe(r.shortScore,e,r.shortInput);if(award)e.scoreAward=award;if(r.shortScore&&kind==='ko'&&e.gateConfirmed===true&&Number.isFinite(e.x)&&Number.isFinite(e.y)&&Math.abs(e.y)>255.2&&Math.abs(e.x)<50){const f=r.fighters.find(x=>x.id===e.id),pos=f?.body?.translation(),vel=f?.body?.linvel();r.shortGate={id:e.id,seq:e.seq,round:r.round,at:e.at,side:e.y>0?'south':'north',x:e.x,y:e.y,h:pos?.y,q:f?.body?.rotation(),vx:vel?.x*40,vy:vel?.z*40};e.shortGate=r.shortGate;}r.events.push(e);if(r.events.length>12)r.events.shift();if(r.practice)PRACTICE.observeEvent(r.practice.progress,e,r.host,kind==='charge'&&r.practice.chargeObservation?.targetId===e.targetId?r.practice.chargeObservation:null);broadcast(r,e);}
-function ko(r,p,reason,observation={}){if(!p.alive)return;p.railPrep=null;p.alive=false;p.koReason=reason;if(p.body){try{p.body.setEnabled(false)}catch{}}
+function ko(r,p,reason,observation={}){if(!p.alive)return;p.railPrep=null;p.fortressArmed=false;p.alive=false;p.koReason=reason;if(p.body){try{p.body.setEnabled(false)}catch{}}
  const recent=p.lastContact&&r.age-p.lastContact.at<=1.6&&p.lastContact.at<=r.age?{...p.lastContact,age:+(r.age-p.lastContact.at).toFixed(3)}:null;
  event(r,'ko',`${p.name} ${reason==='擊出場外'?'出界！':reason==='停止轉動'?'翻倒／停止轉動！':reason+'！'}`,p.id,0,{x:observation.exitX??p.x,y:observation.exitY??p.y,reason,gateConfirmed:observation.gateConfirmed===true,lastContact:recent});
  if(r.status==='playing'&&r.fighters.filter(f=>f.alive).length<=1)finish(r);
 }
 function finish(r,practiceReason=null){if(r.status!=='playing')return;
- if(r.shortScore){const st=r.shortScore,out=SHORT.finish(st,r.age>=SHORT.SECONDS-1e-7?'time':'stopped');r.results=r.fighters.map(p=>({id:p.id,name:p.name,top:p.top,rank:out.draw?1:out.winnerId===p.id?1:2,points:st.points[p.id],spin:Math.round(p.spin),reason:p.koReason||(out.draw?'平手':out.winnerId===p.id?'搶分勝利':'搶分落敗')})).sort((a,b)=>a.rank-b.rank);for(const f of r.fighters)f.railPrep=null;r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,shortScore:SHORT.publicState(st),shortGate:r.shortGate||null,practice:null});updateLobby(r);return;}
+ if(r.shortScore){const st=r.shortScore,out=SHORT.finish(st,r.age>=SHORT.SECONDS-1e-7?'time':'stopped');r.results=r.fighters.map(p=>({id:p.id,name:p.name,top:p.top,rank:out.draw?1:out.winnerId===p.id?1:2,points:st.points[p.id],spin:Math.round(p.spin),reason:p.koReason||(out.draw?'平手':out.winnerId===p.id?'搶分勝利':'搶分落敗')})).sort((a,b)=>a.rank-b.rank);for(const f of r.fighters){f.railPrep=null;f.fortressArmed=false;}r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,shortScore:SHORT.publicState(st),shortGate:r.shortGate||null,practice:null});updateLobby(r);return;}
  if(r.practice){r.practice.progress.endReason=practiceReason||'自然結束';if(PRACTICE.comparisonMode(r.practice.mode)){r.practice.comparison??={};r.practice.comparison[r.practice.mode]=PRACTICE.summarize(r.practice.progress);}}const ranked=[...r.fighters].sort((a,b)=>Number(b.alive)-Number(a.alive)||b.spin-a.spin||a.wobble-b.wobble);
  r.results=ranked.map((p,i)=>({id:p.id,name:p.name,top:p.top,rank:i+1,spin:Math.round(p.spin),reason:p.koReason|| (r.age>=90?'時間到：轉速判定':i===0?'最後旋轉者':'轉速判定')}));
  for(const f of r.fighters)f.railPrep=null;r.status='results';broadcastFrame(r);broadcast(r,{t:'result',round:r.round,results:r.results,practice:r.practice?.progress||null});updateLobby(r);
@@ -254,7 +254,7 @@ function practiceExit(ws,r){
 function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')return;const r=ws.room;
  switch(msg.t){
   case 'resume':return resume(ws,msg.token);
-  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.133'});
+  case 'catalog':return send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.134'});
   case 'ping':return send(ws,{t:'pong',sentAt:Number.isFinite(msg.sentAt)?msg.sentAt:null,serverNow:now()});
   case 'practice_start':ws.practiceName=msg.name;return practiceStart(ws,msg.mode);
   case 'practice_exit':return practiceExit(ws,r);
@@ -294,7 +294,7 @@ function parseFrames(ws,chunk){ws.buffer=Buffer.concat([ws.buffer,chunk]);if(ws.
  } }
 const mime={'.webmanifest':'application/manifest+json','.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon','.wav':'audio/wav','.ogg':'audio/ogg'};
 const server=http.createServer((req,res)=>{
-  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.133',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
+  if(req.url==='/health'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,game:'spin-break-arena',version:'11.0-rc1.134',physics:'rapier3d',rooms:rooms.size,uptime:Math.round(process.uptime())}));return;}
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end('Method not allowed');return;}
   let uri;try{uri=decodeURIComponent((req.url||'/').split('?')[0]);}catch{res.writeHead(400);res.end('Invalid path');return;}const file=path.resolve(ROOT,'.'+(uri==='/'?'/index.html':uri));
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);res.end();return;}
@@ -309,7 +309,7 @@ server.on('upgrade',(req,sock,head)=>{
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\n\r\n');
   const ws={id:'P'+(++nextClient),sock,closed:false,buffer:Buffer.alloc(0),room:null,rateStart:now(),rateCount:0};sockets.add(ws);
   sock.on('data',c=>{if(!ws.closed)parseFrames(ws,c);});sock.on('close',()=>disconnect(ws));sock.on('error',()=>disconnect(ws));sock.setNoDelay(true);if(head.length)parseFrames(ws,head);
-  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.133' });
+  send(ws,{t:'hello',id:ws.id,tops:TOPS,arenas:ARENAS,parts:PARTS,practice:practiceCatalog(),version:'11.0-rc1.134' });
 });
 if (require.main === module) {
   PHYSICS.init().then(()=>{engine=PHYSICS.makeEngine(TOPS,PARTS,{event,ko,finish});console.log('[SPIN//BREAK] RAPier 3D engine initialized');}) .catch(e=>{console.error('[SPIN//BREAK] Rapier initialization failed:',e);process.exit(1);});
