@@ -344,10 +344,10 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1139-phoenix-heat:
+  rc1140-exhaust:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
         with:
@@ -355,14 +355,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Narrow cue-only change and unchanged rematch
-        run: |
-          git diff --exit-code 45b822bd4c119ac8ab138f39ccd76992c656d196 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!test_rc1139_phoenix_heat.cjs' ':!.github/workflows/forge-zero-visual.yml'
-          git show 45b822bd4c119ac8ab138f39ccd76992c656d196:server.js | sed 's/rc1\.138/rc1.139/g' | cmp - server.js
+      - run: |
+          git diff --exit-code 45b822bd4c119ac8ab138f39ccd76992c656d196 HEAD -- . ':!server.js' ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!test_rc1140_exhaust.cjs' ':!labs/forge-zero/scripts/verify-rc1140-exhaust.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check physics3d.js
+          node --check server.js
           node --check public/client.js
-          node --check test_rc1139_phoenix_heat.cjs
+          node --check labs/forge-zero/scripts/verify-rc1140-exhaust.mjs
+          git show 45b822bd4c119ac8ab138f39ccd76992c656d196:physics3d.js > physics3d.rc1138-test.js
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node test_rc1139_phoenix_heat.cjs
+      - run: node test_rc1140_exhaust.cjs
       - run: node test_rc1117_control.cjs
       - run: node test_rc1109_result.cjs
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - name: Existing Chrome and recording component
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME"
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+          cd labs/forge-zero
+          npx playwright install ffmpeg
+      - run: node labs/forge-zero/scripts/verify-rc1140-exhaust.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1140-exhaust
+          path: captures-nextgen/rc1140/
+          retention-days: 7
