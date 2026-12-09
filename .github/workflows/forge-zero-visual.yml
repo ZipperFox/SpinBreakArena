@@ -344,13 +344,10 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1143-gate-camera:
+  rc1144-break-line:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
@@ -358,21 +355,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: rc1142-gate-score
-          run-id: 48333197742
-          github-token: ${{ github.token }}
-          path: /tmp/rc1142-record
-      - name: Camera only and existing gate unit
-        run: |
-          git diff --exit-code d571d0ad3461091204a886059b75a7c058bcc186 HEAD -- . ':!public/client.js' ':!public/index.html' ':!test_rc1143_gate_camera.cjs' ':!labs/forge-zero/scripts/verify-rc1143-gate-camera.mjs' ':!.github/workflows/forge-zero-visual.yml'
-          git show d571d0ad3461091204a886059b75a7c058bcc186:public/client.js > /tmp/rc1142-client.js
+      - run: |
+          git diff --exit-code d571d0ad3461091204a886059b75a7c058bcc186 HEAD -- . ':!server.js' ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!test_rc1144_break_line.cjs' ':!labs/forge-zero/scripts/verify-rc1144-break-line.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          node --check physics3d.js
+          node --check server.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rc1143-gate-camera.mjs
-          node test_rc1143_gate_camera.cjs
-          node test_rc1142_gate_score.cjs
+          node --check labs/forge-zero/scripts/verify-rc1144-break-line.mjs
+          git show d571d0ad3461091204a886059b75a7c058bcc186:physics3d.js > physics3d.rc1142-test.js
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node test_rc1144_break_line.cjs
+      - run: node test_rc1141_timeline.cjs
+      - run: node test_rc1142_gate_score.cjs
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - name: Existing Chrome and recording component
@@ -382,13 +375,10 @@ jobs:
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
           cd labs/forge-zero
           npx playwright install ffmpeg
-      - run: node labs/forge-zero/scripts/verify-rc1143-gate-camera.mjs
-        env:
-          RC1142_RECORDING: /tmp/rc1142-record/results.json
-          RC1142_CLIENT: /tmp/rc1142-client.js
+      - run: node labs/forge-zero/scripts/verify-rc1144-break-line.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1143-gate-camera
-          path: captures-nextgen/rc1143/
+          name: rc1144-break-line
+          path: captures-nextgen/rc1144/
           retention-days: 7

@@ -30,7 +30,7 @@ function shortRematchChoice(){
  if(!room?.shortMode||!productDuel()||room.host!==ownId||room.status!=='results'||!room.shortScore?.outcome)return null;
  return room.players.find(p=>p.id===ownId)||null;
 }
-const shortJDescription=top=>top==='phoenix'?'J · 主動推開近身對手':top==='behemoth'?'J · 先架住下一次有效碰撞':('J · '+(getTop(top)?.skill||'原必殺技'));
+const shortJDescription=top=>top==='phoenix'?'J · 主動推開近身對手':top==='behemoth'?(room?.breakLineTrial?'J · 接地外滑時破線回切':'J · 先架住下一次有效碰撞'):('J · '+(getTop(top)?.skill||'原必殺技'));
 function shortRematchFailed(reason){
  clearRematch();renderLobby();
  if(room?.status==='results'&&shortRematchChoice()){
@@ -298,7 +298,7 @@ function syncShortScore(){const el=$('shortScoreBoard'),st=room?.shortScore,on=!
 let shortVisible=null,shortRound=null,shortGatePaint=null,shortGateEvent=null;
 function syncProductDuel(){
  const duel=productDuel(),dock=$('duelRouteDock'),panel=$('launchRoutePanel'),home=$('launchRouteHome'),lobby=duel&&room.status==='lobby';
- document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const so=$('shortScoreOption'),sc=$('shortScoreMode');so.hidden=!lobby||room.duelExchange===true||room.launchObserve===true;so.style.display=so.hidden?'none':'';sc.disabled=so.hidden;sc.checked=!!room?.shortMode;const sr=room?.shortMode&&room.status!=='lobby'?room.code+':'+room.round:null;if(sr!==shortRound){shortGatePaint=null;shortGateEvent=null;shortRound=sr;shortVisible=sr?{...(room.shortScore?.points||{})}:null;}syncShortScore();
+ document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const so=$('shortScoreOption'),sc=$('shortScoreMode');so.hidden=!lobby||room.duelExchange===true||room.launchObserve===true;so.style.display=so.hidden?'none':'';sc.disabled=so.hidden;sc.checked=!!room?.shortMode;const bo=$('breakLineOption'),bc=$('breakLineTrial');bo.hidden=so.hidden||!room?.shortMode||room.chaos!==false||room.host!==ownId;bo.style.display=bo.hidden?'none':'';bc.disabled=bo.hidden;bc.checked=room?.breakLineTrial===true;const sr=room?.shortMode&&room.status!=='lobby'?room.code+':'+room.round:null;if(sr!==shortRound){shortGatePaint=null;shortGateEvent=null;shortRound=sr;shortVisible=sr?{...(room.shortScore?.points||{})}:null;}syncShortScore();
  if(lobby&&panel.parentNode!==dock)dock.append(panel);
  else if(!lobby&&panel.parentNode===dock)home.after(panel);
  const key=duel?room.code+':'+room.round:null;if(key!==duelWitness.key){duelWitness={key,normal:null,heavy:null,return:null,exit:null};$('duelCause').textContent='';}
@@ -344,6 +344,7 @@ for(const id of ['launchPower','launchAngle','launchLane'])els[id].addEventListe
  launch={power:+els.launchPower.value,angle:+els.launchAngle.value,lane:+els.launchLane.value};applyGarage();
 });
 $('shortScoreMode').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange&&!room.launchObserve)send({t:'short_score',enabled:e.target.checked});});
+$('breakLineTrial').addEventListener('change',e=>{if(productDuel()&&room.shortMode&&room.status==='lobby'&&room.chaos===false&&room.host===ownId)send({t:'break_line_trial',enabled:e.target.checked});});
 $('launchObserve').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange)send({t:'launch_observe',enabled:e.target.checked});});
 $('duelOpeningChoices').addEventListener('click',e=>{const b=e.target.closest('button[data-route]');if(!b||!rivalDuel()||room.status!=='lobby')return;$('launchRoute').value=b.dataset.route;$('launchRoute').dispatchEvent(new Event('change'));});
 $('launchRoute').addEventListener('change',()=>{if(room?.status!=='lobby'||room.practice||!(room.arena==='colosseum'||room.arena==='vortex'&&rivalDuel())){syncOpeningRoute();return;}const preset=roomRoutes()[$('launchRoute').value];if(preset){launch={...preset};applyGarage();}else syncOpeningRoute();});
@@ -604,32 +605,7 @@ els.btnSound.addEventListener('click',()=>{
 // Canvas rendering system. World: -285 .. 285, centered at (500,H/2).
 const PI=Math.PI,TAU=2*Math.PI;
 let W=1000,H=740,CX=500,CY=370,scale=1,renderLast=performance.now();
-let lastCompetitionCamera=null;
-// The result layout may resize the canvas before the gate event is presented.
-// Preserve the last painted competition framing, in CSS screen coordinates.
-// Do not retain the playing layout, delay results, or touch the light clock.
-function gateCameraFrame(room,prior,paint,job,shown,now,rect,fit,dpr){
- const key=room?.code+':'+room?.round,g=room?.shortGate,o=room?.shortScore?.outcome;
- if(!prior||prior.key!==key||!room?.shortMode||room.arena!=='colosseum'||room.practice||room.players?.length!==1||room.bots!==1||room.status!=='results'||o?.reason!=='gate'||o.draw||!o.winnerId||!g||g.round!==room.round||g.id===o.winnerId||!g.seq||!Number.isFinite(g.x)||!Number.isFinite(g.y)||Math.abs(g.x)>=50||Math.abs(g.y)<=255.2||g.side!==(g.y>0?'south':'north')||shown||job?.key!==key||now-job.started>=3500)return null;
- if(paint?.key===key&&paint.seq===g.seq&&now-paint.wall>=620)return null;
- const z=Math.min(fit,prior.scale*dpr);
- // On a smaller result canvas fit the original full arena, never enlarge
- // it. Otherwise retain the screen-space centre as well as the scale.
- const x=Math.max(308*z,Math.min(rect.width*dpr-308*z,(prior.x-rect.left)*dpr));
- const y=Math.max(290*z,Math.min(rect.height*dpr-290*z,(prior.y-rect.top)*dpr));
- return {scale:z,cx:x/z,cy:y/z};
-}
-function canvasResize(){
- const rect=els.stage.getBoundingClientRect();if(!rect.width||!rect.height)return;
- const dpr=Math.min(window.devicePixelRatio||1,2),ww=Math.round(rect.width*dpr),hh=Math.round(rect.height*dpr);
- if(els.stage.width!==ww||els.stage.height!==hh){els.stage.width=ww;els.stage.height=hh;}
- const fit=productDuel()?Math.min(ww/616,hh/580):ww/1000,key=room?.code+':'+room?.round,competition=!!room?.shortMode&&productDuel()&&$('cameraMode')?.value==='arena';
- if(!competition||lastCompetitionCamera?.key!==key)lastCompetitionCamera=null;
- const held=competition?gateCameraFrame(room,lastCompetitionCamera,shortGatePaint,shortResultJob,gameOverShown,performance.now(),rect,fit,dpr):null;
- scale=held?.scale??fit;W=ww/scale;H=hh/scale;CX=held?.cx??W/2;CY=held?.cy??H/2;
- if(competition&&room.status==='playing')lastCompetitionCamera={key,scale:scale/dpr,x:rect.left+CX*scale/dpr,y:rect.top+CY*scale/dpr};
- ctx.setTransform(scale,0,0,scale,0,0);
-}
+function canvasResize(){const rect=els.stage.getBoundingClientRect();if(!rect.width||!rect.height)return;const dpr=Math.min(window.devicePixelRatio||1,2);const ww=Math.round(rect.width*dpr),hh=Math.round(rect.height*dpr);if(els.stage.width!==ww||els.stage.height!==hh){els.stage.width=ww;els.stage.height=hh;}scale=productDuel()?Math.min(ww/616,hh/580):ww/1000;W=ww/scale;CX=W/2;H=hh/scale;CY=H/2;ctx.setTransform(scale,0,0,scale,0,0);}
 function pathCircle(x,y,r){ctx.beginPath();ctx.arc(x,y,r,0,TAU);}
 function glowCircle(x,y,r,col,blur=14){ctx.save();ctx.shadowColor=col;ctx.shadowBlur=blur;ctx.fillStyle=col;pathCircle(x,y,r);ctx.fill();ctx.restore();}
 function line(x1,y1,x2,y2,color,width=1){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
@@ -742,6 +718,16 @@ function drawIdentityPads(r){
  ctx.restore();
 }
 // Four solid mechanical clamps attached to the rotor rim, not a halo.
+function drawBreakLine(visual){
+ if(!room?.breakLineTrial||!room.shortMode||!productDuel()||room.status!=='playing')return null;
+ const p=visual?.fighters?.find(f=>f.id===ownId&&f.top==='behemoth'&&f.alive),cut=p?.breakLine;
+ if(!cut||!Number.isFinite(visual.time)||visual.time<cut.at-.005||visual.time-cut.at>.65)return null;
+ const path=cut.path.filter(a=>a[2]<=visual.time+.005);
+ if(path.length>1){ctx.save();ctx.lineJoin='round';ctx.lineCap='round';ctx.globalAlpha=Math.min(1,Math.max(0,(.65-(visual.time-cut.at))/.16));
+  const stroke=(color,width)=>{ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();path.forEach((a,i)=>i?ctx.lineTo(CX+a[0],CY+a[1]):ctx.moveTo(CX+a[0],CY+a[1]));ctx.stroke();};
+  stroke('#253139',5);stroke('#c2d3d8',2.3);ctx.restore();}
+ return {at:cut.at,active:cut.active,turned:cut.turned,stop:cut.stop,points:path.length,path};
+}
 function drawFortressLatch(r){
  ctx.save();
  for(let i=0;i<4;i++){ctx.save();ctx.rotate(i*TAU/4+Math.PI/4);ctx.beginPath();ctx.moveTo(r-5,-6);ctx.lineTo(r+3,-6);ctx.lineTo(r+5,-3);ctx.lineTo(r+5,3);ctx.lineTo(r+3,6);ctx.lineTo(r-5,6);ctx.closePath();ctx.fillStyle='#35536a';ctx.fill();ctx.strokeStyle='#a6d6ec';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#dcf0f7';ctx.fillRect(r-2,-4,4,8);ctx.restore();}
@@ -820,9 +806,9 @@ function drawTopBody(x,y,r,col,acc,ang,build,id,w,identity=false){if((room?.aren
  ctx.fillStyle='#16253a';pathCircle(0,0,8);ctx.fill();const bitId=build?.bit||'taper';ctx.fillStyle=bitId==='gear'?'#8ef5ff':bitId==='rubber'?'#ffbb66':acc;if(bitId==='needle'){ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(8,5);ctx.lineTo(-8,5);ctx.closePath();ctx.fill();}else if(bitId==='flat'||bitId==='rush'){ctx.fillRect(-6,-6,12,12);}else{pathCircle(0,0,bitId==='ball'?6.6:5.3);ctx.fill();}glowCircle(0,0,2.3,'#fff8e8',5);drawSpinEtch(r,id,w);if(identity)drawIdentityPads(r);ctx.restore();}
 function introDuel(t){const top=getTop(selected)||getTop('phoenix'),rival=tops.find(p=>p.id==='raptor'&&p.id!==top?.id)||tops.find(p=>p.id!==top?.id);if(!top||!rival)return;drawTopBody(CX-74,CY+40,22,build.paint||top.color,top.accent,.35,build,top.id);drawTopBody(CX+74,CY-22,22,rival.color,rival.accent,1.1,{ratchet:'wide7',bit:'taper',core:'alloy'},rival.id);}
 function frame(now){if(window.SPIN3D_READY&&!room?.shortMode){requestAnimationFrame(frame);return;}if(closeDuelTimeline()){frameVisual=presentationState();frameSampling=true;}showSyncedEvents();const dt=clamp((now-renderLast)/1000,0,.055);renderLast=now;playTime+=dt;canvasResize();ctx.save();ctx.setTransform(scale,0,0,scale,0,0);ctx.clearRect(0,0,W,H);const offs=shake>0?(Math.random()-.5)*shake:0;ctx.translate(offs,offs*.7);shake=Math.max(0,shake-dt*24);bg(playTime);drawArena(playTime,room?.arena||'colosseum',presentationState()?.radius||235,presentationState()?.time||0);drawGeometry(presentationState()?.geometry||null,presentationState()?.radius||235,playTime);
- const visual=presentationState(),gateScore=drawScoredGate(visual),blastHeat=drawBlastHeat(visual),blastTrace=drawBlastTrace(visual),fortressHit=drawFortressHit(visual);spinDrawn=[];if(visual?.fighters&&(room?.status==='playing'||room?.status==='results')){const ids=new Set();for(const p of visual.fighters){ids.add(p.id);let v=vis[p.id];if(!v){v=vis[p.id]={x:p.x,y:p.y};}v.x=p.x;v.y=p.y;const t=getTop(p.top);if(t)drawTop({...p,x:v.x,y:v.y},t,playTime,dt);}
+ const visual=presentationState(),gateScore=drawScoredGate(visual),breakLine=drawBreakLine(visual),blastHeat=drawBlastHeat(visual),blastTrace=drawBlastTrace(visual),fortressHit=drawFortressHit(visual);spinDrawn=[];if(visual?.fighters&&(room?.status==='playing'||room?.status==='results')){const ids=new Set();for(const p of visual.fighters){ids.add(p.id);let v=vis[p.id];if(!v){v=vis[p.id]={x:p.x,y:p.y};}v.x=p.x;v.y=p.y;const t=getTop(p.top);if(t)drawTop({...p,x:v.x,y:v.y},t,playTime,dt);}
  for(const id of Object.keys(trails))if(!ids.has(id))delete trails[id];}else if(tops.length)introDuel(playTime);
- window.SPINBREAK_SPIN_DIAGNOSTICS={renderer:'2d',time:visual?.time,round:room?.round,actors:spinDrawn,...(room?.shortMode?{blastHeat,blastTrace,fortressHit,gateScore}: {})};drawWaves(dt);drawParticles(dt);ctx.restore();const cueW=els.stage.clientWidth,cueH=els.stage.clientHeight;window.SPINBREAK_CUES?.draw({latest:visual,room,ownId,targetId,combatText,launch},p=>({x:(CX+p.x+offs)*cueW/W,y:(CY+p.y+offs*.7)*cueH/H}),cueW,cueH);if(flash>0){flash-=dt;ctx.save();ctx.fillStyle=`rgba(255,246,227,${flash*.4})`;ctx.fillRect(0,0,W,H);ctx.restore();}frameSampling=false;frameVisual=null;requestAnimationFrame(frame);}
+ window.SPINBREAK_SPIN_DIAGNOSTICS={renderer:'2d',time:visual?.time,round:room?.round,actors:spinDrawn,...(room?.shortMode?{blastHeat,blastTrace,fortressHit,gateScore,breakLine}: {})};drawWaves(dt);drawParticles(dt);ctx.restore();const cueW=els.stage.clientWidth,cueH=els.stage.clientHeight;window.SPINBREAK_CUES?.draw({latest:visual,room,ownId,targetId,combatText,launch},p=>({x:(CX+p.x+offs)*cueW/W,y:(CY+p.y+offs*.7)*cueH/H}),cueW,cueH);if(flash>0){flash-=dt;ctx.save();ctx.fillStyle=`rgba(255,246,227,${flash*.4})`;ctx.fillRect(0,0,W,H);ctx.restore();}frameSampling=false;frameVisual=null;requestAnimationFrame(frame);}
 window.addEventListener('visibilitychange',()=>{if(!document.hidden&&ws?.readyState===WebSocket.OPEN){send({t:'ping',sentAt:Date.now()});if(hudPending&&room?.status==='playing'&&latest)refreshBattleHUD();}});
 network();setInterval(()=>{if(ws?.readyState===WebSocket.OPEN){if(Date.now()-lastServerSeen>50000)ws.close();else send({t:'ping',sentAt:Date.now()});}},8000);requestAnimationFrame(frame);
 })();

@@ -174,7 +174,7 @@ function makeEngine(tops,parts,callbacks){
    const launchState=launchPending?{v:body.linvel(),w:body.angvel()}:null;
    if(launchPending){body.setEnabled(false);}
    return {...p,...(arcade&&p.bot?{arcadeOpening:{ended:false,steps:0}}:{}),launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
-      supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
+      supportColliders:contacts.slice(0,-1),tipCollider:tip,posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,fortressArmed:false,fortressUsed:false,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
@@ -264,7 +264,56 @@ function makeEngine(tops,parts,callbacks){
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
+ // RC1.144 opt-in. A single bounded momentum turn on the tip, not a
+ // recovery impulse or a new attack. No target or input angle is read.
+ function breakScope(r,p){return r.breakLineTrial===true&&r.chaos===false&&fortressScope(r,p);}
+ function tipGrounded(r,p){
+  if(!p.tipCollider||quatAxis(p.body.rotation()).y<.65||Math.abs(p.body.linvel().y)>.45)return false;
+  let contact=false;r.physics.world.contactPair(p.tipCollider,r.physics.floor,m=>{
+   for(let i=0;i<m.numSolverContacts();i++)if(m.solverContactDist(i)<=.012)contact=true;
+  });return contact;
+ }
+ function breakSafe(r,p){
+  if(!breakScope(r,p)||r.status!=='playing'||!p.alive||p.launchPending||p.fallen||p.railTimer>0||p.railPrep||p.railExitObservation||p.stunUntil>r.age||p.chargeUntil>r.age||p.counterUntil>r.age||p.spinEnergy<10||gateImpact(r,p)||r.age<(p.lightReboundUntil??-1))return false;
+  const pos=p.body.translation();return length(pos.x,pos.z)>=1.15&&length(pos.x,pos.z)<4.8&&tipGrounded(r,p);
+ }
+ function stopBreak(p,reason){if(p?.breakLine?.active){p.breakLine.active=false;p.breakLine.stop=reason;}}
+ function turnBreak(p,limit){
+  const v=p.body.linvel(),speed=length(v.x,v.z),cut=p.breakLine;if(speed<1.4){stopBreak(p,'slow');return null;}
+  const h=Math.atan2(v.z,v.x),err=Math.atan2(Math.sin(cut.heading-h),Math.cos(cut.heading-h)),delta=clamp(err,-limit,limit),next=h+delta,m=p.body.mass();
+  if(Math.abs(delta)<1e-5){stopBreak(p,'heading');return null;}
+  p.body.applyImpulse(V((Math.cos(next)*speed-v.x)*m,0,(Math.sin(next)*speed-v.z)*m),true);
+  const w=p.body.linvel();cut.turned+=Math.abs(delta);cut.steps++;cut.maxSpeedGain=Math.max(cut.maxSpeedGain,length(w.x,w.z)-speed);
+  cut.last={before:[v.x,v.y,v.z],after:[w.x,w.y,w.z]};return cut.last;
+ }
+ function sampleBreak(r,p){
+  const cut=p.breakLine;if(!cut||!cut.active||!p.alive||!tipGrounded(r,p))return;
+  const tip=p.tipCollider.translation(),a=[tip.x*U,tip.z*U,r.age],last=cut.path.at(-1);
+  if(!last||length(a[0]-last[0],a[1]-last[1])>=1.4){cut.path.push(a);if(cut.path.length>32)cut.path.shift();}
+ }
+ function beginBreak(r,p,t){
+  if(!breakSafe(r,p)||p.cool>0||p.fortressUsed||p.spinEnergy<12)return false;
+  const pos=p.body.translation(),v=p.body.linvel(),radius=length(pos.x,pos.z),speed=length(v.x,v.z),nx=pos.x/radius,nz=pos.z/radius,out=v.x*nx+v.z*nz,tan=-v.x*nz+v.z*nx;
+  if(radius<1.5||radius>4.55||speed<2||out<.8||out/speed<.28)return false;
+  const side=Math.abs(tan)>.15?Math.sign(tan):p.orbitSign;
+  // Choose a fixed inward-tangent heading from current momentum and
+  // centre only. A finite arc: 24 degrees now, then at most 4.3rad/s.
+  const heading=Math.atan2(-.42*nz+side*.9075*nx,-.42*nx-side*.9075*nz);
+  p.breakLine={at:r.age,until:r.age+.42,heading,active:true,turned:0,steps:0,maxSpeedGain:0,path:[],stop:null};
+  sampleBreak(r,p);const receipt=turnBreak(p,Math.PI*24/180);
+  if(!receipt){p.breakLine=null;return false;}
+  endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;p.fortressUsed=true;p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
+  callbacks.event(r,'skill',p.name+' · 破線回切！',p.id,0,{x:pos.x*U,y:pos.z*U,breakLine:{at:r.age,radius,speed,out,tan,heading,side,...receipt}});
+  return true;
+ }
+ function stepBreak(r,p){
+  const cut=p.breakLine;if(!cut?.active)return;
+  if(!breakSafe(r,p)){stopBreak(p,'blocked');return;}
+  if(r.age>cut.until+1e-7||cut.turned>=Math.PI*125/180){stopBreak(p,'limit');return;}
+  turnBreak(p,Math.min(4.3*TICK,Math.PI*125/180-cut.turned));
+ }
  function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+  if(breakScope(r,p))return beginBreak(r,p,t);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
@@ -464,6 +513,7 @@ function makeEngine(tops,parts,callbacks){
    if(r.arena==='volcano'&&r.age%8>6&&r.age%8<7&&Math.abs(pos.x)<2) b.applyImpulse(V(.045,.06,.025),true);
    const speed=length(v.x,v.z),max=15;if(speed>max){const s=max/speed;b.setLinvel(V(v.x*s,v.y,v.z*s),true);}
    LINE.step(p,heldAim,TICK);if(p.bot)ARCADE.step(r,p,TICK);
+   if(p.breakLine?.active)stepBreak(r,p);
    const decay=(.005+(p.bladeUntil>r.age?.002:0)+Math.max(0,1-st.stamina*.11)*.003)*st.drain;
    b.applyTorqueImpulse(V(-w.x*.003*TICK,-w.y*decay*TICK,-w.z*.003*TICK),true);
   }
@@ -487,6 +537,7 @@ function makeEngine(tops,parts,callbacks){
    const fallingDebris=phy.debrisColliders.has(c.collider1())||phy.debrisColliders.has(c.collider2());
    if(aid&&bid&&aid===bid)return;
    const a=r.fighters.find(p=>p.id===aid),b=r.fighters.find(p=>p.id===bid);
+   if(c.collider1()!==phy.floor.handle&&c.collider2()!==phy.floor.handle&&(c.maxForceMagnitude?.()||0)>=38){stopBreak(a,'contact');stopBreak(b,'contact');}
    // Preserve solver rebound before any event throttling. No change to
    // existing collision response or contact qualification.
    if(r.shortScore&&(c.maxForceMagnitude?.()||0)>=38){if(c.collider1()!==phy.floor.handle&&c.collider2()!==phy.floor.handle){ARCADE.stop(r,a,'real-contact');ARCADE.stop(r,b,'real-contact');}const barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b||barrier(c.collider1())||barrier(c.collider2())||fallingDebris){LINE.protect(r,a);LINE.protect(r,b);}}
@@ -595,6 +646,7 @@ function makeEngine(tops,parts,callbacks){
   phy.queue.drainCollisionEvents((c1,c2,started)=>{
    if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-collision',step:phy.trace.step,roomAge:r.age,handles:[c1,c2],started});
    if(started)openingContact(r,c1,c2);
+   if(started&&c1!==phy.floor.handle&&c2!==phy.floor.handle){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2);if(a!==b){stopBreak(r.fighters.find(f=>f.id===a),'contact');stopBreak(r.fighters.find(f=>f.id===b),'contact');}}
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if((a||b)&&(barrier(c1)||barrier(c2)))SMASH.cancel(r.fighters.find(f=>f.id===(a||b)),'barrier');}
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b&&a!==b||((a||b)&&(barrier(c1)||barrier(c2))))for(const id of [a,b]){const f=r.fighters.find(x=>x.id===id);if(f){const before=preContact.get(id),after=f.body.linvel();if(before&&Math.hypot(after.x-before.x,after.z-before.z)>.35){LINE.protect(r,f);ARCADE.stop(r,f,'real-contact');}}}}
    if(!started||r.arena!=='vortex')return;
@@ -629,6 +681,7 @@ function makeEngine(tops,parts,callbacks){
          b.setLinvel(V(vel.x-nx*Math.max(0,outward)*1.6,Math.min(vel.y,.4),vel.z-nz*Math.max(0,outward)*1.6),true);
       }
    }
+   if(p.breakLine?.active)sampleBreak(r,p);
    spinStop(r,p);if(p.railPrep&&(!p.alive||p.fallen||p.posture==='tumbling'||p.spin<13||p.stunUntil>r.age||p.chargeCd>0))p.railPrep.invalid=true;if(!p.alive)continue;enterLane(r,p);
    if(p.railTimer>0)p.railTimer=Math.max(0,p.railTimer-TICK);
    p.railCooldown=Math.max(0,p.railCooldown-TICK);
@@ -748,6 +801,7 @@ function makeEngine(tops,parts,callbacks){
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true}:{}),
+    ...(breakScope(r,p)?{breakLine:p.breakLine&&p.alive&&r.status==='playing'&&r.age-p.breakLine.at<=.65?{...p.breakLine,path:p.breakLine.path.slice()}:null}:{}),
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
