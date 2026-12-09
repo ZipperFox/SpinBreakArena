@@ -118,7 +118,7 @@ function makeEngine(tops,parts,callbacks){
    const launch=p.launch||{angle:0,power:85,lane:0};
    const lane=clamp(launch.lane||0,-1,1),angle=clamp(launch.angle||0,-40,40)*Math.PI/180;
    const theta=a+lane*.22,launchSpeed=(1.4+clamp(launch.power||85,55,100)*.025)*stats(p).drive;
-   const open=arcade&&(p.bot||r.shortOpening!=='side')?ARCADE.spawn(p.bot):null,x=open?open.x:centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=open?open.z:centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
+   const open=arcade?ARCADE.spawn(p.bot):null,x=open?open.x:centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=open?open.z:centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
    const st=stats(p),rad=.48,spinRate=(77+st.stamina*3)*(0.79+clamp(launch.power||85,55,100)*.0025);
    const direct=centralDuel?(p.bot?Math.PI+.08:.08):theta+Math.PI/2+angle;
    // Top-shaped compound collision body: bottom tip + mid ratchet + large attack rim.
