@@ -344,10 +344,13 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1121-restore-baseline:
+  rc1124-metal-dust:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -355,10 +358,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify exact RC1.117 runtime restoration
+      - name: Verify unchanged physics, scoring, input and ordinary baseline
         run: |
-          git diff --exit-code 0dc23b542d8a26ee74380659ab59d0abb151bc95 HEAD -- . ':!.github/workflows/forge-zero-visual.yml'
-          node --check server.js
-          node --check physics3d.js
+          git diff --exit-code 223f01128f5a68df962452713a5c906288004d1d HEAD -- . ':!public/combat-readability.js' ':!public/client.js' ':!public/index.html' ':!server.js' ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1124-dust.mjs'
+          git show 223f01128f5a68df962452713a5c906288004d1d:server.js | sed 's/rc1\.117/rc1.124/g' | cmp - server.js
           node --check public/client.js
-          echo RC1121_BASELINE_RESTORED
+          node --check public/combat-readability.js
+          node --check labs/forge-zero/scripts/verify-rc1124-dust.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: rc1116-signature
+          run-id: 48083484229
+          github-token: ${{ github.token }}
+          path: rc1124-source
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-rc1124-dust.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1124-dust-evidence
+          path: captures-nextgen/rc1124/
+          retention-days: 7

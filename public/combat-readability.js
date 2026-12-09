@@ -817,6 +817,46 @@
   }
   return {paint,clear,receipt:()=>receipt};
  }
+
+ // A short, deterministic ground-plane scuff from a server-confirmed exclusive
+ // player smash. No new impact, camera transform, timers or physics.
+ function createMetalDust(){
+  let key=null,mark=null,lastSeq=null;
+  function scope(room){const k=room?.arena==='colosseum'&&room.shortMode===true&&!room.practice&&room.players?.length===1&&room.bots===1&&['playing','results'].includes(room.status)?room.code+':'+room.round:null;if(k!==key){key=k;mark=null;lastSeq=null;}return !!key;}
+  function event(e,room,owner,receipt){
+   if(!scope(room)||!e||e.round!==room.round||!receipt?.smashHit||!e.seq||e.seq===lastSeq||e.kind!=='hit'||e.impactTier!=='heavy'||e.spinSmash?.owner!==owner||e.chargedIds?.length!==1||e.chargedIds[0]!==owner||e.counterBy||!(e.force>0&&e.contact?.rebound>0)||!point(e)||!finite(e.at))return false;
+   const victim=e.id===owner?e.otherId:e.otherId===owner?e.id:null;
+   const v=victim===e.id?e.contact.after:e.contact.otherAfter;
+   if(!victim||!Array.isArray(v)||v.length!==2||!v.every(finite)||Math.hypot(...v)<.4)return false;
+   const n=norm(v[0],v[1]);lastSeq=e.seq;mark={seq:e.seq,victim,at:e.at,p:point(e),n};return true;
+  }
+  function draw(ctx,room,time,cx,cy,radius){
+   if(!scope(room)||!mark||!finite(time))return null;
+   const age=time-mark.at,delay=.045,life=.245;
+   if(age<delay)return null;if(age>=delay+life){mark=null;return null;}
+   const u=clamp((age-delay)/life,0,1),ease=1-(1-u)**2,fade=(1-u)**1.25;
+   const {p,n}=mark;ctx.save();
+   // Clip to the existing floor, and draw before either rotor or foreground sparks.
+   ctx.beginPath();ctx.arc(cx,cy,Math.max(1,(radius||235)-3),0,Math.PI*2);ctx.clip();
+   ctx.translate(cx+p.x,cy+p.y);ctx.rotate(Math.atan2(n.y,n.x));
+   // Flattened, broken steel-grey smudges: not a ring, shockwave or projected path.
+   for(let j=0;j<3;j++){
+    const x=12+j*10+ease*(17+j*3),y=[-3,3,-1][j],rx=9+j*2+u*3,ry=3.8+j*.8+u*1.8;
+    ctx.globalAlpha=fade*(j===1?.32:.22);ctx.fillStyle=j===1?'#b8c0be':'#8a9699';
+    ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();
+   }
+   // Irregular filings, moving in a narrow fan; no random numbers or new textures.
+   const offsets=[-8,5,-3,9,-5,2,7,-10,0,4,-6,10,-2,5,-8,1,7,-4];
+   for(let i=0;i<offsets.length;i++){
+    const x=6+(i%5)*4+ease*(19+(i%7)*4),y=offsets[i]*(.55+u*.40),s=1+(i%3)*.55,l=2.2+(i%4)*.9;
+    ctx.globalAlpha=fade*(.40+(i%3)*.12);ctx.fillStyle=i%3===0?'#c1c8c5':i%3===1?'#7e8c90':'#a2acad';
+    ctx.beginPath();ctx.moveTo(x-l,y-s*.25);ctx.lineTo(x+s,y-s);ctx.lineTo(x+l,y+s*.15);ctx.lineTo(x-s*.7,y+s*.65);ctx.closePath();ctx.fill();
+   }
+   ctx.restore();
+   return {seq:mark.seq,victim:mark.victim,heading:{...n},age,strokes:21,layer:'floor-before-rotors',maxReach:72,maxWidth:24};
+  }
+  return {event,draw};
+ }
  function attach(root){
   if(!root||!root.document)return null;
   const canvas=root.document.getElementById('combatCues');if(!canvas)return null;
@@ -829,5 +869,5 @@
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},stanceAction(d){layer.stanceAction(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();landmark.clear();},diagnostic:()=>({...layer.diagnostic(),launchLandmark:landmark.receipt()}),windowReport:layer.windowReport,feedback:layer.feedback,takeSmashSound:layer.takeSmashSound,takeStanceSound:layer.takeStanceSound};
  }
- return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose};
+ return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose,createMetalDust};
 });
