@@ -344,10 +344,10 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1147-phoenix-label:
+  rc1148-dual:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
@@ -355,14 +355,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Label only
-        run: |
-          git diff --exit-code b09773d4513ad60f75f57d3aaf61d36508d3f6e3 HEAD -- . ':!public/client.js' ':!public/index.html' ':!test_rc1147_phoenix_label.cjs' ':!labs/forge-zero/scripts/verify-rc1147-phoenix-label.mjs' ':!.github/workflows/forge-zero-visual.yml'
+      - run: |
+          git diff --exit-code b09773d4513ad60f75f57d3aaf61d36508d3f6e3 HEAD -- . ':!server.js' ':!physics3d.js' ':!short-score.cjs' ':!short-arcade-opening.cjs' ':!short-sentinel-ai.cjs' ':!public/client.js' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1148-dual.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          node --check server.js
+          node --check physics3d.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rc1147-phoenix-label.mjs
-          node test_rc1147_phoenix_label.cjs
-          node test_rc1141_timeline.cjs
+          node --check labs/forge-zero/scripts/verify-rc1148-dual.mjs
+          git show d571d0ad3461091204a886059b75a7c058bcc186:physics3d.js > physics3d.rc1142-test.js
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node test_rc1146_opponents.cjs
+      - run: node test_rc1141_timeline.cjs
+      - run: node test_rc1142_gate_score.cjs
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - name: Existing Chrome and recording component
@@ -372,10 +375,10 @@ jobs:
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
           cd labs/forge-zero
           npx playwright install ffmpeg
-      - run: node labs/forge-zero/scripts/verify-rc1147-phoenix-label.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1148-dual.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1147-phoenix-label
-          path: captures-nextgen/rc1147/
+          name: rc1148-dual
+          path: captures-nextgen/rc1148/
           retention-days: 7

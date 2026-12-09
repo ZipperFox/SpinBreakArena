@@ -1,7 +1,7 @@
 'use strict';
 // Score rules consume real engine events only. No solver/AI changes.
 const SECONDS=20,GOAL=2;
-const eligible=r=>!r.practice&&r.arena==='colosseum'&&r.players.length===1&&r.bots===1&&!r.duelExchange&&!r.launchObserve;
+const eligible=r=>!r.practice&&r.arena==='colosseum'&&r.players.length===1&&(r.bots===1||(r.bots===2&&r.shortOpponent==='dual'&&r.chaos===false))&&!r.duelExchange&&!r.launchObserve;
 function create(ids){return {points:Object.fromEntries(ids.map(id=>[id,0])),charges:new Map(),awards:[],gateWinner:null,outcome:null};}
 function publicState(s){return s?{seconds:SECONDS,goal:GOAL,points:{...s.points},awards:s.awards.slice(),outcome:s.outcome}:null;}
 function observe(s,e,input){

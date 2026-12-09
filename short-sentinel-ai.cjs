@@ -4,7 +4,7 @@
 const WAYPOINTS=[[1.55,-.95],[-1.55,-.95],[-1.55,.95],[1.55,.95]];
 const SPEED=2.2,NEAR_SPEED=3.2,ACCEL=5,NEAR=1.85,COMMIT=.38,RECOVER=.65;
 const norm=(x,z)=>{const n=Math.hypot(x,z);return n>1e-6?[x/n,z/n]:[0,0];};
-function eligible(r,m){return r.shortOpponent==='sentinel'&&r.shortMode&&r.chaos===false&&!r.practice&&r.arena==='colosseum'&&!r.duelExchange&&!r.launchObserve&&m.length===2&&m.filter(p=>p.bot).length===1;}
+function eligible(r,m){return ['sentinel','dual'].includes(r.shortOpponent)&&r.shortMode&&r.chaos===false&&!r.practice&&r.arena==='colosseum'&&!r.duelExchange&&!r.launchObserve&&(r.shortOpponent==='sentinel'&&m.length===2&&m.filter(p=>p.bot).length===1||r.shortOpponent==='dual'&&m.length===3&&m.filter(p=>p.bot).length===2);}
 function spawn(){return {x:2.4,z:-1.2,vx:-1.3,vz:-.3};}
 function create(){return {waypoint:0,mode:'patrol',until:0,nextMeet:0,pausedUntil:0,dir:null,encounters:[],patrolSteps:0,meetSteps:0,pausedSteps:0,driveDistance:0,last:null};}
 function pause(r,p){const s=p?.sentinelAI;if(!s)return;s.pausedUntil=Math.max(s.pausedUntil,r.age+RECOVER);s.mode='recover';s.until=0;s.dir=null;s.nextMeet=Math.max(s.nextMeet,s.pausedUntil+.3);}
