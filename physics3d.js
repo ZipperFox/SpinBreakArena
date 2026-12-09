@@ -4,6 +4,7 @@ const ARCADE=require('./short-arcade-opening.cjs');
 const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
+const RECOVERY=require('./short-recovery.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -218,7 +219,7 @@ function makeEngine(tops,parts,callbacks){
  }
  function bSet(p,v,speed,cap){p.body.setLinvel(V(v.x*cap/speed,v.y,v.z*cap/speed),true);}
  function smashScope(r,p){return !!(r.shortScore&&!p.bot&&ARCADE.eligible(r,r.fighters));}
- function smashBlock(r,p){if(!smashScope(r,p))return null;if(r.status!=='playing')return 'not-playing';if(!p.alive)return 'not-alive';if(p.launchPending||p.fallen)return 'blocked';if(p.chargeCd>0)return 'cooldown';if(p.spin<13)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age)return 'stunned';if(!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';if(!target(r,p,null))return 'no-opponent';return null;}
+ function smashBlock(r,p){if(!smashScope(r,p))return null;if(r.status!=='playing')return 'not-playing';if(!p.alive)return 'not-alive';if(p.launchPending||p.fallen)return 'blocked';if(p.chargeCd>0)return 'cooldown';if(p.spin<13)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age)return 'stunned';if(p.recovery?.state==='active'||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p))&&!RECOVERY.allows(r,p,gateImpact(r,p)))return 'rebound';if(!target(r,p,null))return 'no-opponent';return null;}
  function charge(r,p,id,aim=null,requestedOverride=undefined,cut=null){if(smashBlock(r,p))return false;if(!p.alive||p.launchPending||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const shortManual=!!(r.shortScore&&!p.bot&&!r.practice&&r.arena==='colosseum'),ownVelocity=p.body.linvel(),chosen=shortManual?MANUAL_CHARGE.direction(aim,ownVelocity.x,ownVelocity.z):null;
@@ -254,9 +255,9 @@ function makeEngine(tops,parts,callbacks){
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(frozen?{shortCut:{id:cut.id,started:cut.start,dx:cut.dx,dz:cut.dz}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
- function stanceBlock(r,p){if(!smashScope(r,p))return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';return null;}
+ function stanceBlock(r,p){return smashScope(r,p)?RECOVERY.block(r,p):'not-preview';}
  function counter(r,p,requestId=null){
-  if(smashScope(r,p)){if(stanceBlock(r,p)||typeof requestId!=='string'||!requestId.length||requestId.length>64)return false;p.counterUntil=r.age+2.5;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);p.recoilStance={requestId,at:+r.age.toFixed(4),until:p.counterUntil};callbacks.event(r,'counter_ready',`${p.name} · 反震架勢`,p.id,0,{x:p.x,y:p.y,recoilStance:{owner:p.id,...p.recoilStance}});return true;}
+  if(smashScope(r,p)){if(typeof requestId!=='string'||!requestId.length||requestId.length>64||!RECOVERY.start(r,p,requestId))return false;callbacks.event(r,'recovery_start','',p.id,0,{x:p.x,y:p.y,recovery:{owner:p.id,requestId,at:r.age}});return true;}
   if(!p.alive||p.launchPending||p.fallen||p.counterCd>0||p.spinEnergy<10||p.railTimer>0)return false;
   p.counterUntil=r.age+.55;p.counterCd=6.8;p.spinEnergy=Math.max(0,p.spinEnergy-2.1);
   callbacks.event(r,'counter_ready',`${p.name} · 反擊姿態！`,p.id,0,{x:p.x,y:p.y});return true;
@@ -404,6 +405,7 @@ function makeEngine(tops,parts,callbacks){
   const phy=r.physics;if(phy.trace){phy.trace.step++;traceStage(r,'step-entry',true);}
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    const b=p.body,pos=b.translation(),w=b.angvel(),v=b.linvel(),axis=quatAxis(b.rotation()),st=stats(p);
+   if(smashScope(r,p))RECOVERY.step(r,p,TICK);
    anomalyImpulse(r,p);
    // Real angular speed, tip friction and angular momentum: extra spin stabilization is an arcade assist.
    const spinSpeed=w.x*axis.x+w.y*axis.y+w.z*axis.z;
@@ -601,7 +603,7 @@ function makeEngine(tops,parts,callbacks){
          b.setLinvel(V(vel.x-nx*Math.max(0,outward)*1.6,Math.min(vel.y,.4),vel.z-nz*Math.max(0,outward)*1.6),true);
       }
    }
-   spinStop(r,p);if(p.railPrep&&(!p.alive||p.fallen||p.posture==='tumbling'||p.spin<13||p.stunUntil>r.age||p.chargeCd>0))p.railPrep.invalid=true;if(!p.alive)continue;enterLane(r,p);
+   spinStop(r,p);if(smashScope(r,p))RECOVERY.observe(r,p);if(p.railPrep&&(!p.alive||p.fallen||p.posture==='tumbling'||p.spin<13||p.stunUntil>r.age||p.chargeCd>0))p.railPrep.invalid=true;if(!p.alive)continue;enterLane(r,p);
    if(p.railTimer>0)p.railTimer=Math.max(0,p.railTimer-TICK);
    p.railCooldown=Math.max(0,p.railCooldown-TICK);
    if(p.impact>0)p.impact=Math.max(0,p.impact-TICK);
@@ -719,7 +721,7 @@ function makeEngine(tops,parts,callbacks){
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
-    ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
+    ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),recovery:p.recovery?{...p.recovery}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:p.fortressUntil>r.age,
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
