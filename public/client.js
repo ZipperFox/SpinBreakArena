@@ -726,7 +726,7 @@ function drawBreakLine(visual){
  if(path.length>1){ctx.save();ctx.lineJoin='round';ctx.lineCap='round';ctx.globalAlpha=Math.min(1,Math.max(0,(.65-(visual.time-cut.at))/.16));
   const stroke=(color,width)=>{ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();path.forEach((a,i)=>i?ctx.lineTo(CX+a[0],CY+a[1]):ctx.moveTo(CX+a[0],CY+a[1]));ctx.stroke();};
   stroke('#253139',5);stroke('#c2d3d8',2.3);ctx.restore();}
- return {at:cut.at,active:cut.active,turned:cut.turned,stop:cut.stop,points:path.length,path};
+ return {at:cut.at,active:cut.active,steps:cut.steps,stop:cut.stop,points:path.length,path};
 }
 function drawFortressLatch(r){
  ctx.save();

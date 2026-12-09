@@ -264,7 +264,7 @@ function makeEngine(tops,parts,callbacks){
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
- // RC1.144 opt-in. A single bounded momentum turn on the tip, not a
+ // RC1.145 opt-in. A single bounded momentum turn on the tip, not a
  // recovery impulse or a new attack. No target or input angle is read.
  function breakScope(r,p){return r.breakLineTrial===true&&r.chaos===false&&fortressScope(r,p);}
  function tipGrounded(r,p){
@@ -281,16 +281,11 @@ function makeEngine(tops,parts,callbacks){
   const pos=p.body.translation();return length(pos.x,pos.z)>=1.15&&length(pos.x,pos.z)<4.8&&tipGrounded(r,p);
  }
  function stopBreak(p,reason){if(p?.breakLine?.active){p.breakLine.active=false;p.breakLine.stop=reason;}}
- function turnBreak(p,limit){
-  const v=p.body.linvel(),speed=length(v.x,v.z),cut=p.breakLine;if(speed<1.4){stopBreak(p,'slow');return null;}
-  const h=Math.atan2(v.z,v.x),err=Math.atan2(Math.sin(cut.heading-h),Math.cos(cut.heading-h)),delta=clamp(err,-limit,limit),next=h+delta,m=p.body.mass();
-  if(Math.abs(delta)<1e-5){stopBreak(p,'heading');return null;}
-  p.body.applyImpulse(V((Math.cos(next)*speed-v.x)*m,0,(Math.sin(next)*speed-v.z)*m),true);
-  const w=p.body.linvel();cut.turned+=Math.abs(delta);cut.steps++;cut.maxSpeedGain=Math.max(cut.maxSpeedGain,length(w.x,w.z)-speed);
-  cut.last={before:[v.x,v.y,v.z],after:[w.x,w.y,w.z]};return cut.last;
- }
  function sampleBreak(r,p){
-  const cut=p.breakLine;if(!cut||!cut.active||!p.alive||!tipGrounded(r,p))return;
+  const cut=p.breakLine;if(!cut?.active)return;
+  // Observation only after the single cast impulse. No follow-up force.
+  if(r.age>cut.until+1e-7){stopBreak(p,'trace-end');return;}
+  if(!breakSafe(r,p)){stopBreak(p,'blocked');return;}
   const tip=p.tipCollider.translation(),a=[tip.x*U,tip.z*U,r.age],last=cut.path.at(-1);
   if(!last||length(a[0]-last[0],a[1]-last[1])>=1.4){cut.path.push(a);if(cut.path.length>32)cut.path.shift();}
  }
@@ -298,22 +293,18 @@ function makeEngine(tops,parts,callbacks){
   if(!breakSafe(r,p)||p.cool>0||p.fortressUsed||p.spinEnergy<12)return false;
   const pos=p.body.translation(),v=p.body.linvel(),radius=length(pos.x,pos.z),speed=length(v.x,v.z),nx=pos.x/radius,nz=pos.z/radius,out=v.x*nx+v.z*nz,tan=-v.x*nz+v.z*nx;
   if(radius<1.5||radius>4.55||speed<2||out<.8||out/speed<.28)return false;
-  const side=Math.abs(tan)>.15?Math.sign(tan):p.orbitSign;
-  // Choose a fixed inward-tangent heading from current momentum and
-  // centre only. A finite arc: 24 degrees now, then at most 4.3rad/s.
-  const heading=Math.atan2(-.42*nz+side*.9075*nx,-.42*nx-side*.9075*nz);
-  p.breakLine={at:r.age,until:r.age+.42,heading,active:true,turned:0,steps:0,maxSpeedGain:0,path:[],stop:null};
-  sampleBreak(r,p);const receipt=turnBreak(p,Math.PI*24/180);
-  if(!receipt){p.breakLine=null;return false;}
+  // Preserve the actual tangent (including its sign) and turn just the
+  // outward component into a bounded inward one. One impulse only.
+  const inward=-Math.min(out*.75,3.2),m=p.body.mass();
+  const targetX=nx*inward-nz*tan,targetZ=nz*inward+nx*tan;
+  const cut=p.breakLine={at:r.age,until:r.age+.42,active:true,steps:1,maxSpeedGain:0,path:[],stop:null};
+  sampleBreak(r,p);
+  p.body.applyImpulse(V((targetX-v.x)*m,0,(targetZ-v.z)*m),true);
+  const w=p.body.linvel(),afterOut=w.x*nx+w.z*nz,afterTan=-w.x*nz+w.z*nx;
+  cut.maxSpeedGain=Math.max(0,length(w.x,w.z)-speed);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;p.fortressUsed=true;p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
-  callbacks.event(r,'skill',p.name+' · 破線回切！',p.id,0,{x:pos.x*U,y:pos.z*U,breakLine:{at:r.age,radius,speed,out,tan,heading,side,...receipt}});
+  callbacks.event(r,'skill',p.name+' · 破線回切！',p.id,0,{x:pos.x*U,y:pos.z*U,breakLine:{at:r.age,radius,speed,out,tan,afterOut,afterTan,afterSpeed:length(w.x,w.z),before:[v.x,v.y,v.z],after:[w.x,w.y,w.z],steps:1}});
   return true;
- }
- function stepBreak(r,p){
-  const cut=p.breakLine;if(!cut?.active)return;
-  if(!breakSafe(r,p)){stopBreak(p,'blocked');return;}
-  if(r.age>cut.until+1e-7||cut.turned>=Math.PI*125/180){stopBreak(p,'limit');return;}
-  turnBreak(p,Math.min(4.3*TICK,Math.PI*125/180-cut.turned));
  }
  function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   if(breakScope(r,p))return beginBreak(r,p,t);
@@ -516,7 +507,6 @@ function makeEngine(tops,parts,callbacks){
    if(r.arena==='volcano'&&r.age%8>6&&r.age%8<7&&Math.abs(pos.x)<2) b.applyImpulse(V(.045,.06,.025),true);
    const speed=length(v.x,v.z),max=15;if(speed>max){const s=max/speed;b.setLinvel(V(v.x*s,v.y,v.z*s),true);}
    LINE.step(p,heldAim,TICK);if(p.bot)ARCADE.step(r,p,TICK);
-   if(p.breakLine?.active)stepBreak(r,p);
    const decay=(.005+(p.bladeUntil>r.age?.002:0)+Math.max(0,1-st.stamina*.11)*.003)*st.drain;
    b.applyTorqueImpulse(V(-w.x*.003*TICK,-w.y*decay*TICK,-w.z*.003*TICK),true);
   }

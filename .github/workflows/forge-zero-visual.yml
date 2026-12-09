@@ -344,7 +344,7 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1144-break-line:
+  rc1145-break-line:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -356,14 +356,14 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code d571d0ad3461091204a886059b75a7c058bcc186 HEAD -- . ':!server.js' ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!test_rc1144_break_line.cjs' ':!labs/forge-zero/scripts/verify-rc1144-break-line.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code d571d0ad3461091204a886059b75a7c058bcc186 HEAD -- . ':!server.js' ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!test_rc1144_break_line.cjs' ':!test_rc1145_break_line.cjs' ':!labs/forge-zero/scripts/verify-rc1144-break-line.mjs' ':!labs/forge-zero/scripts/verify-rc1145-break-line.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check physics3d.js
           node --check server.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rc1144-break-line.mjs
+          node --check labs/forge-zero/scripts/verify-rc1145-break-line.mjs
           git show d571d0ad3461091204a886059b75a7c058bcc186:physics3d.js > physics3d.rc1142-test.js
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node test_rc1144_break_line.cjs
+      - run: node test_rc1145_break_line.cjs
       - run: node test_rc1141_timeline.cjs
       - run: node test_rc1142_gate_score.cjs
       - run: node scripts/copy-three.js
@@ -375,10 +375,10 @@ jobs:
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
           cd labs/forge-zero
           npx playwright install ffmpeg
-      - run: node labs/forge-zero/scripts/verify-rc1144-break-line.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1145-break-line.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1144-break-line
-          path: captures-nextgen/rc1144/
+          name: rc1145-break-line
+          path: captures-nextgen/rc1145/
           retention-days: 7
