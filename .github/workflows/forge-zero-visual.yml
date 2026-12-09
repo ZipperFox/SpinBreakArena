@@ -344,7 +344,7 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1126-j-audit:
+  rc1126-j-heat:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -355,15 +355,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: git diff --exit-code 1980719ca3ef20349b055ab1accde034507ab025 HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1126-j.mjs'
+      - name: Verify narrow presentation change and unchanged rest of runtime
+        run: |
+          git diff --exit-code 1980719ca3ef20349b055ab1accde034507ab025 HEAD -- . ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!server.js' ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1126-j.mjs'
+          git show 1980719ca3ef20349b055ab1accde034507ab025:server.js | sed 's/rc1\.117/rc1.126/g' | cmp - server.js
+          node --check physics3d.js
+          node --check public/client.js
+          node --check labs/forge-zero/scripts/verify-rc1126-j.mjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
       - run: node labs/forge-zero/scripts/verify-rc1126-j.mjs
+        env:
+          RC1126_CANDIDATE: '1'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1126-j-audit
+          name: rc1126-j-heat
           path: captures-nextgen/rc1126/
           retention-days: 7

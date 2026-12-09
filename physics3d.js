@@ -264,8 +264,16 @@ function makeEngine(tops,parts,callbacks){
  function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12)return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
+  // Presentation receipt only, scoped to the existing private player short duel.
+  const blastHeat=t.power==='blast'&&smashScope(r,p)?{x:p.x,y:p.y,radius:3.4*U,pushed:[]}:null;
   switch(t.power){
-   case 'blast':near(3.4,q=>burst(r,q,p,6.0,1.5));break;
+   case 'blast':near(3.4,q=>{
+    if(!blastHeat)return burst(r,q,p,6.0,1.5);
+    const v=q.body.linvel(),x=q.x,y=q.y;
+    burst(r,q,p,6.0,1.5);
+    const a=q.body.linvel(),dv=[a.x-v.x,a.y-v.y,a.z-v.z];
+    if(Math.hypot(...dv)>.01)blastHeat.pushed.push({id:q.id,x,y,dv});
+   });break;
    case 'dash':case 'speed':p.boostUntil=r.age+3;charge(r,p,p.input.targetId);p.chargeCd=Math.min(p.chargeCd,2.3);break;
    case 'blade':p.bladeUntil=r.age+4.2;break;
    case 'fortress':case 'heal':p.fortressUntil=r.age+5.5;p.body.setAngvel(V(0,Math.max(55,p.body.angvel().y),0),true);break;
@@ -277,7 +285,7 @@ function makeEngine(tops,parts,callbacks){
    case 'nova':near(3.8,q=>burst(r,q,p,7,1.9));break;
   }
   p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
-  callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0);return true;
+  callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0,blastHeat?{x:blastHeat.x,y:blastHeat.y,blastHeat}:{});return true;
  }
  // A floor manifold on the chassis/core, not tip contact or pose alone, is
  // required. A small separation tolerance accommodates discrete solver steps.
