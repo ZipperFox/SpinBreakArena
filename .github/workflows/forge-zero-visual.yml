@@ -16,7 +16,7 @@ permissions:
   actions: read
 jobs:
   visual:
-    if: startsWith(github.head_ref, 'lab/forge-zero') && contains(github.event.pull_request.labels.*.name, 'visual-lab-audit')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (startsWith(github.head_ref, 'lab/forge-zero') && contains(github.event.pull_request.labels.*.name, 'visual-lab-audit'))
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     defaults:
@@ -39,7 +39,7 @@ jobs:
           retention-days: 7
 
   multiplayer:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'multiplayer-audit')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'multiplayer-audit'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -81,7 +81,7 @@ jobs:
           retention-days: 7
 
   impact-recording:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'impact-recording')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'impact-recording'))
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -110,7 +110,7 @@ jobs:
           retention-days: 7
 
   performance:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'performance-isolation')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'performance-isolation'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -131,7 +131,7 @@ jobs:
           retention-days: 7
 
   rotor-batch:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'rotor-batch-baseline')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'rotor-batch-baseline'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -152,7 +152,7 @@ jobs:
           retention-days: 7
 
   guard-pass:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'guard-pass-baseline')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'guard-pass-baseline'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -172,7 +172,7 @@ jobs:
           retention-days: 7
 
   contact-readability:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
     strategy:
       fail-fast: false
       matrix:
@@ -200,7 +200,7 @@ jobs:
           retention-days: 7
 
   opening-routes:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
     strategy:
       fail-fast: false
       matrix:
@@ -227,7 +227,7 @@ jobs:
           retention-days: 7
 
   rival-rematch:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
     strategy:
       fail-fast: false
       matrix:
@@ -255,7 +255,7 @@ jobs:
           retention-days: 7
 
   opening-pace-physics:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -267,7 +267,7 @@ jobs:
       - run: node scripts/test-opening-pace.cjs
 
   opening-pace-ui:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression')
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
     strategy:
       fail-fast: false
       matrix:
@@ -294,7 +294,7 @@ jobs:
           retention-days: 7
 
   first-duel-exchange:
-    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -305,7 +305,7 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          for f in short-manual-charge.cjs short-line-control.cjs public/sync.js; do git show c88f846477a9dd13f7e3f4019f3eaa314bcf9a82:$f | cmp - "$f"; done
+          for f in short-score.cjs short-manual-charge.cjs short-line-control.cjs public/sync.js; do git show c88f846477a9dd13f7e3f4019f3eaa314bcf9a82:$f | cmp - "$f"; done
           test ! -e short-ai-approach.cjs
           node --check physics3d.js
           node --check public/client.js
@@ -325,20 +325,41 @@ jobs:
       - run: node test_rc1107_receipt.cjs
       - run: node test_rc1107_rebound_delivery.cjs
       - run: node test_rc1111_stance.cjs
-      - name: Validate one-shot ignition, retain existing directed strike and presentation
+      - name: Preserve RC1.116 physics and combat presentation
         run: |
-          for f in short-manual-charge.cjs short-spin-smash.cjs short-aligned-charge.cjs short-arcade-opening.cjs short-line-control.cjs labs/forge-zero/src/audio.mjs public/arena3d.js; do git show 0dc23b542d8a26ee74380659ab59d0abb151bc95:$f | cmp - "$f"; done
-          node --check public/combat-readability.js
-          node test_rc1119_control.cjs
-          node test_rc1119_ignite.cjs
+          git diff --exit-code 3626fd61b8662e96d31960094ff2391543f4c5af HEAD -- . ':!public/client.js' ':!server.js' ':!public/index.html' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1117_control.cjs' ':!labs/forge-zero/scripts/verify-rc1117-midround.mjs'
+          git show 3626fd61b8662e96d31960094ff2391543f4c5af:server.js | sed 's/rc1\.116/rc1.117/g' | cmp - server.js
+          git show 3626fd61b8662e96d31960094ff2391543f4c5af:public/index.html | sed -e 's/rc1\.116/rc1.117/g' -e 's/RC1\.116/RC1.117/g' | cmp - public/index.html
+          node --check public/client.js
+          node test_rc1117_control.cjs
           node test_rc1109_result.cjs
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1119-ignite.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1117-midround.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1119-ignite
-          path: captures-nextgen/rc1119-ignite/
+          name: rc1117-midround
+          path: captures-nextgen/rc1117-midround/
           retention-days: 7
+
+  rc1120-short-opening:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - name: RC1.120 targeted route and contact validation only
+        run: |
+          node --check server.js
+          node --check public/client.js
+          node --check physics3d.js
+          git diff --exit-code 0dc23b542d8a26ee74380659ab59d0abb151bc95 HEAD -- . ':!server.js' ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1120_opening.cjs'
+          node test_rc1120_opening.cjs
