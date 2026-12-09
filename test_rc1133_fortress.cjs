@@ -20,14 +20,14 @@ function run(mod,{top='behemoth',press=true,normal=false,expire=false,wall=false
  const max=miss?65:wall?30:35;
  for(let i=0;i<max&&r.status==='playing';i++){e.tick(r,1/30);const st=e.snapshot(r);frames.push({at:r.age,actors:r.fighters.map(snap),shield:st.fighters[0].shield});if(contacts.length&&!wall&&!miss)break;}
  const first=contacts[0]||null,afterShield=e.snapshot(r).fighters[0].shield;
- return {top,press,normal,expire,wall,miss,before,after,accepted,shieldAtCast,afterShield,events,contacts,frames,first};
+ return {top,press,normal,expire,wall,miss,before,after,accepted,shieldAtCast,afterShield,events,contacts,frames,first,firstArenaContact:r.physics.firstArenaContact};
  }finally{e.free(r);Math.random=rand;}
 }
 (async()=>{await old.init();await current.init();
  const a=run(old),b=run(current),expired=run(current,{expire:true}),noCast=run(current,{press:false}),wall=run(current,{wall:true}),miss=run(current,{miss:true}),phoenixA=run(old,{top:'phoenix'}),phoenixB=run(current,{top:'phoenix'}),normalA=run(old,{normal:true}),normalB=run(current,{normal:true});
  const cases={a,b,expired,noCast,wall,miss,phoenixA,phoenixB,normalA,normalB};
  fs.writeFileSync(out+'/fixed.json',JSON.stringify(cases,null,2));
- console.log('RC1133_FIXED '+JSON.stringify(Object.fromEntries(Object.entries(cases).map(([k,x])=>[k,{accepted:x.accepted,shieldAtCast:x.shieldAtCast,afterShield:x.afterShield,first:x.first,events:x.events.map(e=>({kind:e.kind,id:e.id,at:e.at,fortressHit:e.fortressHit})),last:x.frames.at(-1)?.at}]))));
+ console.log('RC1133_FIXED '+JSON.stringify(Object.fromEntries(Object.entries(cases).map(([k,x])=>[k,{accepted:x.accepted,shieldAtCast:x.shieldAtCast,afterShield:x.afterShield,first:x.first,events:x.events.map(e=>({kind:e.kind,id:e.id,at:e.at,fortressHit:e.fortressHit})),arena:x.firstArenaContact,last:x.frames.at(-1)?.at}]))));
  assert(a.first&&b.first&&b.first.ev.fortressHit,'real physical contact required');
  const h=b.first.ev.fortressHit;assert(h.owner==='P1'&&h.trim>.05&&h.retreat>0&&h.retreat<h.rawRetreat&&h.trim<=h.rawRetreat*.50001);
  assert.deepEqual(a.before,b.before);assert.deepEqual(a.after,b.after,'original cast unchanged');
@@ -36,7 +36,7 @@ function run(mod,{top='behemoth',press=true,normal=false,expire=false,wall=false
  assert(b.shieldAtCast&&!b.afterShield&&b.events.filter(e=>e.fortressHit).length===1);
  assert(expired.first&&!expired.first.ev.fortressHit&&!expired.afterShield);
  assert(noCast.first&&!noCast.first.ev.fortressHit);
- assert(wall.events.some(e=>e.kind==='wall')&&!wall.events.some(e=>e.fortressHit)&&wall.afterShield);
+ assert(wall.firstArenaContact?.kind==='arena'&&wall.frames.some(f=>f.actors[0].v.x<-3&&f.actors[0].v.z<-3)&&!wall.events.some(e=>e.fortressHit)&&wall.afterShield);
  assert(!miss.events.some(e=>e.fortressHit)&&!miss.afterShield);
  assert.deepEqual(phoenixA,phoenixB);assert.deepEqual(normalA,normalB);
  console.log('RC1133_FIXED_PASS');
