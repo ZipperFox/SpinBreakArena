@@ -359,3 +359,13 @@ jobs:
           node --check physics3d.js
           node --check server.js
           node test_rc1122_recovery.cjs
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-rc1122-recovery.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1122-recovery-evidence
+          path: captures-nextgen/rc1122/
+          retention-days: 7

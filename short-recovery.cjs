@@ -23,7 +23,8 @@ function observe(r,p){const q=p.recovery;if(q?.state!=='active')return;
  q.stableSteps=stable(p)?q.stableSteps+1:0;
  if(q.stableSteps>=STABLE_STEPS){q.state='recovered';q.completedAt=r.age;}
 }
-function allows(r,p,gateImpact){const q=p.recovery;if(q?.state!=='recovered'||!sameContact(p,q)||!valid(p)||!stable(p))return false;
+function allows(r,p,gateImpact){const q=p.recovery;if(q?.state!=='recovered'||!sameContact(p,q)||!valid(p))return false;
+ const a=pose(p);if(a.n.y<START_Y||a.rate>12)return false;
  const pos=p.body.translation(),v=p.body.linvel();
  if(gateImpact&&Math.abs(pos.x)<2&&Math.abs(pos.z)>4&&v.z*Math.sign(pos.z)>0)return false;
  return true;
