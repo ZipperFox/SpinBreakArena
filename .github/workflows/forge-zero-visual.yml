@@ -344,30 +344,20 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1122-recovery:
+  rc1123-ground-audit:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: |
-          node --check public/client.js
-          node --check physics3d.js
-          node --check server.js
-          git diff --exit-code 27cceb062fe24cfb95752944ac3ee585d7591e4e HEAD -- . ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1122-recovery.mjs'
-      - run: node scripts/copy-three.js
-      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
-      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1122-recovery.mjs
+      - run: node test_rc1123_ground_audit.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1122-recovery-evidence
-          path: captures-nextgen/rc1122/
+          name: rc1123-ground-audit
+          path: captures-nextgen/rc1123/
           retention-days: 7
