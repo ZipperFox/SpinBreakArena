@@ -87,7 +87,7 @@ function syncPracticeMember(){const mine=room?.players?.find(p=>p.id===ownId);if
 for(const [id,fn] of [['practiceCentral',()=>requestPractice('central')],['practiceSide',()=>requestPractice('side')],['practiceAngle',()=>requestPractice('side-angle')],['practiceReady',()=>requestPractice('side-ready')],['practiceRetry',()=>requestPractice(room?.practice?.mode||'side')],['practiceExit',requestPracticeExit]])$(id)?.addEventListener('click',fn);
 const closeDuelTimeline=()=>!!room&&!room.practice&&room.arena==='colosseum'&&room.players?.length===1&&room.bots===1&&!room.duelExchange&&!room.launchObserve&&['playing','results'].includes(room.status);
 let frameVisual=null,frameSampling=false;
-function presentationState(){if(frameSampling)return frameVisual;timeline.setLowLatency(closeDuelTimeline());return timeline.sample()||latest;}
+function presentationState(){if(frameSampling)return frameVisual;timeline.setLowLatency(closeDuelTimeline());return timeline.sample(Date.now(),!!room?.shortMode&&closeDuelTimeline())||latest;}
 function showSyncedEvents(){
  const now=Date.now(),visualTime=timeline.visualTime;
  for(let i=0;i<pendingEvents.length;){const x=pendingEvents[i];

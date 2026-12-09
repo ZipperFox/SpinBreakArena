@@ -71,7 +71,7 @@
       if(this.offset===null||rtt<=this.bestRtt+10){this.offset=this.offset===null?estimate:this.offset*.80+estimate*.20;this.bestRtt=Math.min(this.bestRtt,rtt);return true;}
       return false;
     }
-    sample(localNow=Date.now()){
+    sample(localNow=Date.now(),private2D=false){
       const frames=this.frames;if(!frames.length)return null;
       let time=localNow+(this.offset??0)-this.delayMs;
       if(this.lowLatency){
@@ -85,9 +85,14 @@
         const desired=localNow+(this.offset??0)-this.targetDelay;
         if(this.cursor===null)this.cursor=clamp(time,oldest,newest);
         else{
-          const dt=clamp(localNow-(this.lastSampleWall??localNow),0,50);
+          const elapsed=Math.max(0,localNow-(this.lastSampleWall??localNow));
+          const dt=clamp(elapsed,0,50);
           const error=desired-this.cursor;
-          const advance=dt*clamp(1+error/160,.55,1.25);
+          // Only the private 2D caller opts in. A slow paint must not lose
+          // elapsed time on every sample and remain pinned to the oldest tick.
+          // Catch up at the existing rate bound using real elapsed time, but
+          // never cross the current delayed target or rewind after a stall.
+          const advance=private2D&&elapsed>50?Math.min(Math.max(0,error),elapsed*clamp(1+error/160,.55,1.25)):dt*clamp(1+error/160,.55,1.25);
           this.cursor=clamp(this.cursor+advance,oldest,newest);
         }
         this.lastSampleWall=localNow;
