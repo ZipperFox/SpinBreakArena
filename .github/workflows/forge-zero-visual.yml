@@ -344,10 +344,13 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1126-j-heat:
+  rc1127-j-feedback:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -355,23 +358,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify narrow presentation change and unchanged rest of runtime
+      - name: Exact RC1.126 mechanics and isolated client change
         run: |
-          git diff --exit-code 1980719ca3ef20349b055ab1accde034507ab025 HEAD -- . ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!server.js' ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1126-j.mjs'
-          git show 1980719ca3ef20349b055ab1accde034507ab025:server.js | sed 's/rc1\.117/rc1.126/g' | cmp - server.js
-          node --check physics3d.js
+          git diff --exit-code b675e3486868302cd853bc16273917899c5506db HEAD -- . ':!public/client.js' ':!public/index.html' ':!server.js' ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1127-j.mjs' ':!labs/forge-zero/scripts/verify-rc1127-replay.mjs'
+          git show b675e3486868302cd853bc16273917899c5506db:server.js | sed 's/rc1\.126/rc1.127/g' | cmp - server.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rc1126-j.mjs
+          node --check labs/forge-zero/scripts/verify-rc1127-j.mjs
+          node --check labs/forge-zero/scripts/verify-rc1127-replay.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: rc1126-j-heat
+          run-id: 48226307708
+          github-token: ${{ github.token }}
+          path: rc1127-source
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1126-j.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1127-replay.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1127-j.mjs
         env:
-          RC1126_CANDIDATE: '1'
+          RC1127_CANDIDATE: '1'
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1126-j-heat
-          path: captures-nextgen/rc1126/
+          name: rc1127-j-feedback
+          path: captures-nextgen/rc1127/
           retention-days: 7
