@@ -344,13 +344,10 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1127-j-feedback:
+  rc1129-blast-gate:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
     timeout-minutes: 7
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -358,30 +355,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Exact RC1.126 mechanics and isolated client change
-        run: |
-          git diff --exit-code b675e3486868302cd853bc16273917899c5506db HEAD -- . ':!public/client.js' ':!public/index.html' ':!server.js' ':!.github/workflows/forge-zero-visual.yml' ':!labs/forge-zero/scripts/verify-rc1127-j.mjs' ':!labs/forge-zero/scripts/verify-rc1127-replay.mjs'
-          git show b675e3486868302cd853bc16273917899c5506db:server.js | sed 's/rc1\.126/rc1.127/g' | cmp - server.js
+      - run: |
+          git diff --exit-code 944195bd8a2e28d6511fffd40c2a8b0c9211dac3 HEAD -- . ':!physics3d.js' ':!server.js' ':!short-score.cjs' ':!short-blast-gate.cjs' ':!public/client.js' ':!public/index.html' ':!test_rc1129_blast_gate.cjs' ':!labs/forge-zero/scripts/verify-rc1129-hold.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          node --check physics3d.js
+          node --check server.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rc1127-j.mjs
-          node --check labs/forge-zero/scripts/verify-rc1127-replay.mjs
-      - uses: actions/download-artifact@v4
-        with:
-          name: rc1126-j-heat
-          run-id: 48226307708
-          github-token: ${{ github.token }}
-          path: rc1127-source
+          node --check test_rc1129_blast_gate.cjs
+          node --check labs/forge-zero/scripts/verify-rc1129-hold.mjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node test_rc1129_blast_gate.cjs
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - run: cd labs/forge-zero && npx playwright install --with-deps chromium
-      - run: node labs/forge-zero/scripts/verify-rc1127-replay.mjs
-      - run: node labs/forge-zero/scripts/verify-rc1127-j.mjs
-        env:
-          RC1127_CANDIDATE: '1'
+      - run: node labs/forge-zero/scripts/verify-rc1129-hold.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1127-j-feedback
-          path: captures-nextgen/rc1127/
+          name: rc1129-blast-gate
+          path: captures-nextgen/rc1129/
           retention-days: 7
