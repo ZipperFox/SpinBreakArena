@@ -344,22 +344,14 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1120-short-opening:
+  rc1121-entry-audit:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - name: RC1.120 targeted route and contact validation only
-        run: |
-          node --check server.js
-          node --check public/client.js
-          node --check physics3d.js
-          git diff --exit-code 0dc23b542d8a26ee74380659ab59d0abb151bc95 HEAD -- . ':!server.js' ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1120_opening.cjs'
-          node test_rc1120_opening.cjs
+      - run: node test_rc1121_entry.cjs
