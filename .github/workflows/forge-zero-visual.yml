@@ -344,10 +344,10 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1138-result-viewport:
+  rc1140-timing:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
         with:
@@ -355,28 +355,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Exact rematch transaction and combat files
-        run: |
-          git diff --exit-code 95e1b72bce4346986f23914e21f5e8babb06ea25 HEAD -- . ':!server.js' ':!public/client.js' ':!public/index.html' ':!public/style.css' ':!labs/forge-zero/scripts/verify-rc1138-result-viewport.mjs' ':!.github/workflows/forge-zero-visual.yml'
-          git show 95e1b72bce4346986f23914e21f5e8babb06ea25:server.js | sed 's/rc1\.137/rc1.138/g' | cmp - server.js
-          node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rc1138-result-viewport.mjs
+      - run: |
+          git diff --exit-code a3f6a33706a61695f39b36244a8784988c7512f6 HEAD -- . ':!labs/forge-zero/scripts/verify-rc1140-timing.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          node --check labs/forge-zero/scripts/verify-rc1140-timing.mjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - run: node test_rc1117_control.cjs
-      - run: node test_rc1109_result.cjs
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
-      - name: Existing runner Chrome, recording component only
+      - name: Existing Chrome and recording component
         run: |
           CHROME="$(command -v google-chrome || command -v chromium)"
           test -x "$CHROME"
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
           cd labs/forge-zero
           npx playwright install ffmpeg
-      - run: node labs/forge-zero/scripts/verify-rc1138-result-viewport.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1140-timing.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1138-result-viewport
-          path: captures-nextgen/rc1138/
+          name: rc1140-timing
+          path: captures-nextgen/rc1140-timing/
           retention-days: 7

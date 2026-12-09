@@ -9,6 +9,7 @@ const SMASH=require('./short-spin-smash.cjs');
 const R = require('@dimforge/rapier3d-compat');
 let initialized = false;
 const U=40, RING=5.75, TICK=1/90, TAU=Math.PI*2;
+const BLAST_RANGE=3.4,EXHAUST_WINDOW=.8;
 const READ_OPENING_SCALE=.60; // RC1.67 B: same planar launch fraction for both participants.
 // V9.2: the lethal N/S gates are narrow, and a confirmed opponent impact is
 // required for a gate KO. This reduces unforced accidents without removing KOs.
@@ -176,7 +177,7 @@ function makeEngine(tops,parts,callbacks){
    return {...p,...(arcade&&p.bot?{arcadeOpening:{ended:false,steps:0}}:{}),launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
       supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
       chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,fortressArmed:false,fortressUsed:false,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
-      impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
+      impact:0,skillCount:0,exhaust:null,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
       lastHit:null,lastHitAt:-100,lastHitSpeed:0,lastContact:null,lastImpactAt:-100,chargeCount:0,flightCount:0,score:0};
   });
@@ -264,13 +265,40 @@ function makeEngine(tops,parts,callbacks){
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
+ function exhaustScope(r,p){return r.phoenixExhaustTrial===true&&r.chaos===false&&p.top==='phoenix'&&smashScope(r,p);}
+ function exhaustLegal(r,p){return r.status==='playing'&&exhaustScope(r,p)&&p.alive&&!p.launchPending&&!p.fallen&&p.spinEnergy>=12;}
+ // Current actual position; never remember a target or the original cast centre.
+ function exhaustTarget(r,p){const a=p.body.translation();return r.fighters.find(q=>{if(q.id===p.id||!q.alive||q.launchPending)return false;const b=q.body.translation();return length(a.x-b.x,a.z-b.z)<BLAST_RANGE;});}
+ function exhaustPush(r,p,q,arm){
+  const a=p.body.translation(),b=q.body.translation(),v=q.body.linvel();
+  burst(r,q,p,6.0,1.5);const w=q.body.linvel(),dv=[w.x-v.x,w.y-v.y,w.z-v.z];
+  p.exhaust=null;
+  return {x:a.x*U,y:a.z*U,radius:BLAST_RANGE*U,pushed:Math.hypot(...dv)>.01?[{id:q.id,x:b.x*U,y:b.z*U,dv}]:[],exhaust:{castAt:arm.castAt,until:arm.until,distance:length(a.x-b.x,a.z-b.z)}};
+ }
+ function stepExhaust(r,p){
+  const arm=p.exhaust;if(!arm)return;
+  if(!exhaustLegal(r,p)||r.age>arm.until+1e-7){p.exhaust=null;return;}
+  const q=exhaustTarget(r,p);if(!q)return;
+  const heat=exhaustPush(r,p,q,arm);
+  if(heat.pushed.length)callbacks.event(r,'phoenix_exhaust_hit',p.name+' · 赤焰推擊',p.id,0,{x:heat.x,y:heat.y,blastHeat:heat});
+ }
  function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
+  if(t.power==='blast'&&exhaustScope(r,p)){
+   const arm={castAt:r.age,until:r.age+EXHAUST_WINDOW},q=exhaustTarget(r,p);
+   const a=p.body.translation(),other=foes[0]?.body.translation();
+   const castDistance=other?length(a.x-other.x,a.z-other.z):null;
+   p.exhaust=arm;
+   const heat=q?exhaustPush(r,p,q,arm):null;
+   p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
+   callbacks.event(r,'skill',p.name+' · 赤焰排氣！',p.id,0,{x:a.x*U,y:a.z*U,exhaust:{...arm,castDistance,immediate:!!q},...(heat?.pushed.length?{blastHeat:heat}:{})});
+   return true;
+  }
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
-  const blastHeat=t.power==='blast'&&smashScope(r,p)?{x:p.x,y:p.y,radius:3.4*U,pushed:[]}:null;
+  const blastHeat=t.power==='blast'&&smashScope(r,p)?{x:p.x,y:p.y,radius:BLAST_RANGE*U,pushed:[]}:null;
   switch(t.power){
-   case 'blast':near(3.4,q=>{
+   case 'blast':near(BLAST_RANGE,q=>{
     if(!blastHeat)return burst(r,q,p,6.0,1.5);
     const v=q.body.linvel(),x=q.x,y=q.y;
     burst(r,q,p,6.0,1.5);
@@ -665,6 +693,9 @@ function makeEngine(tops,parts,callbacks){
     }
    }
   }
+  // At each existing solver step, after actual motion and KO checks.
+  // This is a skill impulse, never a collision or score event.
+  if(r.phoenixExhaustTrial===true&&r.status==='playing')for(const p of r.fighters)if(p.exhaust)stepExhaust(r,p);
   if(phy.trace)traceStage(r,'post-field',false);
  }
  // One deliberate ordinary AI attack. No movement override, no special
@@ -748,6 +779,7 @@ function makeEngine(tops,parts,callbacks){
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true}:{}),
+    ...(exhaustScope(r,p)?{phoenixExhaust:exhaustLegal(r,p)&&p.exhaust&&r.age<=p.exhaust.until+1e-7?{...p.exhaust}:null}:{}),
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
