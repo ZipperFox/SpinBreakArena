@@ -308,3 +308,53 @@
 .match-command.short-rematch .short-rematch-error{grid-column:1/-1;grid-row:5;color:#e6b997;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
 .match-command.short-rematch .short-rematch-error[hidden]{display:none!important}
 @media(max-width:720px){.product-duel .match-command.duel-results.short-rematch .big-btn,.product-duel .match-command.duel-results.short-rematch .duel-alternate{grid-column:1/-1;min-height:48px;padding:7px 9px}.match-command.short-rematch button strong{font-size:12px}.match-command.short-rematch button small{font-size:11px}}
+
+/* RC1.138 — keep the existing result controls in a dedicated first-screen
+   grid. The page remains browsable below the result; no fixed button overlay,
+   duplicate control, JS scroll or battle layout change. */
+body.short-result-focus{--result-header:60px;overflow:hidden;overflow-anchor:none}
+body.short-result-focus .site-header{position:fixed;inset:0 0 auto;height:var(--result-header);min-height:var(--result-header);max-height:var(--result-header);background:#0a0e11;z-index:40;box-sizing:border-box}
+body.short-result-focus .layout{position:fixed;inset:var(--result-header) 0 0;max-width:none;margin:0;padding:0 max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:12px;align-items:stretch;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
+body.short-result-focus .stage-col{order:1;flex:0 0 auto;box-sizing:border-box;width:100%;max-width:1360px;margin:0 auto;height:calc(100dvh - var(--result-header));min-height:0;display:flex;flex-direction:column;gap:5px;padding:4px 0 max(6px,env(safe-area-inset-bottom));background:#0a0e11}
+body.short-result-focus .right-col{order:2;display:block;flex:0 0 auto;width:100%;max-width:1360px;margin:0 auto}
+body.short-result-focus .left-col{order:3;display:block;flex:0 0 auto;width:100%;max-width:1360px;margin:0 auto}
+body.short-result-focus .stage-col>.stage-header{flex:0 0 auto;min-height:34px;margin:0}
+body.short-result-focus .stage-col>.forge-camera,body.short-result-focus .stage-col>.stage-top-fighters,body.short-result-focus .stage-col>.stage-foot,body.short-result-focus .stage-col>.practice-panel,body.short-result-focus .stage-col>.render-diag-panel,body.short-result-focus .stage-col>.arena-roster-status{display:none!important}
+body.short-result-focus .stage-col>.stage-frame{flex:1 1 0;width:100%;height:auto;min-height:0;max-height:none;aspect-ratio:auto!important;margin:0;overflow:hidden}
+body.short-result-focus .stage-col>.match-command.short-rematch{flex:0 0 auto;width:100%;min-width:0;margin:0;box-sizing:border-box;gap:4px 8px;padding:7px 10px;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto;align-items:stretch}
+body.short-result-focus .short-rematch .overlay-heading{font-size:16px;line-height:1.25;grid-column:1/-1}
+body.short-result-focus .short-rematch .overlay-sub{grid-column:1/-1;grid-row:2;min-width:0}
+body.short-result-focus .short-rematch .overlay-sub p{margin:3px 0;font-size:11px;line-height:1.25}
+body.short-result-focus .short-rematch .result-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+body.short-result-focus .short-rematch .result-row{grid-template-columns:24px minmax(0,1fr) auto;min-width:0;gap:4px;padding:3px 5px}
+body.short-result-focus .short-rematch .result-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.short-result-focus .stage-col>.match-command.short-rematch .big-btn,body.short-result-focus .stage-col>.match-command.short-rematch .duel-alternate{grid-row:3;width:100%;max-width:none;min-width:0;min-height:48px;height:auto;margin:0;padding:6px 9px}
+body.short-result-focus .stage-col>.match-command.short-rematch .big-btn{grid-column:1}
+body.short-result-focus .stage-col>.match-command.short-rematch .duel-alternate{grid-column:2}
+body.short-result-focus .short-rematch .short-rematch-error{grid-row:4}
+@media(max-width:720px){
+ body.short-result-focus{--result-header:48px}
+ body.short-result-focus .stage-title{font-size:15px}
+ body.short-result-focus .stage-timer strong{font-size:19px}
+ body.short-result-focus .short-rematch .result-row{grid-template-columns:20px minmax(0,1fr) auto;font-size:11px}
+ body.short-result-focus .stage-col>.match-command.short-rematch{padding:6px 7px}
+ body.short-result-focus .stage-col>.match-command.short-rematch .big-btn,body.short-result-focus .stage-col>.match-command.short-rematch .duel-alternate{min-height:56px;padding:6px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ body.short-result-focus{--result-header:42px}
+ body.short-result-focus .site-header{padding:4px 10px}
+ body.short-result-focus .brand-mark{height:26px;width:26px}
+ body.short-result-focus .brand-title{font-size:20px}
+ body.short-result-focus .brand-sub{display:none}
+ body.short-result-focus .stage-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(244px,36%);grid-template-rows:auto minmax(0,1fr);align-items:stretch;gap:5px 8px}
+ body.short-result-focus .stage-col>.stage-header{grid-column:1/-1;grid-row:1;min-height:30px}
+ body.short-result-focus .stage-title{font-size:15px}
+ body.short-result-focus .stage-timer strong{font-size:18px}
+ body.short-result-focus .stage-col>.stage-frame{grid-column:1;grid-row:2;width:100%;height:100%;min-height:0}
+ body.short-result-focus .stage-col>.match-command.short-rematch{grid-column:2;grid-row:2;align-self:center;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto;gap:4px;padding:6px 7px}
+ body.short-result-focus .short-rematch .result-list{grid-template-columns:1fr}
+ body.short-result-focus .stage-col>.match-command.short-rematch .big-btn,body.short-result-focus .stage-col>.match-command.short-rematch .duel-alternate{grid-column:1;min-height:44px;padding:5px 7px}
+ body.short-result-focus .stage-col>.match-command.short-rematch .big-btn{grid-row:3}
+ body.short-result-focus .stage-col>.match-command.short-rematch .duel-alternate{grid-row:4}
+ body.short-result-focus .short-rematch .short-rematch-error{grid-row:5}
+}

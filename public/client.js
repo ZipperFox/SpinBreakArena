@@ -130,6 +130,17 @@ function entryBounds(reason){
 }
 function updateBattleLayout(playing){
  const roundKey=playing?room?.code+':'+room?.round:null,newRound=playing&&(!wasPlaying||hintRound!==roundKey);
+ // Carry the focused battle viewport into this private short result only.
+ // Do not steal focus or scroll a player who is interacting elsewhere.
+ const shortResult=!playing&&room?.status==='results'&&room.shortMode&&productDuel()&&room.host===ownId;
+ if(!shortResult)document.body.classList.remove('short-result-focus');
+ else if(wasPlaying){
+  const col=document.querySelector('.stage-col'),active=document.activeElement,rect=els.stageFrame.getBoundingClientRect();
+  const visible=Math.max(0,Math.min(innerHeight,rect.bottom)-Math.max(0,rect.top));
+  const elsewhere=active&&active!==document.body&&active!==document.documentElement&&!col.contains(active);
+  const settingsOpen=!!document.querySelector('.settings-fold[open]');
+  document.body.classList.toggle('short-result-focus',!elsewhere&&!settingsOpen&&visible>=Math.min(rect.height*.5,innerHeight*.4));
+ }
  document.body.classList.toggle('round-playing',playing);
  if(newRound){
    hintRound=roundKey;lastHudUpdate=-Infinity;
@@ -137,7 +148,7 @@ function updateBattleLayout(playing){
    wasPlaying=true;applyOrientation();setHint(hintDecision==='offered','round-entry');traceHint('round-entry-decision');
    bringBattleIntoView();entryBounds('entry-layout-sync');
  }else if(!playing){
-   if(wasPlaying){hintDecision='round-ended';setHint(false,'round-ended');traceHint('round-ended');if(room?.status==='results')requestAnimationFrame(()=>{if(room?.status==='results')bringBattleIntoView();});}
+   if(wasPlaying){hintDecision='round-ended';setHint(false,'round-ended');traceHint('round-ended');if(room?.status==='results'&&!room.shortMode)requestAnimationFrame(()=>{if(room?.status==='results'&&!room.shortMode)bringBattleIntoView();});}
    wasPlaying=false;hintRound=null;
  }else applyOrientation();
 }
