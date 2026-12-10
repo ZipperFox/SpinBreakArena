@@ -5,6 +5,7 @@ const SENTINEL=require('./short-sentinel-ai.cjs');
 const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
+const GATE=require('./short-forge-gate.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -81,6 +82,7 @@ function makeEngine(tops,parts,callbacks){
   r.physics.trace?.fixed.push({label:'floor',col:r.physics.floor});
   r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
   r.physics.firstArenaContact=null;
+  r.physics.forgeGate=GATE.active(r)?GATE.create():null;const gate=r.physics.forgeGate;
   r.physics.firstDuelAttack=!r.practice&&r.duelExchange===true&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&['colosseum','vortex'].includes(r.arena)?{phase:'waiting',deadline:12}:null;
   // Tall overlapping upright cylinders, NOT low spheres. A rounded horizontal row
   // acts like a ramp and can vault a fast spinning top over the barrier.
@@ -89,9 +91,9 @@ function makeEngine(tops,parts,callbacks){
    const a=(i+.5)*TAU/104;
    const danger=Math.abs(Math.cos(a))<Math.sin(EXIT_HALF_ANGLE);
    const portal=Math.abs(Math.sin(a))<.19;
-   if(danger||portal)continue;
+   if(danger||(portal&&!gate))continue;
    const guard=fixed(r,R.ColliderDesc.cylinder(1.68,.225),5.75*Math.cos(a),1.50,5.75*Math.sin(a),.58,.10);
-   r.physics.guardColliders.add(guard.handle);
+   r.physics.guardColliders.add(guard.handle);if(gate&&GATE.sector(a))gate.segments.push({collider:guard,x:5.75*Math.cos(a),z:5.75*Math.sin(a),rad:.225,kind:'guard'});
   }
   // RC1.82: only the existing two Colosseum pillars in a normal 1v1.
   // Min is stronger than the default Average rule on the unchanged rotor
@@ -103,7 +105,7 @@ function makeEngine(tops,parts,callbacks){
   for(const side of [-1,1])for(let i=0;i<22;i++){
    const a=(side===1?0:Math.PI)+(i-10.5)*.043;
    const wall=fixed(r,R.ColliderDesc.cylinder(1.40,.245),6.84*Math.cos(a),1.27,6.84*Math.sin(a),.50,.08);
-   r.physics.railColliders.add(wall.handle);
+   r.physics.railColliders.add(wall.handle);if(gate&&GATE.sector(a))gate.segments.push({collider:wall,x:6.84*Math.cos(a),z:6.84*Math.sin(a),rad:.245,kind:'rail'});
   }
  }
  function create(r,members){
@@ -333,6 +335,7 @@ function makeEngine(tops,parts,callbacks){
  }
  function enterLane(r,p){if(p.railTimer>0||p.railCooldown>0||!p.alive||p.fallen)return;
   const t=p.body.translation(),v=p.body.linvel(),dist=length(t.x,t.z);
+  if(GATE.corridor(r.physics.forgeGate,t))return;
   if(dist<5.85||Math.abs(t.z)>1.6||Math.abs(t.x)<5.3)return;
   // Real colliders still govern the top. Original arcade rail applies acceleration and steering impulses.
   SMASH.cancel(p,'rail');p.railTimer=.85;p.railCooldown=5.6;p.railSign=t.z<0?1:-1;
@@ -438,6 +441,7 @@ function makeEngine(tops,parts,callbacks){
       b.applyImpulse(V(-nz*p.orbitSign*torque,0,nx*p.orbitSign*torque),true);
     }
    }
+   if(GATE.corridor(phy.forgeGate,pos)&&p.railTimer>0){p.railTimer=0;p.railExitObservation=null;if(p.railPrep)p.railPrep.invalid=true;}
    if(p.railTimer>0){ // real guided impulses; no teleport and no instant elimination.
      const [nx,nz]=norm(pos.x,pos.z),vRad=v.x*nx+v.z*nz;
      const tx=-nz*p.railSign,tz=nx*p.railSign;
@@ -473,6 +477,7 @@ function makeEngine(tops,parts,callbacks){
   // Capture approach velocity before the solver reverses it; hit feedback must follow contact, not separation.
   limitOpeningPace(r);
   const preContact=new Map(r.fighters.filter(p=>p.alive).map(p=>[p.id,p.body.linvel()]));
+  const gateBefore=phy.forgeGate?.phase==='open'?new Map(r.fighters.filter(p=>p.alive).map(p=>[p.id,p.body.translation()])):null;
   if(phy.trace)traceStage(r,'pre-solver',true);
   phy.world.step(phy.queue);
   if(phy.trace)traceStage(r,'post-solver',true);
@@ -623,7 +628,9 @@ function makeEngine(tops,parts,callbacks){
   // pockets and the E/W return lanes untouched. Center-field aerial KOs stay.
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    const b=p.body,pos=b.translation(),dist=length(pos.x,pos.z),sine=dist>0?Math.abs(pos.z/dist):0;
-   const protectedWall=dist>4.35&&dist<6.55&&sine>=.20&&sine<=Math.cos(EXIT_HALF_ANGLE);
+   const crossed=GATE.crossing(phy.forgeGate,gateBefore?.get(p.id),pos);
+   if(crossed){const hit=gateImpact(r,p),receipt={side:crossed.side,x:pos.x*U,y:pos.z*U,crossZ:crossed.crossZ*U,at:+r.age.toFixed(4),id:p.id,hit,hitAt:p.lastHitAt||null};phy.forgeGate.exit=receipt;callbacks.ko(r,p,'擊出場外',{gateConfirmed:hit,exitX:receipt.x,exitY:receipt.y,forgeGateExit:receipt});if(r.status!=='playing')return;continue;}
+   const protectedWall=!GATE.corridor(phy.forgeGate,pos)&&dist>4.35&&dist<6.55&&sine>=.20&&sine<=Math.cos(EXIT_HALF_ANGLE);
    if(protectedWall){
       const vel=b.linvel();
       if(pos.y>.72&&vel.y>.55)b.setLinvel(V(vel.x,.55,vel.z),true);
@@ -721,6 +728,8 @@ function makeEngine(tops,parts,callbacks){
   p.windup=null;cut.phase='release';const accepted=charge(r,p,cut.targetId,null,undefined,cut);cut.phase=accepted?'released':'cancelled';if(!accepted)callbacks.event(r,'short_cut_cancel',p.name+' · 切入中止',p.id,0,{shortCut:{id:cut.id}});return true;
  }
  function tick(r,dt){if(r.status!=='playing')return;r.age+=dt;
+  const phy=r.physics,transition=GATE.update(phy.forgeGate,r.age,s=>{phy.guardColliders.delete(s.collider.handle);phy.railColliders.delete(s.collider.handle);phy.world.removeCollider(s.collider,true);});
+  if(transition)callbacks.event(r,'forge_gate_'+transition,transition==='open'?'鍛門開啟':'鍛門預警','',0,{phase:transition});
   if(r.age>=OBSERVE_LAUNCH_SECONDS)for(const p of r.fighters)if(p.launchPending)releaseLaunch(r,p,'timeout');
   updateAnomaly(r);
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
@@ -739,7 +748,8 @@ function makeEngine(tops,parts,callbacks){
   if(r.fighters.filter(p=>p.alive).length<=1)callbacks.finish(r);
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
-   geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
+   ...(r.physics?.forgeGate?{forgeGate:GATE.publicState(r.physics.forgeGate,r.age)}:{}),
+    geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
    openingPace:r.physics?.openingPace?{...r.physics.openingPace}:null,
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
      const p=d.body.translation();return {id:d.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:d.r};

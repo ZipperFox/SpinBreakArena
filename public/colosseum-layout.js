@@ -47,7 +47,21 @@
  const colors={returnBed:'#172b30',returnShoulder:'#46585d',returnEdge:'#8eaaac',returnBevel:'#70898b',guardSeam:'#202a2e',flowEtch:'#657e80',guardBase:'#354348',guardEdge:'#b0bdbf',guardRim:'#65767b',guardBolt:'#cbd0cc',exitDark:'#0d1417',exitShoulder:'#896a49',hazardDark:'#14191b',hazardLight:'#cba667',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
  // Draw in original world coordinates (40 pixels per metre), directly on
  // the existing canvas. Polygon silhouettes carry meaning without text/color.
- function draw2D(ctx,quietDuel=false){ctx.save();ctx.scale(40,40);for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=quietDuel&&s.material==='laneChevron'?'#4f686c':quietDuel&&s.material==='laneEdge'?'#769194':colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}ctx.restore();}
+ function draw2D(ctx,quietDuel=false,gate=null){ctx.save();ctx.scale(40,40);if(gate){ctx.save();ctx.beginPath();ctx.rect(-20,-20,40,40);for(const side of [-1,1]){const a=side>0?0:P;ctx.moveTo(0,0);ctx.lineTo(10*Math.cos(a-gate.angle),10*Math.sin(a-gate.angle));ctx.arc(0,0,10,a-gate.angle,a+gate.angle);ctx.closePath();}ctx.clip('evenodd');}for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=quietDuel&&s.material==='laneChevron'?'#4f686c':quietDuel&&s.material==='laneEdge'?'#769194':colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}if(gate){ctx.restore();drawForgeGate(ctx,gate);}ctx.restore();}
+ // Physical segment centers are supplied by the server. The steel lip stays
+ // across the throat until atomic removal; recessed sockets remain afterwards.
+ function drawForgeGate(ctx,g){
+  const open=g.phase==='open',warning=g.phase==='warning',travel=warning?Math.max(0,Math.min(1,(g.progress-.65)/.35)):open?1:0;
+  for(const side of [-1,1]){
+   const a=side>0?0:P,half=g.angle;
+   const band=(r0,r1,color)=>{ctx.beginPath();ctx.arc(0,0,r1,a-half,a+half);ctx.arc(0,0,r0,a+half,a-half,true);ctx.closePath();ctx.fillStyle=color;ctx.fill();};
+   band(4.25,7.38,'#182226');band(4.3,5.05,'#2d373a');
+   for(let i=0;i<10;i++){const b=a-half+(i+.12)*(2*half/10),e=b+2*half/10*.58;ctx.beginPath();ctx.arc(0,0,5.13,b,e);ctx.arc(0,0,4.83,e,b,true);ctx.closePath();ctx.fillStyle=warning||open?'#caa050':'#665c46';ctx.fill();}
+   if(open){band(5.46,5.98,'#10191c');band(6.57,7.10,'#0c1417');}
+   for(const p of g.segments.filter(p=>Math.sign(p.x)===side)){ctx.beginPath();ctx.arc(p.x,p.z,p.rad+.045,0,TAU);ctx.fillStyle='#0e171b';ctx.fill();if(!open){ctx.beginPath();ctx.arc(p.x,p.z,p.rad*(1-.28*travel),0,TAU);ctx.fillStyle=p.kind==='guard'?'#58666a':'#424f54';ctx.fill();ctx.strokeStyle='#939c98';ctx.lineWidth=.035;ctx.stroke();}}
+   if(!open){band(5.70,5.79,'#a6afa8');band(6.79,6.87,'#657278');}else band(6.94,7.0,'#9e7c42');
+  }
+ }
  // RC1.102: static machined floor seams, calibrated from RC1.101 measured
  // ground tracks (Lynx/Fox) and rendered decision-to-charge delay .49-.56 s.
  // Centres are in metres; both lines cross the observed approach, not a

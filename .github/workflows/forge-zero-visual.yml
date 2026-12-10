@@ -344,7 +344,7 @@ jobs:
           path: captures-nextgen/rc1117-midround/
           retention-days: 7
 
-  rc1155-direction:
+  rc1156-gate:
     if: github.head_ref == 'lab/forge-zero-candidate-rc1'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -356,10 +356,30 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code 18b5799b3b9124062ab18141d9d038b466f2ae50 HEAD -- . ':!public/client.js' ':!public/index.html' ':!public/combat-readability.js' ':!labs/forge-zero/scripts/verify-rc1154-contact.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code 18b5799b3b9124062ab18141d9d038b466f2ae50 HEAD -- . ':!server.js' ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!public/colosseum-layout.js' ':!short-forge-gate.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
-          node --check labs/forge-zero/scripts/verify-rc1154-contact.mjs
-          node --check public/combat-readability.js
-      - run: node labs/forge-zero/scripts/verify-rc1154-contact.mjs
+          node --check labs/forge-zero/scripts/verify-rc1156-gate.mjs
+          node --check public/colosseum-layout.js
+          node --check short-forge-gate.cjs
+          node --check short-center-control.cjs
+          node test_rc1150_center.cjs
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node test_rc1141_timeline.cjs
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - name: Existing Chrome and recording component
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME"
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+          cd labs/forge-zero
+          npx playwright install ffmpeg
+      - run: node labs/forge-zero/scripts/verify-rc1156-gate.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1156-gate
+          path: captures-nextgen/rc1156/
+          retention-days: 7
