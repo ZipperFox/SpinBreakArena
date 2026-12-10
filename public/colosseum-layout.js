@@ -4,6 +4,23 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.SPINBREAK_COLOSSEUM_LAYOUT=api;})(typeof window==='undefined'?null:window,function(){
  'use strict';
  const P=Math.PI,TAU=P*2;
+ // A single hinged east-mouth steel blade. Shared dimensions in metres.
+ const boardSpec=Object.freeze({x:4.83,z:.64,halfLength:.68,halfWidth:.10,halfHeight:.35,angles:[0,P*40/180]});
+ const boardEligible=r=>!!(r.shortMode===true&&!r.practice&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===1&&r.shortOpponent==='pursuit'&&!r.duelExchange&&!r.launchObserve&&!r.forgeGateTrial);
+ const boardActive=r=>boardEligible(r)&&r.boardTrial===true;
+ function drawBoard2D(ctx,b,t){
+  if(!b)return null;const g=boardSpec,a=g.angles[b.face],l=g.halfLength,w=g.halfWidth;
+  ctx.save();ctx.scale(40,40);ctx.translate(g.x,g.z);
+  ctx.fillStyle='#152126';ctx.strokeStyle='#64747a';ctx.lineWidth=.025;ctx.beginPath();ctx.arc(0,0,.22,0,TAU);ctx.fill();ctx.stroke();
+  ctx.rotate(a);ctx.fillStyle='#1a2326';ctx.fillRect(-l,-w-.035,l*2,w*2+.07);
+  ctx.fillStyle='#71838a';ctx.fillRect(-l,-w,l*2,w*2);ctx.fillStyle='#d4d2bf';ctx.fillRect(-l,-w,l*2,.055);
+  ctx.fillStyle='#42525a';ctx.fillRect(-l,w-.04,l*2,.04);
+  for(const x of [-l+.09,l-.09]){ctx.beginPath();ctx.arc(x,0,.038,0,TAU);ctx.fillStyle='#e0d9c7';ctx.fill();}
+  ctx.beginPath();ctx.arc(0,0,.09,0,TAU);ctx.fillStyle='#292f30';ctx.fill();ctx.strokeStyle='#c3bca4';ctx.stroke();ctx.restore();
+  let sparks=0;const c=b.contact,age=c&&t-c.at;
+  if(c&&age>=-.005&&age<.20){ctx.save();ctx.scale(40,40);ctx.translate(c.x,c.z);ctx.globalAlpha=Math.max(0,1-age/.20);ctx.strokeStyle='#f6d9a1';ctx.lineWidth=.025;for(let i=0;i<4;i++){const h=c.normal[0],v=c.normal[1],s=(i-1.5)*.25,dx=h-v*s,dz=v+h*s;ctx.beginPath();ctx.moveTo(dx*.035,dz*.035);ctx.lineTo(dx*(.10+age*.55),dz*(.10+age*.55));ctx.stroke();sparks++;}ctx.restore();}
+  return {face:b.face,sparks,contactSeq:sparks?c.seq:null};
+ }
  const shapes=[];
  const poly=(material,points)=>shapes.push({material,points});
  const box=(material,x,z,w,d)=>poly(material,[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]]);
@@ -128,5 +145,5 @@
   }
   ctx.restore();return {stage,segments:2,sign,from,to};
  }
- return {shapes,colors,draw2D,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
+ return {shapes,colors,draw2D,boardSpec,boardEligible,boardActive,drawBoard2D,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
 });
