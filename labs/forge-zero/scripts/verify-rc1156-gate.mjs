@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import vm from 'node:vm';
 const require=createRequire(import.meta.url),GATE=require('../../../short-forge-gate.cjs'),PHYSICS=require('../../../physics3d.js'),SHORT=require('../../../short-score.cjs'),{TOPS,PARTS,validBuild,validLaunch,ko,finish,publicRoom}=require('../../../server.js');
-const out='captures-nextgen/rc1168',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const out='captures-nextgen/rc1169',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 await fs.mkdir(out,{recursive:true});
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31996',HOST:'127.0.0.1'},stdio:'inherit'});
-let browser,ctx;const report={rule:'One normal readable 2D round, real existing swap action, same-room next start, narrow viewport layout; no reroll.',rounds:[]};
+let browser,ctx;const report={rule:'Two ordinary same-room rounds: leave or J after rendered heavy rebound. No reroll.',rounds:[]};
 try{
  let healthy=false;for(let i=0;i<120;i++){try{healthy=(await(await fetch(url+'/health')).json()).version==='11.0-rc1.138';if(healthy)break;}catch{}await sleep(100);}assert(healthy);
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -27,24 +27,25 @@ try{
  assert(!await p.locator('#forgeGateTrial').isChecked());
  assert(!await p.locator('#readableTrial').isChecked());assert(!await p.locator('#survivalTrial').isChecked());
  await p.locator('.settings-fold summary').click();await p.locator('#readableTrial').check();await p.locator('.settings-fold summary').click();
- const initial=await read(),code=initial.room.code,own=initial.ownId;
- await tap('#dynamicOverlayBtn');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');const round=(await read()).room.round;
- await wait(r=>{const d=window.SPINBREAK_SPIN_DIAGNOSTICS;return d?.renderer==='2d'&&d.round===r&&d.readableTrial&&d.actors?.length===2&&d.time>=.3;},round);
- await p.screenshot({path:out+'/arena-new.png'});
- const first=wire.find(e=>e.t==='tick'&&e.round===round),before=first.fighters.find(f=>f.id===own);assert.equal(before.top,'phoenix');
- await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results',null,30000);await wait(()=>document.getElementById('centerOverlay').classList.contains('short-rematch')&&!document.getElementById('centerOverlay').classList.contains('hidden'),null,12000);
- const result=(await read()).room;
- const inspect=()=>p.evaluate(()=>{const a=document.getElementById('dynamicOverlayBtn'),b=document.getElementById('shortSwapBtn'),s=document.getElementById('stageFrame');function info(e){const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);return {text:e.textContent,enabled:!e.disabled,rect:{x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom},within:r.width>0&&r.height>0&&r.x>=0&&r.y>=0&&r.right<=innerWidth+.5&&r.bottom<=innerHeight+.5,hit:!!hit&&e.contains(hit)};}return {viewport:[innerWidth,innerHeight],primary:info(a),swap:info(b),stageHeight:s.getBoundingClientRect().height,readable:document.body.classList.contains('readable-trial')};});
- const layouts=[];for(const [width,height] of [[1348,936],[390,844],[844,390]]){await p.setViewportSize({width,height});await sleep(180);const row=await inspect();layouts.push(row);console.log('RC1168_LAYOUT '+JSON.stringify(row));await p.screenshot({path:out+'/result-'+width+'x'+height+'.png'});assert(row.readable&&row.primary.enabled&&row.primary.within&&row.primary.hit&&row.swap.enabled&&row.swap.within&&row.swap.hit&&row.stageHeight>0);}
- // Compare the original controls at the same result, restore readable mode,
- // and use the actual existing button, not a direct socket or garage action.
- await p.setViewportSize({width:1348,height:936});await sleep(150);
- await p.locator('.settings-fold summary').click();await p.locator('#readableTrial').uncheck();await p.locator('.settings-fold summary').click();await sleep(100);const original=await inspect();assert(!original.readable&&original.primary.enabled&&original.swap.enabled);await p.screenshot({path:out+'/result-original.png'});
- await p.locator('.settings-fold summary').click();await p.locator('#readableTrial').check();await p.locator('.settings-fold summary').click();await sleep(100);
- await tap('#shortSwapBtn');await wait(r=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta();return m.room?.status==='playing'&&m.room.round===r+1&&m.room.players.find(p=>p.id===m.ownId)?.top==='behemoth';},round);
- await wait(r=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta(),d=window.SPINBREAK_SPIN_DIAGNOSTICS;return m.latest?.round===r&&m.latest.fighters.find(f=>f.id===m.ownId)?.top==='behemoth'&&d?.renderer==='2d'&&d.round===r&&d.readableTrial&&d.actors?.length===2&&d.time>=.3;},round+1);
- const end=await read(),after=end.latest.fighters.find(f=>f.id===own),actor=await p.evaluate(id=>window.SPINBREAK_SPIN_DIAGNOSTICS.actors.find(a=>a.id===id),own);
- assert.equal(end.room.code,code);assert.equal(after.top,'behemoth');assert.equal(end.room.players.find(p=>p.id===own).top,'behemoth');assert(actor);assert.deepEqual(after.build,before.build);assert.deepEqual(end.latest.fighters.find(f=>f.bot).build,first.fighters.find(f=>f.bot).build);assert.equal(end.latest.fighters.find(f=>f.bot).top,first.fighters.find(f=>f.bot).top);
- await p.screenshot({path:out+'/swap-next-round.png'});
- const summary={code,round,nextRound:end.room.round,before:{top:before.top,build:before.build},after:{top:after.top,build:after.build},actor,original,layouts,outcome:result.shortScore.outcome,points:result.shortScore.points,retainedOpponent:end.latest.fighters.find(f=>f.bot).top};report.rounds.push(summary);report.errors=errors;console.log('RC1168_RESULT '+JSON.stringify(summary));assert.deepEqual(errors.filter(e=>!/WebGL|Error creating WebGL context/i.test(e)),[]);
+ assert(!await p.locator('#reboundTrial').isChecked());await p.locator('#reboundTrial').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.reboundTrial);
+ const initial=await read(),code=initial.room.code,own=initial.ownId;let roster=null;
+ await p.evaluate(()=>{window.__returnPaint=[];function sample(){const d=window.SPINBREAK_SPIN_DIAGNOSTICS,q=window.SPINBREAK_CUES?.diagnostic?.();if(d?.renderer==='2d'&&(d.actors?.some(a=>a.reboundReadyMark)||q?.renderedEvents?.length))window.__returnPaint.push({round:d.round,time:d.time,ready:!!d.actors?.some(a=>a.reboundReadyMark),events:q?.renderedEvents||[]});requestAnimationFrame(sample);}requestAnimationFrame(sample);});
+ for(const choose of [false,true]){
+  await tap('#dynamicOverlayBtn');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');const start=await read(),round=start.room.round;assert.equal(start.room.code,code);assert(start.room.reboundTrial);
+  await wait(r=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.round===r,round);
+  const first=wire.find(e=>e.t==='tick'&&e.round===round),load=first.fighters.map(f=>({id:f.id,top:f.top,build:f.build,launch:f.launch}));if(roster)assert.deepEqual(load,roster);else roster=load;
+  await p.keyboard.down('ArrowRight');await sleep(550);await p.keyboard.up('ArrowRight');
+  let press=null;const events=()=>wire.filter(e=>e.t==='event'&&e.round===round);
+  if(choose)for(let i=0;i<300;i++){const m=await read(),a=m.latest?.fighters?.find(f=>f.id===own);if(m.room.status!=='playing'||!a?.alive)break;
+   const seen=await p.evaluate(r=>{const d=window.SPINBREAK_SPIN_DIAGNOSTICS;return d?.round===r&&d.actors?.some(a=>a.reboundReadyMark)?d.time:null;},round);
+   if(a.reboundReady&&seen!==null&&events().some(e=>e.kind==='hit'&&e.impactTier==='heavy'&&[e.id,e.otherId].includes(own))){press={at:m.latest.time,paintTime:seen,choice:a.reboundChoice};await p.keyboard.press('j');break;}await sleep(65);
+  }
+  await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results',null,30000);await wait(()=>!document.getElementById('centerOverlay').classList.contains('hidden'),null,12000);
+  const end=await read(),ev=events(),frames=wire.filter(e=>e.t==='tick'&&e.round===round),paint=await p.evaluate(r=>window.__returnPaint.filter(x=>x.round===r),round),heavy=ev.filter(e=>e.kind==='hit'&&e.impactTier==='heavy'&&[e.id,e.otherId].includes(own)),returns=ev.filter(e=>e.kind==='rebound_return'&&e.id===own),hits=ev.filter(e=>e.kind==='hit'&&e.returnHit?.owner===own),firstHeavy=heavy[0],shot=returns[0],later=shot?ev.filter(e=>e.kind==='hit'&&[e.id,e.otherId].includes(own)&&e.at>shot.at):[],rendered=hits.filter(e=>paint.some(x=>x.events.some(m=>m.seq===e.seq&&m.returnHit&&m.sparks>0)));
+  const states=frames.map(f=>({time:f.time,me:f.fighters.find(p=>p.id===own)})).filter(x=>x.me?.reboundChoice),available=states.filter(x=>x.me.reboundReady).map(x=>x.time),reason=!firstHeavy?'no natural heavy':!available.length?'no separated near-fighting rebound window':!choose?'left unspent':!press?'no rendered ready cue before expiry':!shot?'J not accepted':!later.length?'no second physical contact':!hits.length?'second contact did not qualify':'second physical hit confirmed';
+  assert(returns.length<=1&&hits.length<=1);if(!choose)assert(!returns.length&&!hits.length);if(shot){const x=shot.reboundReturn;assert(firstHeavy&&Math.abs(firstHeavy.at-x.firstAt)<.0002&&shot.at-firstHeavy.at<=1.0001&&x.spinBefore-x.spinAfter>=7.999&&Math.abs(x.axialAfter)<Math.abs(x.axialBefore));}if(hits.length){assert(shot&&hits[0].at>shot.at&&hits[0].at-shot.at<=.8001);assert(!hits[0].scoreAward||hits[0].scoreAward.chargeSeq);}
+  const summary={choose,code,round,roster:load,press,firstHeavy,available,readyPaint:paint.some(x=>x.ready),returns,secondContacts:later,hits,rendered:rendered.map(e=>e.seq),reason,points:end.room.shortScore.points,outcome:end.room.shortScore.outcome};report.rounds.push({...summary,frames,events:ev,paint});console.log('RC1169_ROUND '+JSON.stringify(summary));await p.screenshot({path:out+'/result-'+round+'.png'});
+ }
+ const [leave,attack]=report.rounds;const gate={naturalHeavyBoth:!!leave.firstHeavy&&!!attack.firstHeavy,leaveChoice:leave.available.length>0&&leave.readyPaint&&!leave.returns.length,attackChoice:!!attack.press&&attack.returns.length===1,secondContact:attack.hits.length===1,painted:attack.rendered.length===1};
+ report.gate=gate;report.errors=errors;console.log('RC1169_GATE '+JSON.stringify(gate));assert.deepEqual(errors.filter(e=>!/WebGL|Error creating WebGL context/i.test(e)),[]);console.log(Object.values(gate).every(Boolean)?'RC1169_CANDIDATE technical comparison; human repeatability unverified':'RC1169_STOP natural post-contact choice not demonstrated; no reroll or deploy');
 }finally{await fs.writeFile(out+'/results.json',JSON.stringify(report,null,2));await ctx?.close();await browser?.close();server.kill();}
