@@ -90,6 +90,70 @@
   }
   ctx.restore();
  }
+ // RC1.177 static cast-steel table, same plan-view world and guard sectors.
+ // Relief is painted in the existing material footprint, never a collider.
+ function drawCastSteel2D(ctx){
+  ctx.save();ctx.scale(40,40);ctx.lineJoin='miter';ctx.lineCap='butt';
+  const poly=(pts,fill,edge=null,w=.025)=>{ctx.beginPath();pts.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(edge){ctx.strokeStyle=edge;ctx.lineWidth=w;ctx.stroke();}};
+  const stroke=(pts,col,w)=>{ctx.beginPath();pts.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke();};
+  const disc=(x,z,r,fill)=>{ctx.beginPath();ctx.arc(x,z,r,0,TAU);ctx.fillStyle=fill;ctx.fill();};
+  const polar=(r,a)=>[r*Math.cos(a),r*Math.sin(a)];
+  const band=(r0,r1,a,b,fill,edge=null)=>{ctx.beginPath();ctx.arc(0,0,r1,a,b);ctx.arc(0,0,r0,b,a,true);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(edge){ctx.strokeStyle=edge;ctx.lineWidth=.028;ctx.stroke();}};
+  const steel=ctx.createLinearGradient(-4,-5,3,6);steel.addColorStop(0,'#646b6b');steel.addColorStop(.32,'#42494b');steel.addColorStop(.7,'#30383b');steel.addColorStop(1,'#222a2d');
+  const floor=ctx.createRadialGradient(-.8,-1.4,.6,0,0,5.6);floor.addColorStop(0,'#343d40');floor.addColorStop(.74,'#30383b');floor.addColorStop(1,'#252e31');
+  const base=ctx.createLinearGradient(0,-6.5,0,6.5);base.addColorStop(0,'#252c2f');base.addColorStop(.53,'#161d20');base.addColorStop(1,'#0d1215');
+  // Four independent foundation quadrants. Open mouths are never crossed by a rim.
+  for(let i=0;i<4;i++){
+   const a=i*P/2+.22,b=(i+1)*P/2-.22;
+   band(5.36,6.53,a,b,'#0b1012');band(5.43,6.46,a,b,base,'#2b3436');
+   band(6.18,6.42,a,b,'#252d30');band(6.38,6.46,a,b,'#0e1518');
+   for(let j=0;j<3;j++){const t=a+(b-a)*(j+.5)/3;
+    ctx.save();ctx.translate(...polar(6.30,t));ctx.rotate(t);poly([[-.23,-.19],[.19,-.16],[.24,.13],[-.23,.19]],'#343c3e','#101618');stroke([[-.16,-.13],[.14,-.10]],'#68706d',.035);disc(.04,0,.056,'#0c1215');ctx.restore();
+   }
+  }
+  disc(0,0,5.51,floor);disc(0,0,2.75,'#323b3d');
+  // Low-contrast segmented floor plates, broad unmarked center.
+  for(let i=0;i<8;i++){const a=i*TAU/8+.025,b=(i+1)*TAU/8-.025;
+   band(2.76,5.40,a,b,i%2?'#323b3d':'#343d3f');stroke([polar(2.79,a),polar(5.36,a)],'#242c2f',.045);
+   stroke([polar(2.79,a+.012),polar(5.36,a+.012)],'#41494a',.022);
+  }
+  ctx.strokeStyle='#40494a';ctx.lineWidth=.025;ctx.beginPath();ctx.arc(0,0,2.75,0,TAU);ctx.stroke();
+  // Original shared silhouettes for the four guard sectors and lanes.
+  // Darker flat materials give the existing contours tangible depth.
+  const metal={...colors,guardBase:'#424c4e',guardEdge:'#78827f',guardRim:'#515b5c',guardBolt:'#8f9892',guardSeam:'#252c2e',flowEtch:'#5f7272',exitDark:'#11181b',exitShoulder:'#785e48',hazardDark:'#1b2020',hazardLight:'#ba9e70',laneRim:'#43595e',laneDark:'#202e32',laneEdge:'#77989a',laneGroove:'#152226',laneChevron:'#a5beb9',returnBed:'#19282c',returnShoulder:'#43555a',returnEdge:'#758f91',returnBevel:'#657a7c'};
+  for(const s of shapes){
+   const fill=s.material==='guardBase'?steel:metal[s.material];poly(s.points,fill,['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)?'#1a2325':null);
+  }
+  // Sculpted guard bevels, recessed shadow, sparse hex-head fasteners.
+  for(let i=0;i<4;i++){
+   const a=i*P/2+.22,b=(i+1)*P/2-.22;
+   band(5.47,5.57,a,b,'#1b2528');band(5.57,5.65,a,b,'#78817d');
+   band(5.91,6.03,a,b,'#343e41');band(6.04,6.13,a,b,'#687270');
+   for(let j=0;j<4;j++){const t=a+(b-a)*(j+.5)/4;
+    ctx.save();ctx.translate(...polar(5.86,t));ctx.rotate(t);disc(0,0,.115,'#20282a');poly(Array.from({length:6},(_,k)=>polar(.083,k*TAU/6)),'#727b78','#31393b');stroke([[-.039,-.025],[.039,.025]],'#333b3b',.022);ctx.restore();
+   }
+   for(const t of [a,b]){const n=polar(1,t),v=[-n[1],n[0]],pt=(r,u)=>[n[0]*r+v[0]*u,n[1]*r+v[1]*u];poly([pt(5.45,-.04),pt(6.16,-.04),pt(6.42,.12),pt(5.55,.12)],'#343a3b','#161e20');stroke([pt(5.47,-.04),pt(6.16,-.04)],'#8a8d81',.045);}
+  }
+  for(const sign of [-1,1]){
+   const X=p=>p.map(([x,z])=>[sign*x,z]),Z=p=>p.map(([x,z])=>[x,sign*z]);
+   // E/W: enclosed continuous recessed return channel, a single inward arrow.
+   poly(X([[4.92,-.64],[5.45,-.92],[6.34,-1.24],[6.84,-.55],[6.84,.55],[6.34,1.24],[5.45,.92],[4.92,.64]]),'#1c2a2e');
+   for(const side of [-1,1]){const Y=p=>X(p.map(([x,z])=>[x,z*side]));
+    poly(Y([[5.03,.68],[5.42,.97],[6.26,1.55],[6.54,1.45],[6.13,1.21],[5.44,.79],[5.06,.63]]),'#4c5c5d','#243134');
+    stroke(Y([[5.06,.66],[5.44,.83],[6.13,1.23]]),'#8ba4a2',.05);
+    for(let i=0;i<3;i++){const x=5.54+i*.28,z=.88+i*.16;poly(Y([[x-.1,z-.07],[x+.08,z+.13],[x+.16,z+.13],[x-.03,z-.12]]),'#627b7a','#293a3b');}
+   }
+   poly(X([[6.07,-.38],[5.68,-.38],[5.13,0],[5.68,.38],[6.07,.38],[5.52,0]]),'#aac0b9','#263638',.04);
+   stroke(X([[6.00,-.34],[5.70,-.34],[5.19,0],[5.70,.34],[6.00,.34]]),'#c0d0c8',.026);
+   // N/S: open dark cut, warm side-wall sections and transverse safety inlay.
+   poly(Z([[-1.04,4.80],[1.04,4.80],[1.24,6.65],[-1.24,6.65]]),'#10171a');
+   for(const s of [-1,1]){const Y=p=>Z(p.map(([x,z])=>[x*s,z]));poly(Y([[1.08,5.49],[1.43,5.31],[1.76,6.42],[1.32,6.64]]),'#594b3c','#252b2b');poly(Y([[1.08,5.49],[1.19,5.46],[1.42,6.53],[1.30,6.56]]),'#af9b7b','#383631');poly(Y([[1.19,5.46],[1.43,5.31],[1.76,6.42],[1.42,6.53]]),'#786651');stroke(Y([[1.08,5.49],[1.30,6.56]]),'#ccb28b',.046);}
+   poly(Z([[-.99,5.10],[.99,5.10],[.99,5.49],[-.99,5.49]]),'#232725');
+   for(let i=0;i<5;i++){const x=-.96+i*.36;poly(Z([[x,5.115],[x+.17,5.115],[x+.32,5.48],[x+.15,5.48]]),'#c0a77c');}
+   ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 .36px system-ui,sans-serif';ctx.fillStyle='#a99577';ctx.fillText('OUT',0,sign*5.87);ctx.restore();
+  }
+  ctx.restore();
+ }
  function drawReadableGate(ctx,sign,age){
   if(Math.abs(sign)!==1||!Number.isFinite(age)||age<0||age>=620)return null;
   const u=Math.min(1,age/150),back=age<260?u:Math.max(0,1-(age-260)/360);
@@ -175,5 +239,5 @@
   }
   ctx.restore();return {stage,segments:2,sign,from,to};
  }
- return {shapes,colors,draw2D,drawReadable2D,drawReadableGate,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
+ return {shapes,colors,draw2D,drawReadable2D,drawCastSteel2D,drawReadableGate,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
 });
