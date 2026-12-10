@@ -6,6 +6,7 @@ const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
 const GATE=require('./short-forge-gate.cjs');
+const RESERVE=require('./short-reserve-hit.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -269,7 +270,7 @@ function makeEngine(tops,parts,callbacks){
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
- function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+ function skill(r,p){if(RESERVE.scope(r,p)){if(!RESERVE.arm(r,p))return false;callbacks.event(r,'reserve_arm','蓄力鎖定',p.id,0,{x:p.x,y:p.y,armedAt:+r.age.toFixed(4)});return true;}if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
@@ -580,7 +581,10 @@ function makeEngine(tops,parts,callbacks){
       }
      }
      const telemetry=fortressHit?contactTelemetry():originalTelemetry;
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:telemetry,...(stanceHit?{recoilStance:stanceHit}:{}),...(fortressHit?{fortressHit}:{}),...(spinSmash?{spinSmash}:{})});
+     // Preserve the ordinary telemetry used by scoring. Separate receipt is
+     // sampled immediately before/after the additional physical impulse.
+     const reserveHit=RESERVE.contact(r,a,b,normal,telemetry,impulse,parrier);
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:telemetry,...(stanceHit?{recoilStance:stanceHit}:{}),...(fortressHit?{fortressHit}:{}),...(spinSmash?{spinSmash}:{}),...(reserveHit?{reserveHit}:{})});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
@@ -760,7 +764,7 @@ function makeEngine(tops,parts,callbacks){
     ...(r.shortScore&&!p.bot?{lightControl:p.lightControl?{...p.lightControl}:null,lightReboundUntil:p.lightReboundUntil??null}:{}),...(r.shortScore&&p.bot&&p.arcadeOpening?{arcadeOpening:{...p.arcadeOpening}}:{}),...(r.shortScore&&p.sentinelAI?{sentinelAI:SENTINEL.snapshot(p.sentinelAI)}:{}),spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
-    windup:p.windup?{...p.windup}:null,
+    windup:p.windup?{...p.windup}:null,...(RESERVE.scope(r,p)?{reserveHitState:RESERVE.state(r,p)}:{}),
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true}:{}),
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};

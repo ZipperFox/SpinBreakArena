@@ -8,6 +8,7 @@ const PHYSICS = require('./physics3d');
 const SHORT=require('./short-score.cjs');
 const CENTER=require('./short-center-control.cjs');
 const GATE=require('./short-forge-gate.cjs');
+const RESERVE=require('./short-reserve-hit.cjs');
 const LINE=require('./short-line-control.cjs');
 const PRACTICE=require('./practice-launch.cjs');
 const {opportunity:practiceGeometry}=require('./public/combat-readability.js');
@@ -97,10 +98,10 @@ function safeName(v) { return String(v || '挑戰者').replace(/[<>\\\r\n\t]/g,'
 function code() { let s; do { s = [...crypto.randomBytes(5)].slice(0,5).map(v=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[v%32]).join(''); } while(rooms.has(s)); return s; }
 const dualShort=r=>r.shortMode===true&&r.shortOpponent==='dual'&&r.bots===2&&SHORT.eligible(r);
 const centerShort=r=>dualShort(r)&&r.centerTrial===true;
-function publicRoom(r) {return {code:r.code,host:r.host,status:r.status,arena:r.arena,chaos:r.chaos!==false,openingPace:r.openingPace==='read'?'read':'original',duelExchange:r.duelExchange===true,...(!r.practice&&r.arena==='colosseum'&&r.players.length===1&&(r.bots===1||dualShort(r))?{launchObserve:!!r.launchObserve&&!r.duelExchange,shortMode:!!r.shortMode&&SHORT.eligible(r),...(r.shortMode&&SHORT.eligible(r)&&r.chaos===false?{shortOpponent:dualShort(r)?'dual':r.shortOpponent==='sentinel'?'sentinel':'pursuit',...(dualShort(r)?{centerTrial:centerShort(r)}:{forgeGateTrial:GATE.active(r),...(r.physics?.forgeGate?.exit?{forgeGateExit:r.physics.forgeGate.exit}:{})})}:{}),shortScore:dualShort(r)?null:SHORT.publicState(r.shortScore),...(r.shortScore&&r.shortGate&&!dualShort(r)?{shortGate:r.shortGate}:{})}:{}),bots:r.bots,players:r.players.map(p=>({id:p.id,name:p.name,top:p.top,build:p.build,launch:p.launch,bot:p.bot,connected:p.connected!==false,ready:p.connected!==false})),results:r.results||null,round:r.round,practice:r.practice?{mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress,comparison:r.practice.comparison||{},launch:PRACTICE.playerLaunch(r.practice.mode,practicePlan)}:null};}
+function publicRoom(r) {return {code:r.code,host:r.host,status:r.status,arena:r.arena,chaos:r.chaos!==false,openingPace:r.openingPace==='read'?'read':'original',duelExchange:r.duelExchange===true,...(!r.practice&&r.arena==='colosseum'&&r.players.length===1&&(r.bots===1||dualShort(r))?{launchObserve:!!r.launchObserve&&!r.duelExchange,shortMode:!!r.shortMode&&SHORT.eligible(r),...(r.shortMode&&SHORT.eligible(r)&&r.chaos===false?{shortOpponent:dualShort(r)?'dual':r.shortOpponent==='sentinel'?'sentinel':'pursuit',...(dualShort(r)?{centerTrial:centerShort(r)}:{forgeGateTrial:GATE.active(r),reserveHitTrial:RESERVE.enabled(r),...(r.physics?.forgeGate?.exit?{forgeGateExit:r.physics.forgeGate.exit}:{})})}:{}),shortScore:dualShort(r)?null:SHORT.publicState(r.shortScore),...(r.shortScore&&r.shortGate&&!dualShort(r)?{shortGate:r.shortGate}:{})}:{}),bots:r.bots,players:r.players.map(p=>({id:p.id,name:p.name,top:p.top,build:p.build,launch:p.launch,bot:p.bot,connected:p.connected!==false,ready:p.connected!==false})),results:r.results||null,round:r.round,practice:r.practice?{mode:r.practice.mode,seconds:PRACTICE.SECONDS,progress:r.practice.progress,comparison:r.practice.comparison||{},launch:PRACTICE.playerLaunch(r.practice.mode,practicePlan)}:null};}
 function send(ws, obj) { if (!ws || ws.closed) return; if(ws.sock.writableLength>1024*1024)return disconnect(ws); const data = Buffer.from(JSON.stringify(obj)); let head; if (data.length<126) {head=Buffer.from([0x81,data.length]);} else if(data.length<65536){head=Buffer.alloc(4);head[0]=0x81;head[1]=126;head.writeUInt16BE(data.length,2);}else {head=Buffer.alloc(10);head[0]=0x81;head[1]=127;head.writeBigUInt64BE(BigInt(data.length),2);} try{ws.sock.write(Buffer.concat([head,data]));}catch{disconnect(ws);} }
 function broadcast(r,obj){for(const p of r.players){if(!p.bot)send(p.ws,obj);}}
-function updateLobby(r){ if(!dualShort(r)){r.centerTrial=false;r.centerControl=null;}if(!GATE.eligible(r))r.forgeGateTrial=false;r.updated=now();broadcast(r,{t:'room',room:publicRoom(r)}); }
+function updateLobby(r){ if(!dualShort(r)){r.centerTrial=false;r.centerControl=null;}if(!GATE.eligible(r))r.forgeGateTrial=false;if(!RESERVE.eligible(r))r.reserveHitTrial=false;r.updated=now();broadcast(r,{t:'room',room:publicRoom(r)}); }
 function error(ws,msg){send(ws,{t:'error',msg});}
 function exitRoom(ws,temporary=false){
   const r=ws.room;if(!r)return;ws.room=null;
@@ -189,7 +190,7 @@ function start(r,transaction=null){startTrace(r,'request');if(r.status!=='lobby'
  if(active>=12){startTrace(r,'rejected',{reason:'room-capacity'});const msg='3D 物理房間已滿，請稍後再開房';if(transaction)transaction.reject(msg);else broadcast(r,{t:'error',msg});return false;}
  r.round++;r.frameSeq=0;r.status='playing';r.age=0;r.results=null;r.hitPairs.clear();r.events=[];if(r.practice){r.practice.progress=PRACTICE.newProgress();if(r.practice.mode!=='central')r.practice.progress.goalTarget=practicePlan.goalTarget;}
  try{
-  r.shortMode=!!r.shortMode&&SHORT.eligible(r);r.shortOpponent=r.shortMode&&r.chaos===false&&['sentinel','dual'].includes(r.shortOpponent)?r.shortOpponent:'pursuit';r.fighters=fightersFor(r);
+  r.shortMode=!!r.shortMode&&SHORT.eligible(r);r.shortOpponent=r.shortMode&&r.chaos===false&&['sentinel','dual'].includes(r.shortOpponent)?r.shortOpponent:'pursuit';if(!RESERVE.eligible(r))r.reserveHitTrial=false;r.fighters=fightersFor(r);
   // Keep the existing short-mode control scope; the dual room never awards short-score points and uses normal ranking.
   r.shortScore=r.shortMode?SHORT.create(r.fighters.map(f=>f.id)):null;r.shortGate=null;
   r.centerControl=centerShort(r)?CENTER.create(r.fighters.map(f=>f.id)):null;if(r.centerControl)CENTER.sample(r.centerControl,r.fighters,false);
@@ -283,6 +284,7 @@ function handle(ws,msg){if(!msg||typeof msg!=='object'||typeof msg.t!=='string')
   case 'chaos':if(!r||r.practice||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.chaos=msg.enabled;if(msg.enabled){if(r.shortOpponent==='dual'){r.bots=1;r.shortMode=false;r.shortScore=null;}r.shortOpponent='pursuit';}return updateLobby(r);
   case 'short_score':if(!r||!SHORT.eligible(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;if(r.shortOpponent==='dual')r.bots=1;r.shortMode=msg.enabled;r.shortOpponent='pursuit';r.shortScore=null;return updateLobby(r);
   case 'short_opponent':if(!r||!r.shortMode||r.chaos!==false||!SHORT.eligible(r)||r.host!==ws.id||r.status!=='lobby'||!['pursuit','sentinel','dual'].includes(msg.id))return;r.bots=msg.id==='dual'?2:1;r.shortOpponent=msg.id;return updateLobby(r);
+  case 'reserve_hit_trial':if(!r||!RESERVE.eligible(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.reserveHitTrial=msg.enabled;return updateLobby(r);
   case 'forge_gate_trial':if(!r||!GATE.eligible(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.forgeGateTrial=msg.enabled;return updateLobby(r);
   case 'center_trial':if(!r||!dualShort(r)||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.centerTrial=msg.enabled;return updateLobby(r);
   case 'launch_observe':if(!r||r.practice||r.arena!=='colosseum'||r.players.length!==1||r.bots!==1||r.duelExchange||r.host!==ws.id||r.status!=='lobby'||typeof msg.enabled!=='boolean')return;r.launchObserve=msg.enabled;if(msg.enabled){r.shortMode=false;r.shortOpponent='pursuit';}return updateLobby(r);
