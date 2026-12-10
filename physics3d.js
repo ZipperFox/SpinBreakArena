@@ -6,7 +6,6 @@ const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
 const GATE=require('./short-forge-gate.cjs');
-const BOWL=require('./public/colosseum-layout.js');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -78,8 +77,8 @@ function makeEngine(tops,parts,callbacks){
   world.numSolverIterations=10;
   r.physics={world,queue:new R.EventQueue(true),debris:[],debrisColliders:new Set(),byCollider:new Map(),guardColliders:new Set(),railColliders:new Set(),contactTimes:new Map(),pillarColliders:new Map(),pillarTimes:new Map(),rails:[],pillars};
   if(typeof callbacks.diagnostic==='function')r.physics.trace={step:0,actors:new Map(),fixed:[]};
-  const bowl=r.physics.bowl=BOWL.bowlEnabled(r)?BOWL.bowlProfile:null;
-  if(bowl){const mesh=BOWL.bowlMesh(bowl),floor=R.ColliderDesc.trimesh(mesh.vertices,mesh.indices,R.TriMeshFlags?.FIX_INTERNAL_EDGES??0);r.physics.floor=fixed(r,floor,0,0,0,.08,.65);}else{const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);}
+  const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
+  r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   r.physics.trace?.fixed.push({label:'floor',col:r.physics.floor});
   r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
   r.physics.firstArenaContact=null;
@@ -124,7 +123,7 @@ function makeEngine(tops,parts,callbacks){
    const theta=a+lane*.22,launchSpeed=(1.4+clamp(launch.power||85,55,100)*.025)*stats(p).drive;
    const patrol=sentinel&&p.bot&&(r.shortOpponent!=='dual'||p.id==='bot1');
    // In the three-person room B uses its ordinary third spawn slot, avoiding the overlap of the two original duel spawns. A and the player retain the original opening.
-   const open=patrol?(r.shortOpponent==='dual'?null:SENTINEL.spawn()):arcade?ARCADE.spawn(p.bot):null,x=open?open.x:centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=open?open.z:centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
+   const open=patrol?(r.shortOpponent==='dual'?null:SENTINEL.spawn()):arcade&&(!r.threeTrial||p.bot)?ARCADE.spawn(p.bot):null,x=open?open.x:centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=open?open.z:centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
    const st=stats(p),rad=.48,spinRate=(77+st.stamina*3)*(0.79+clamp(launch.power||85,55,100)*.0025);
    const direct=centralDuel?(p.bot?Math.PI+.08:.08):theta+Math.PI/2+angle;
    // Top-shaped compound collision body: bottom tip + mid ratchet + large attack rim.
@@ -299,8 +298,7 @@ function makeEngine(tops,parts,callbacks){
  // A floor manifold on the chassis/core, not tip contact or pose alone, is
  // required. A small separation tolerance accommodates discrete solver steps.
  function bodyOnFloor(r,p){
-  const pos=p.body.translation(),localFloor=r.physics.bowl?BOWL.bowlHeight(pos.x,pos.z,r.physics.bowl):0;
-  if(pos.y-localFloor>.72)return false;
+  if(p.body.translation().y>.72)return false;
   return p.supportColliders.some(c=>{let touching=false;r.physics.world.contactPair(c,r.physics.floor,m=>{
    for(let i=0;i<m.numSolverContacts();i++)if(m.solverContactDist(i)<=.012)touching=true;
   });return touching;});
@@ -751,7 +749,7 @@ function makeEngine(tops,parts,callbacks){
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
    ...(r.physics?.forgeGate?{forgeGate:GATE.publicState(r.physics.forgeGate,r.age)}:{}),
-    geometry:{...(r.physics?.bowl?{bowl:r.physics.bowl}:{}),pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
+    geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
    openingPace:r.physics?.openingPace?{...r.physics.openingPace}:null,
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
      const p=d.body.translation();return {id:d.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:d.r};

@@ -39,7 +39,7 @@ function shortRematchFailed(reason){
  }
  showMsg(reason,'error');
 }
-function requestShortRematch(top){
+function requestShortRematch(top,route=null){
  const mine=shortRematchChoice();if(rematchPending||!mine)return;
  if(status!=='online'||ws?.readyState!==WebSocket.OPEN){shortRematchFailed('目前未連線，保留結算，請重連後再試');return;}
  const requestId=room.round+'-'+(++shortRematchSerial)+'-'+Math.floor(performance.now());
@@ -47,7 +47,7 @@ function requestShortRematch(top){
  els.btnAgain.disabled=true;
  for(const id of ['dynamicOverlayBtn','shortSwapBtn']){const b=$(id);if(b)b.disabled=true;}
  const el=$('shortRematchError');if(el){el.hidden=false;el.textContent='正在準備下一局…';}
- send({t:'short_again',...shortRematchRequest,top});
+ send({t:'short_again',...shortRematchRequest,top,...(room.threeTrial?{route}:{})});
  rematchTimer=setTimeout(()=>{if(shortRematchRequest?.requestId===requestId)shortRematchFailed('尚未收到開局確認，原結算保留；請重試');},5000);
 }
 function practiceBusy(value){practicePending=value;clearTimeout(practicePendingTimer);if(value)practicePendingTimer=setTimeout(()=>{practicePending=false;renderPractice();},4000);}
@@ -230,7 +230,7 @@ function onMessage(m){switch(m.t){
  case 'error':practiceBusy(false);if(rematchPending){clearRematch();renderLobby();if(room?.status==='results'){gameOverShown=false;showResults(room.results);}}renderPractice();showMsg(m.msg,'error');notify(m.msg);if(queryRoom&&!room)inviteOverlay();return;
  case 'pong':timeline.pong(m);return;
 }}
-function refreshBattleHUD(){const t=performance.now();lastHudUpdate=t;hudPending=false;renderAnomaly();const timer=formatTime((room?.shortMode?20:room?.practice?.seconds||90)-latest.time);if(els.gameTimer.textContent!==timer)els.gameTimer.textContent=timer;const launchWait=latest.fighters?.some(p=>p.id===ownId&&p.launchPending),roundLabel=launchWait?'待發射 · SPACE':'BATTLE LIVE';if(els.roundState.textContent!==roundLabel)els.roundState.textContent=roundLabel;renderScores();renderHud();updateChargeUI();if(room?.practice)renderPractice();perf?.mark('battleHUD',performance.now()-t);}
+function refreshBattleHUD(){const t=performance.now();lastHudUpdate=t;hudPending=false;renderAnomaly();const timer=formatTime((room?.threeTrial?8:room?.shortMode?20:room?.practice?.seconds||90)-latest.time);if(els.gameTimer.textContent!==timer)els.gameTimer.textContent=timer;const launchWait=latest.fighters?.some(p=>p.id===ownId&&p.launchPending),roundLabel=launchWait?'待發射 · SPACE':room?.threeTrial?'第 '+room.threeShots.number+'／3 發':'BATTLE LIVE';if(els.roundState.textContent!==roundLabel)els.roundState.textContent=roundLabel;renderScores();renderHud();updateChargeUI();if(room?.practice)renderPractice();perf?.mark('battleHUD',performance.now()-t);}
 function renderAnomaly(){
  const a=latest?.anomaly;
  if(!els.anomalyStatus)return;
@@ -299,7 +299,7 @@ function syncShortScore(){const el=$('shortScoreBoard'),st=room?.shortScore,on=!
 let shortVisible=null,shortRound=null,shortGatePaint=null,shortGateEvent=null;
 function syncProductDuel(){
  const duel=productDuel(),dock=$('duelRouteDock'),panel=$('launchRoutePanel'),home=$('launchRouteHome'),lobby=duel&&room.status==='lobby';
- document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||dualShort()||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const so=$('shortScoreOption'),sc=$('shortScoreMode');so.hidden=!lobby||room.duelExchange===true||room.launchObserve===true;so.style.display=so.hidden?'none':'';sc.disabled=so.hidden;sc.checked=!!room?.shortMode;const ro=$('shortOpponentOption'),rs=$('shortOpponent');ro.hidden=so.hidden||!room?.shortMode||room.chaos!==false||room.host!==ownId;ro.style.display=ro.hidden?'none':'';rs.disabled=ro.hidden;rs.value=dualShort()?'dual':room?.shortOpponent==='sentinel'?'sentinel':'pursuit';const co=$('centerTrialOption'),cc=$('centerTrial');co.hidden=ro.hidden||!dualShort();co.style.display=co.hidden?'none':'';cc.disabled=co.hidden;cc.checked=!!room?.centerTrial;const go=$('forgeGateTrialOption'),gc=$('forgeGateTrial');go.hidden=ro.hidden||dualShort();go.style.display=go.hidden?'none':'';gc.disabled=go.hidden;gc.checked=!!room?.forgeGateTrial;const bo=$('bowlTrialOption'),bc=$('bowlTrial');bo.hidden=ro.hidden||dualShort()||room?.forgeGateTrial===true;bo.style.display=bo.hidden?'none':'';bc.disabled=bo.hidden;bc.checked=!!room?.bowlTrial;const sr=room?.shortMode&&room.status!=='lobby'?room.code+':'+room.round:null;if(sr!==shortRound){shortGatePaint=null;shortGateEvent=null;shortRound=sr;shortVisible=sr?{...(room.shortScore?.points||{})}:null;}syncShortScore();
+ document.body.classList.toggle('product-duel',duel);dock.hidden=!lobby;const opt=$('launchObserveOption'),check=$('launchObserve');opt.hidden=!lobby||dualShort()||room.duelExchange===true;opt.style.display=opt.hidden?'none':'';check.disabled=opt.hidden;check.checked=!!room?.launchObserve;const so=$('shortScoreOption'),sc=$('shortScoreMode');so.hidden=!lobby||room.duelExchange===true||room.launchObserve===true;so.style.display=so.hidden?'none':'';sc.disabled=so.hidden;sc.checked=!!room?.shortMode;const ro=$('shortOpponentOption'),rs=$('shortOpponent');ro.hidden=so.hidden||!room?.shortMode||room.chaos!==false||room.host!==ownId;ro.style.display=ro.hidden?'none':'';rs.disabled=ro.hidden;rs.value=dualShort()?'dual':room?.shortOpponent==='sentinel'?'sentinel':'pursuit';const co=$('centerTrialOption'),cc=$('centerTrial');co.hidden=ro.hidden||!dualShort();co.style.display=co.hidden?'none':'';cc.disabled=co.hidden;cc.checked=!!room?.centerTrial;const go=$('forgeGateTrialOption'),gc=$('forgeGateTrial');go.hidden=ro.hidden||dualShort();go.style.display=go.hidden?'none':'';gc.disabled=go.hidden;gc.checked=!!room?.forgeGateTrial;const to=$('threeTrialOption'),tc=$('threeTrial');to.hidden=ro.hidden||dualShort()||room?.forgeGateTrial===true;to.style.display=to.hidden?'none':'';tc.disabled=to.hidden;tc.checked=!!room?.threeTrial;const sr=room?.shortMode&&room.status!=='lobby'?room.code+':'+room.round:null;if(sr!==shortRound){shortGatePaint=null;shortGateEvent=null;shortRound=sr;shortVisible=sr?{...(room.shortScore?.points||{})}:null;}syncShortScore();
  if(lobby&&panel.parentNode!==dock)dock.append(panel);
  else if(!lobby&&panel.parentNode===dock)home.after(panel);
  const key=duel?room.code+':'+room.round:null;if(key!==duelWitness.key){duelWitness={key,normal:null,heavy:null,return:null,exit:null};$('duelCause').textContent='';}
@@ -319,14 +319,14 @@ function syncOpeningRoute(){
  const panel=$('launchRoutePanel'),select=$('launchRoute');if(!panel||!select)return;
  const vortex=room?.arena==='vortex',visible=room?.status==='lobby'&&!room.practice&&(room.arena==='colosseum'||vortex&&rivalDuel());
  panel.classList.toggle('hidden',!visible);select.disabled=!visible;
- const mode=routeMode();
+ const mode=room?.threeTrial&&routeMode()==='custom'?'central':routeMode();
  const choices=$('duelOpeningChoices'),kind=vortex?'vortex':'colosseum';
  if(panel.dataset.arena!==kind){
   panel.dataset.arena=kind;panel.querySelector('label').textContent=(vortex?'深淵漩渦':'王者競技場')+' · 起手路線';
   select.innerHTML=vortex?'<option value="custom">自訂發射</option><option value="bank">借墩折返 · −35°</option><option value="gap">穿過墩間 · 0°</option>':'<option value="custom">自訂發射</option><option value="central">中央切入 · +35°</option><option value="side">側導槽迴旋 · −30°</option>';
   choices.innerHTML=vortex?'<button type="button" data-route="bank" aria-pressed="false">'+vortexLaunchPlate(-35)+'<span><strong>借墩折返</strong><small>−35° · 朝東北墩</small></span></button><button type="button" data-route="gap" aria-pressed="false">'+vortexLaunchPlate(0)+'<span><strong>穿過墩間</strong><small>0° · 朝東側空隙</small></span></button>':'<button type="button" data-route="central" aria-pressed="false"><strong>中央切入</strong><small>+35° · 面向中央直接交鋒</small></button><button type="button" data-route="side" aria-pressed="false"><strong>側導槽迴旋</strong><small>−30° · 借外側導槽回場</small></button>';
  }
- select.value=mode;if(choices){choices.classList.toggle('hidden',!visible||!rivalDuel()||!!room?.shortMode);for(const b of choices.querySelectorAll('button')){b.classList.toggle('chosen',b.dataset.route===mode);b.setAttribute('aria-pressed',String(b.dataset.route===mode));}}select.classList.toggle('duel-native-hidden',visible&&rivalDuel());select.disabled=!visible||!!room?.shortMode;$('launchRouteHint').textContent=room?.shortMode?'短局直接場內接戰；不使用發射路線。':mode==='bank'?'100% · −35° · 中央道｜朝墩借力，可能較早折返，也可能被截。':mode==='gap'?'100% · 0° · 中央道｜朝兩墩空隙，保留外線；不保證避碰。':mode==='central'?'100% · +35° · 中央道｜向中央切入，爭取早期接觸。':mode==='side'?'100% · −30° · 右道｜向外側起步，嘗試入槽再回場。':'保留手動發射設定；兩條預設皆不保證路徑或命中。';
+ select.value=mode;if(choices){choices.classList.toggle('hidden',!visible||!rivalDuel()||!!room?.shortMode&&!room.threeTrial);for(const b of choices.querySelectorAll('button')){b.classList.toggle('chosen',b.dataset.route===mode);b.setAttribute('aria-pressed',String(b.dataset.route===mode));}}select.classList.toggle('duel-native-hidden',visible&&rivalDuel());select.disabled=!visible||!!room?.shortMode&&!room.threeTrial;$('launchRouteHint').textContent=room?.threeTrial?'三發對決：先選中央或側槽，再開始；得分、出界、停轉或 8 秒即結算。':room?.shortMode?'短局直接場內接戰；不使用發射路線。':mode==='bank'?'100% · −35° · 中央道｜朝墩借力，可能較早折返，也可能被截。':mode==='gap'?'100% · 0° · 中央道｜朝兩墩空隙，保留外線；不保證避碰。':mode==='central'?'100% · +35° · 中央道｜向中央切入，爭取早期接觸。':mode==='side'?'100% · −30° · 右道｜向外側起步，嘗試入槽再回場。':'保留手動發射設定；兩條預設皆不保證路徑或命中。';
 }
 function syncGarageControls(){
  if(!els.launchPower)return;
@@ -346,7 +346,7 @@ for(const id of ['launchPower','launchAngle','launchLane'])els[id].addEventListe
 });
 $('shortScoreMode').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange&&!room.launchObserve)send({t:'short_score',enabled:e.target.checked});});
 $('shortOpponent').addEventListener('change',e=>{if(productDuel()&&room.shortMode&&room.status==='lobby'&&room.chaos===false&&room.host===ownId)send({t:'short_opponent',id:e.target.value});});
-$('bowlTrial').addEventListener('change',e=>{if(room?.shortMode&&!dualShort()&&room.status==='lobby'&&room.host===ownId)send({t:'bowl_trial',enabled:e.target.checked});});
+$('threeTrial').addEventListener('change',e=>{if(room?.shortMode&&!dualShort()&&room.status==='lobby'&&room.host===ownId)send({t:'three_trial',enabled:e.target.checked});});
 $('forgeGateTrial').addEventListener('change',e=>{if(room?.shortMode&&!dualShort()&&room.status==='lobby'&&room.host===ownId)send({t:'forge_gate_trial',enabled:e.target.checked});});
 $('centerTrial').addEventListener('change',e=>{if(dualShort()&&room.status==='lobby'&&room.host===ownId)send({t:'center_trial',enabled:e.target.checked});});
 $('launchObserve').addEventListener('change',e=>{if(productDuel()&&room.status==='lobby'&&!room.duelExchange)send({t:'launch_observe',enabled:e.target.checked});});
@@ -491,15 +491,16 @@ function shortResultReason(r,own){
  const koReasons=['倒地停轉','停止轉動','擊出場外'],kos=rows.filter(p=>koReasons.includes(p.reason));
  if(rows.some(p=>!koReasons.includes(p.reason)&&p.reason!==(o.draw?'平手':p.id===o.winnerId?'搶分勝利':'搶分落敗')))return neutral;
  const who=id=>id===own?'己方':'對手';
- if(o.reason==='goal'){
-  if(o.draw||kos.length||s.points[o.winnerId]!==s.goal||!Array.isArray(s.awards))return neutral;
+ if(o.reason==='goal'||o.reason==='point'&&r.threeTrial){
+  const target=o.reason==='point'?1:s.goal;
+  if(o.draw||kos.length||s.points[o.winnerId]!==target||!Array.isArray(s.awards))return neutral;
   const counts={[own]:0,bot0:0},seen=new Set();let prev=-Infinity;
   for(const a of s.awards){
    if(!a||!ids.includes(a.id)||!ids.includes(a.otherId)||a.id===a.otherId||typeof a.hitSeq!=='string'||!a.hitSeq||typeof a.chargeSeq!=='string'||!a.chargeSeq||seen.has(a.hitSeq)||seen.has(a.chargeSeq)||a.hitSeq===a.chargeSeq||![a.at,a.chargeAt,a.directionDot,a.approach].every(Number.isFinite)||a.at<prev||a.at<0||a.at>s.seconds+.0001||a.chargeAt<0||a.at<a.chargeAt||a.at-a.chargeAt>.7502||a.directionDot<=0||a.approach<=0||a.points!==counts[a.id]+1||a.points>s.goal)return neutral;
    if(Object.values(counts).some(n=>n===s.goal))return neutral;
    counts[a.id]++;seen.add(a.hitSeq);seen.add(a.chargeSeq);prev=a.at;
   }
-  const last=s.awards.at(-1);if(!last||last.id!==o.winnerId||last.points!==s.goal||!ids.every(id=>counts[id]===s.points[id]))return neutral;
+  const last=s.awards.at(-1);if(!last||last.id!==o.winnerId||last.points!==target||!ids.every(id=>counts[id]===s.points[id]))return neutral;
   return (last.id===own?'你':'對手')+'靠衝鋒撞擊拿到第 '+last.points+' 分';
  }
  if(o.reason==='time')return kos.length||Object.values(s.points).some(n=>n>=s.goal)?neutral:'時間到，依得分結算';
@@ -520,8 +521,24 @@ function shortResultReason(r,own){
  if(Object.values(s.points).some(n=>n>=s.goal)||r.shortGate||r.forgeGateExit)return neutral;
  return who(p.id)+(p.reason==='擊出場外'?'出界':p.reason==='倒地停轉'?'倒地停轉':'停止轉動')+'，依得分結算';
 }
+function showThreeResult(results){
+ const s=room.threeShots,o=room.shortScore.outcome,mine=shortRematchChoice();if(!s||!mine)return false;
+ const name=route=>route==='side'?'側槽迴旋':'中央切入',word=w=>w===ownId?'勝':w==='bot0'?'負':'平',current=s.shots.at(-1);
+ const title=s.complete?'三發對決 · '+(s.winnerId===ownId?'勝利':s.winnerId==='bot0'?'落敗':'平手'):'第 '+s.number+'／3 發 · '+word(o.winnerId);
+ const summary=s.shots.map((q,i)=>(i+1)+' '+name(q.route)+' · '+word(q.winnerId)).join('　｜　');
+ const rows=results.map(p=>'<div class="result-row '+(p.id===ownId?'own-result':'')+'"><b>'+p.points+'</b><span>'+escapeHTML(p.name)+(p.id===ownId?'（你）':'')+'</span><small>分</small></div>').join('');
+ const prefix=s.complete?'新一場 · ':'下一發 · ';
+ const route=current?.route==='side'?'side':'central',other=route==='side'?'central':'side';
+ shortVisible={...room.shortScore.points};syncShortScore();
+ showOverlay(title,'<p>'+escapeHTML(shortResultReason(room,ownId))+'</p><div class="result-list">'+rows+'</div><p>'+escapeHTML(summary)+'</p><p>累計 '+s.wins+' 勝 '+s.losses+' 負 '+s.draws+' 平</p>',prefix+name(route),()=>requestShortRematch(mine.top,route));
+ els.centerOverlay.classList.add('duel-results','short-rematch');$('dynamicOverlayBtn').innerHTML='<strong>'+prefix+name(route)+'</strong><small>原路再發</small>';
+ const b=document.createElement('button');b.type='button';b.id='shortSwapBtn';b.className='secondary-btn duel-alternate';b.innerHTML='<strong>'+prefix+name(other)+'</strong><small>換路再發</small>';b.onclick=()=>requestShortRematch(mine.top,other);els.centerOverlay.append(b);
+ const err=document.createElement('div');err.id='shortRematchError';err.className='short-rematch-error';err.setAttribute('role','status');err.hidden=true;els.centerOverlay.append(err);
+ gameOverShown=true;banner(o.draw?'DRAW':o.winnerId===ownId?'VICTORY!':'BATTLE OVER');if(!o.draw)playEffect(o.winnerId===ownId?'win':'ko');return true;
+}
 function showResults(results){
  if(gameOverShown&&!els.centerOverlay.classList.contains('hidden'))return;if(room?.practice){gameOverShown=true;renderPractice();hideOverlay();return;}if(room?.shortMode&&(!dualShort()&&!room.shortScore?.outcome||!Array.isArray(results)||!results.length))return;if(!room?.shortMode||dualShort())gameOverShown=true;
+ if(room?.threeTrial&&room.shortScore?.outcome&&showThreeResult(results))return;
  if(room?.shortMode&&room.shortScore?.outcome){const st=room.shortScore,o=st.outcome,iWon=o.winnerId===ownId;shortVisible={...st.points};syncShortScore();const privateResult=productDuel()&&room.bots===1&&room.chaos===false;const g=o.reason==='gate'?room.shortGate:null;const legacyWhy=o.reason==='gate'?(room.forgeGateExit?(room.forgeGateExit.id===ownId?'己方':'對手')+' · '+(room.forgeGateExit.side==='east'?'東鍛門':'西鍛門')+'出界':g&&['south','north'].includes(g.side)?(g.id===ownId?'己方':'對手')+' · '+(g.side==='south'?'南門':'北門')+'出界':'缺口出界 · 門位未確認'):o.reason==='goal'?'先取得 2 分':o.reason==='time'?'20 秒到時':'停轉結束 · 只比較得分';const why=privateResult?shortResultReason(room,ownId):legacyWhy;const rows=results.map(p=>'<div class="result-row '+(p.id===ownId?'own-result':'')+'"><b>'+p.points+'</b><span>'+escapeHTML(p.name)+(p.id===ownId?'（你）':'')+'</span><small>分</small></div>').join('');showOverlay(o.draw?'搶分短局 · 平手':iWon?'搶分短局 · 勝利':'搶分短局 · 落敗',(privateResult||o.reason==='gate'?'<p'+(o.reason==='gate'?' class="short-gate-result"':'')+'>'+ (o.reason==='gate'?'<strong>':'')+escapeHTML(why)+(o.reason==='gate'?'</strong>':'')+'</p>':'')+'<div class="result-list">'+rows+'</div>'+(privateResult||o.reason==='gate'?'':'<p>'+escapeHTML(why)+'</p>'),'原配裝再戰',()=>{const mine=shortRematchChoice();if(mine)requestShortRematch(mine.top);});els.centerOverlay.classList.add('duel-results');const mine=shortRematchChoice(),original=$('dynamicOverlayBtn');if(mine){els.centerOverlay.classList.add('short-rematch');original.innerHTML='<strong>原配裝再戰 · '+escapeHTML(getTop(mine.top)?.name||'目前陀螺')+'</strong><small>'+escapeHTML(shortJDescription(mine.top))+'</small>';const swap=mine.top==='behemoth'?'phoenix':mine.top==='phoenix'?'behemoth':null;if(swap){const b=document.createElement('button');b.type='button';b.id='shortSwapBtn';b.className='secondary-btn duel-alternate';b.innerHTML='<strong>換陀螺再戰 · '+escapeHTML(getTop(swap).name)+'</strong><small>'+escapeHTML(shortJDescription(swap))+'</small>';b.onclick=()=>requestShortRematch(swap);els.centerOverlay.append(b);}const err=document.createElement('div');err.id='shortRematchError';err.className='short-rematch-error';err.setAttribute('role','status');err.hidden=true;els.centerOverlay.append(err);}else{original.disabled=true;original.textContent='等待房主';}gameOverShown=true;banner(o.draw?'DRAW':iWon?'VICTORY!':'BATTLE OVER');if(!o.draw)playEffect(iWon?'win':'ko');return;}
  const win=results?.find(x=>x.rank===1),iWon=win?.id===ownId,duel=rivalDuel(),isHost=room?.host===ownId;
  banner(iWon?'VICTORY!':'BATTLE OVER');playEffect(iWon?'win':'ko');
@@ -691,7 +708,7 @@ function drawArena(t,arena,radius,age){ctx.save();ctx.translate(CX,CY);const pal
 function drawGeometry(geometry,radius,t,forgeGate=null){
  // Physical guard segments, recessed exit pockets, outside acceleration lanes and contact bumpers.
  ctx.save();ctx.translate(CX,CY);
- if(['colosseum','vortex'].includes(room?.arena||'colosseum')&&window.SPINBREAK_COLOSSEUM_LAYOUT){window.SPINBREAK_COLOSSEUM_LAYOUT.draw2D(ctx,productDuel(),forgeGate,geometry?.bowl||null);if(window.SPINBREAK_COLOSSEUM_LAYOUT.crossingVisible(room))window.SPINBREAK_COLOSSEUM_LAYOUT.drawCrossing2D(ctx);}else{
+ if(['colosseum','vortex'].includes(room?.arena||'colosseum')&&window.SPINBREAK_COLOSSEUM_LAYOUT){window.SPINBREAK_COLOSSEUM_LAYOUT.draw2D(ctx,productDuel(),forgeGate);if(window.SPINBREAK_COLOSSEUM_LAYOUT.crossingVisible(room))window.SPINBREAK_COLOSSEUM_LAYOUT.drawCrossing2D(ctx);}else{
  for(let i=0;i<4;i++){
   const start=-Math.PI+i*Math.PI/2+.26,end=-Math.PI+(i+1)*Math.PI/2-.26;
   ctx.beginPath();ctx.strokeStyle='#8ce7ff55';ctx.lineWidth=15;ctx.arc(0,0,radius+11,start,end);ctx.stroke();

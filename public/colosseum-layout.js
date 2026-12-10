@@ -4,48 +4,6 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.SPINBREAK_COLOSSEUM_LAYOUT=api;})(typeof window==='undefined'?null:window,function(){
  'use strict';
  const P=Math.PI,TAU=P*2;
- // RC1.160: one physical floor profile shared by Rapier and 2D. Four flat
- // gate corridors and a flat inner disc; no attraction or steering force.
- const bowlProfile=Object.freeze({inner:3.25,outer:5.35,rise:.30,corridor:1.60,blend:.78,back:6.75});
- const bowlEligible=r=>r?.shortMode===true&&!r.practice&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===1&&r.shortOpponent!=='dual'&&!r.duelExchange&&!r.launchObserve&&!r.forgeGateTrial;
- const bowlEnabled=r=>bowlEligible(r)&&r.bowlTrial===true;
- const ease=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
- function bowlHeight(x,z,b=bowlProfile){
-  const rr=Math.hypot(x,z);
-  return b.rise*ease((rr-b.inner)/(b.outer-b.inner))*ease((Math.min(Math.abs(x),Math.abs(z))-b.corridor)/b.blend)*(1-ease((rr-5.65)/(b.back-5.65)));
- }
- function bowlMesh(b=bowlProfile){
-  // A single upward-wound welded floor mesh, including the original square
-  // floor footprint. Adjacent triangles share vertex indices.
-  const n=128,rings=Array.from({length:30},(_,i)=>(i+1)*.25),verts=[0,-.02,0],indices=[];
-  rings.push(null);
-  for(const rad of rings)for(let j=0;j<n;j++){
-   const a=j*TAU/n,c=Math.cos(a),s=Math.sin(a),rr=rad??(8.15/Math.max(Math.abs(c),Math.abs(s))),x=rr*c,z=rr*s;
-   verts.push(x,-.02+bowlHeight(x,z,b),z);
-  }
-  for(let j=0;j<n;j++)indices.push(0,1+(j+1)%n,1+j);
-  for(let k=0;k<rings.length-1;k++)for(let j=0;j<n;j++){
-   const a=1+k*n+j,d=1+k*n+(j+1)%n,e=a+n,g=d+n;
-   indices.push(a,d,e,d,g,e);
-  }
-  return {vertices:new Float32Array(verts),indices:new Uint32Array(indices)};
- }
- function drawBowl2D(ctx,b){
-  // Surface bands use the same height function and leave original mouths
-  // and hardware drawn on top, not replaced by arrows or a HUD.
-  ctx.save();const steps=96,radial=[b.inner,3.55,3.85,4.15,4.45,4.75,5.05,b.outer,5.55];
-  const xy=(r,a)=>[r*Math.cos(a),r*Math.sin(a)];
-  for(let k=0;k<radial.length-1;k++)for(let j=0;j<steps;j++){
-   const a=j*TAU/steps,d=(j+1)*TAU/steps,r0=radial[k],r1=radial[k+1],pts=[xy(r0,a),xy(r1,a),xy(r1,d),xy(r0,d)],heights=pts.map(p=>bowlHeight(...p,b)),h=heights.reduce((s,v)=>s+v,0)/4;
-   if(Math.max(...heights)<.002)continue;
-   const u=Math.min(1,h/b.rise),shade=Math.round(47+35*u+5*Math.cos((a+d)/2+.7));
-   ctx.beginPath();pts.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle='rgb('+shade+','+(shade+11)+','+(shade+13)+')';ctx.fill();
-  }
-  for(let q=0;q<4;q++)for(const rad of [3.55,4.15,4.75,5.35]){
-   ctx.beginPath();let started=false;for(let j=0;j<=32;j++){const a=q*P/2+j*P/64,p=xy(rad,a),h=bowlHeight(...p,b);if(h<.025){started=false;continue;}if(started)ctx.lineTo(...p);else ctx.moveTo(...p);started=true;}ctx.strokeStyle=rad===5.35?'#9da9a5':'#637476';ctx.lineWidth=rad===5.35?.043:.023;ctx.stroke();
-  }
-  ctx.restore();
- }
  const shapes=[];
  const poly=(material,points)=>shapes.push({material,points});
  const box=(material,x,z,w,d)=>poly(material,[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]]);
@@ -89,7 +47,7 @@
  const colors={returnBed:'#172b30',returnShoulder:'#46585d',returnEdge:'#8eaaac',returnBevel:'#70898b',guardSeam:'#202a2e',flowEtch:'#657e80',guardBase:'#354348',guardEdge:'#b0bdbf',guardRim:'#65767b',guardBolt:'#cbd0cc',exitDark:'#0d1417',exitShoulder:'#896a49',hazardDark:'#14191b',hazardLight:'#cba667',laneRim:'#6e8b90',laneDark:'#1e343a',laneEdge:'#a3c3c5',laneGroove:'#10272c',laneChevron:'#b8ddda'};
  // Draw in original world coordinates (40 pixels per metre), directly on
  // the existing canvas. Polygon silhouettes carry meaning without text/color.
- function draw2D(ctx,quietDuel=false,gate=null,bowl=null){ctx.save();ctx.scale(40,40);if(bowl)drawBowl2D(ctx,bowl);if(gate){ctx.save();ctx.beginPath();ctx.rect(-20,-20,40,40);for(const side of [-1,1]){const a=side>0?0:P;ctx.moveTo(0,0);ctx.lineTo(10*Math.cos(a-gate.angle),10*Math.sin(a-gate.angle));ctx.arc(0,0,10,a-gate.angle,a+gate.angle);ctx.closePath();}ctx.clip('evenodd');}for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=quietDuel&&s.material==='laneChevron'?'#4f686c':quietDuel&&s.material==='laneEdge'?'#769194':colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}if(gate){ctx.restore();drawForgeGate(ctx,gate);}ctx.restore();}
+ function draw2D(ctx,quietDuel=false,gate=null){ctx.save();ctx.scale(40,40);if(gate){ctx.save();ctx.beginPath();ctx.rect(-20,-20,40,40);for(const side of [-1,1]){const a=side>0?0:P;ctx.moveTo(0,0);ctx.lineTo(10*Math.cos(a-gate.angle),10*Math.sin(a-gate.angle));ctx.arc(0,0,10,a-gate.angle,a+gate.angle);ctx.closePath();}ctx.clip('evenodd');}for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=quietDuel&&s.material==='laneChevron'?'#4f686c':quietDuel&&s.material==='laneEdge'?'#769194':colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}if(gate){ctx.restore();drawForgeGate(ctx,gate);}ctx.restore();}
  // Physical segment centers are supplied by the server. The steel lip stays
  // across the throat until atomic removal; recessed sockets remain afterwards.
  function drawForgeGate(ctx,g){
@@ -170,5 +128,5 @@
   }
   ctx.restore();return {stage,segments:2,sign,from,to};
  }
- return {shapes,colors,draw2D,bowlProfile,bowlEligible,bowlEnabled,bowlHeight,bowlMesh,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
+ return {shapes,colors,draw2D,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
 });
