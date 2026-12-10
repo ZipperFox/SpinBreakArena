@@ -234,15 +234,23 @@ function makeEngine(tops,parts,callbacks){
   // Explicit human-only, one-shot compass impulse. No subsequent steering.
   const manualArena=r.arena==='colosseum'||r.arena==='vortex'&&r.players?.length===1&&r.bots===1;
   const manual=!p.bot&&!r.practice&&manualArena&&Number.isInteger(aim)&&aim>=0&&aim<8;
-  const frozen=p.bot&&r.shortScore&&cut&&p.shortCut===cut&&cut.phase==='release'&&cut.targetId===q.id;const [nx,nz]=frozen?[cut.dx,cut.dz]:shortManual?[chosen.x,chosen.z]:manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
+  const frozen=p.bot&&r.shortScore&&cut&&p.shortCut===cut&&cut.phase==='release'&&cut.targetId===q.id;let [nx,nz]=frozen?[cut.dx,cut.dz]:shortManual?[chosen.x,chosen.z]:manual?[Math.cos(aim*Math.PI/4),Math.sin(aim*Math.PI/4)]:norm(b.x+vel.x*.12-a.x,b.z+vel.z*.12-a.z);
   const strength=chargeStrength(p);
   const spinSmash=shortManual&&ARCADE.eligible(r,r.fighters);
-  const smash=spinSmash&&SMASH.impulse(ownVelocity.x,ownVelocity.z,nx,nz,strength);
+  let smash=spinSmash&&SMASH.impulse(ownVelocity.x,ownVelocity.z,nx,nz,strength);
+  let coarseCut=null;
+  if(smash&&manual&&MANUAL_CHARGE.scope(r,p)){
+   const original=smash,choice=MANUAL_CHARGE.select(aim,a,r.fighters.filter(f=>f.bot&&f.alive&&!f.launchPending).map(f=>{const pos=f.body.translation();return {id:f.id,x:pos.x,z:pos.z};}));
+   let applied=0,selected=choice.selected;
+   if(selected&&Math.abs(choice.turn)>1e-9){const heading=choice.angle+choice.turn,cx=Math.cos(heading),cz=Math.sin(heading),candidate=SMASH.impulse(ownVelocity.x,ownVelocity.z,cx,cz,strength),capped=candidate&&MANUAL_CHARGE.capSpeed(candidate,original,ownVelocity.x,ownVelocity.z);if(capped){nx=cx;nz=cz;smash=capped;applied=choice.turn;}else selected=null;}
+   const vx=ownVelocity.x+smash.x,vz=ownVelocity.z+smash.z;
+   coarseCut={selected,requested:choice.selected,aim,turnDeg:applied*180/Math.PI,candidates:choice.candidates,requestId:r.shortInput?.requestId??null,originalDelta:Math.hypot(original.x,original.z),actualDelta:Math.hypot(smash.x,smash.z),originalSpeed:Math.hypot(ownVelocity.x+original.x,ownVelocity.z+original.z),actualSpeed:Math.hypot(vx,vz),actualHeading:{x:vx/Math.max(1e-9,Math.hypot(vx,vz)),z:vz/Math.max(1e-9,Math.hypot(vx,vz))}};
+  }
   if(spinSmash&&!smash)return false;
   const alignOnset=shortManual&&manual&&!spinSmash&&ARCADE.eligible(r,r.fighters);
   const aligned=alignOnset&&ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p))?ALIGNED_CHARGE.aligned(ownVelocity.x,ownVelocity.z,nx,nz,strength):null;
   if(alignOnset&&!aligned)return false;
-  const routeObservation=!p.bot&&!r.practice&&manualArena?{requested:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:shortManual||manual?0:.12,aim:manual?aim:null,mode:shortManual?chosen.mode:manual?'cut':'direct',...(shortManual?{manualDirection:true,heading:{x:nx,z:nz},ownVelocity:{x:ownVelocity.x,z:ownVelocity.z}}:{}),impulse:strength*U,actors:routeSample(r)}:null;
+  const routeObservation=!p.bot&&!r.practice&&manualArena?{requested:coarseCut?coarseCut.selected:requestedOverride===undefined?(id||p.input.targetId||null):requestedOverride,leadSeconds:shortManual||manual?0:.12,aim:manual?aim:null,mode:shortManual?chosen.mode:manual?'cut':'direct',...(shortManual?{manualDirection:true,heading:{x:nx,z:nz},ownVelocity:{x:ownVelocity.x,z:ownVelocity.z}}:{}),impulse:strength*U,actors:routeSample(r),...(coarseCut?{coarseCut}:{})}:null;
   if(smash){const mass=p.body.mass();p.body.applyImpulse(V(smash.x*mass,mass*.22,smash.z*mass),true);p.spinSmash={at:r.age,nx,nz,requestId:r.shortInput?.requestId??null,used:false,cancelled:null};if(routeObservation)routeObservation.spinSmash={budget:smash.budget*U,deltaV:Math.hypot(smash.x,smash.z)*U,trim:smash.trim*U,forward:smash.forward*U};
   }else if(aligned){
    const mass=p.body.mass();
@@ -258,7 +266,7 @@ function makeEngine(tops,parts,callbacks){
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
   p.chargeCd=spinSmash?SMASH.COOLDOWN:4.0;p.chargeUntil=r.age+(spinSmash?SMASH.WINDOW:.75);p.chargeCount++;
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
-  callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(frozen?{shortCut:{id:cut.id,started:cut.start,dx:cut.dx,dz:cut.dz}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
+  callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:coarseCut?coarseCut.selected:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(frozen?{shortCut:{id:cut.id,started:cut.start,dx:cut.dx,dz:cut.dz}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
  function stanceBlock(r,p){if(!smashScope(r,p))return 'not-preview';if(r.status!=='playing'||!p.alive||p.launchPending||p.fallen)return 'blocked';if(p.counterCd>0)return 'cooldown';if(p.spinEnergy<10)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age||!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';return null;}
  function counter(r,p,requestId=null){

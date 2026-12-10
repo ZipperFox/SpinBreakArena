@@ -234,7 +234,7 @@
    if(sr&&ev.kind==='charge')sr.chargeSeq=key;
    const smashHit=!!(sr&&sr.chargeSeq&&!sr.hitSeq&&ev.kind==='hit'&&[ev.id,ev.otherId].includes(state.ownId)&&ev.impactTier==='heavy'&&ev.contact?.rebound>0&&ev.chargedIds?.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy);
    if(smashHit){sr.hitSeq=key;const t=ev.contact;smashRecoil={seq:key,requestId:ev.spinSmash.requestId,simAt:ev.at,wallAt:now,tracks:[[ev.id,t.after],[ev.otherId,t.otherAfter]].filter(([id,v])=>id&&Array.isArray(v)&&v.length===2&&v.every(finite)&&len(v[0],v[1])>.4).map(([id,v])=>({id,heading:norm(v[0],v[1]),points:[],lastTime:null,stopAt:null}))};}
-   if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId){ownCharge={id:ev.targetId,requested:ev.routeObservation?ev.routeObservation.requested:ev.targetId,at:ev.at,seq:key};receipt=null;chargeWake={seq:key,id:ev.id,smash:!!sr,requestId:sr?ev.spinSmash.requestId:null,at:ev.at,wall:now,points:[{...point(ev),t:ev.at}],last:ev.at};if(d&&finite(ev.at))driveStamp={seq:key,p:point(ev),heading:d,at:ev.at,wall:now,mode:ev.routeObservation?.mode||'direct'};gateStamp=null;}
+   if(!state.room.practice&&ev.kind==='charge'&&ev.id===state.ownId){ownCharge={id:ev.targetId,requested:ev.routeObservation?ev.routeObservation.requested:ev.targetId,at:ev.at,seq:key};receipt=null;chargeWake={seq:key,id:ev.id,smash:!!sr,requestId:sr?ev.spinSmash.requestId:null,at:ev.at,wall:now,points:[{...point(ev),t:ev.at}],last:ev.at};if(d&&finite(ev.at)){const h=state.room.coarseCutTrial&&ev.routeObservation?.coarseCut?.actualHeading,actual=h&&finite(h.x)&&finite(h.z)?norm(h.x,h.z):null;driveStamp={seq:key,p:point(ev),heading:actual||d,at:ev.at,wall:now,mode:actual?'coarse-cut':ev.routeObservation?.mode||'direct'};}gateStamp=null;}
    const ownPair=ev.kind==='hit'&&(ev.id===state.ownId||ev.otherId===state.ownId),opponent=ev.id===state.ownId?ev.otherId:ev.id;
    const linked=!state.room.practice&&ownPair&&ownCharge?.id===opponent&&finite(ev.at)&&finite(ownCharge.at)&&ev.at>ownCharge.at&&ev.at-ownCharge.at<=.7501;
    // Exclusive, accepted own charge against its chosen target, with no counter. A paired collision alone is not proof of an attacking action.
@@ -245,7 +245,7 @@
    // Freeze the actual lock at acceptance. A server fallback, later TAB,
    // or a collision with a third rotor must not acquire the success receipt.
    const acceptedOwnContact=!state.room.practice&&ownPair&&ownCharge&&finite(ev.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&Array.isArray(ev.chargedIds)&&ev.chargedIds.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy;
-   const targetHit=!!(acceptedOwnContact&&ownCharge.requested===ownCharge.id&&opponent===ownCharge.id);
+   const targetHit=!!(acceptedOwnContact&&ownCharge.id&&ownCharge.requested===ownCharge.id&&opponent===ownCharge.id&&(!state.room.coarseCutTrial||smashHit));
    if(attempt?.status==='accepted'&&ownPair&&ownCharge&&Math.abs(ownCharge.at-attempt.at)<.015&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&ev.chargedIds?.includes(state.ownId)){
     // Preserve target contact even when it was contested and did not earn a
     // clean-hit receipt. Later incidental contacts cannot erase that fact.
