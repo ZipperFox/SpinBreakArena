@@ -562,6 +562,7 @@
    const directionOwners=new Set();
    for(const m of hits){
     if(!selectedHits.has(m))continue;
+    if(duel&&m.tier==='heavy'&&state.contactTraces?.some(t=>t.seq===m.seq))continue; // floor mark replaces, never doubles, the existing contact accent
     if(m.exchangeCounter){counterChips(m);continue;}
     const p=P(m.p);if(!inside(p))continue;
     if(duel){
