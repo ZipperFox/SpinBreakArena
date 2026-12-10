@@ -5,7 +5,6 @@ const SENTINEL=require('./short-sentinel-ai.cjs');
 const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
-const CORE=require('./short-forge-core.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -80,7 +79,6 @@ function makeEngine(tops,parts,callbacks){
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   r.physics.trace?.fixed.push({label:'floor',col:r.physics.floor});
-  if(CORE.eligible(r,members)){const collider=fixed(r,R.ColliderDesc.cylinder(.36,CORE.RADIUS).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(.2),0,.36,0,.46,.28);r.physics.forgeCore={collider,broken:null,touch:new Map()};}
   r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
   r.physics.firstArenaContact=null;
   r.physics.firstDuelAttack=!r.practice&&r.duelExchange===true&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1&&['colosseum','vortex'].includes(r.arena)?{phase:'waiting',deadline:12}:null;
@@ -475,7 +473,6 @@ function makeEngine(tops,parts,callbacks){
   // Capture approach velocity before the solver reverses it; hit feedback must follow contact, not separation.
   limitOpeningPace(r);
   const preContact=new Map(r.fighters.filter(p=>p.alive).map(p=>[p.id,p.body.linvel()]));
-  const core=phy.forgeCore,corePos=core?.collider?new Map(r.fighters.filter(p=>p.alive).map(p=>[p.id,p.body.translation()])):null;let coreStrike=null;
   if(phy.trace)traceStage(r,'pre-solver',true);
   phy.world.step(phy.queue);
   if(phy.trace)traceStage(r,'post-solver',true);
@@ -487,11 +484,6 @@ function makeEngine(tops,parts,callbacks){
   // Contact force events and real velocity impulses measured by Rapier.
   phy.queue.drainContactForceEvents(c=>{
    if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-force',step:phy.trace.step,roomAge:r.age,handles:[c.collider1(),c.collider2()],maxForce:c.maxForceMagnitude?.(),totalForce:vec(c.totalForce()),totalMagnitude:c.totalForceMagnitude?.()});
-   if(core?.collider&&(c.collider1()===core.collider.handle||c.collider2()===core.collider.handle)){
-    const other=c.collider1()===core.collider.handle?c.collider2():c.collider1(),id=phy.byCollider.get(other),p=r.fighters.find(f=>f.id===id),force=c.maxForceMagnitude?.()||0,pos=corePos?.get(id),v=preContact.get(id);
-    if(p?.alive&&pos&&v&&force>=.2){const hit=CORE.strike(p,r.age,pos,v,force);if(hit&&!coreStrike)coreStrike={p,pos,hit,force};else if(!hit&&r.age-(core.touch.get(id)??-99)>.4){core.touch.set(id,r.age);callbacks.event(r,'forge_touch','鍛芯擦碰',id,0,{x:pos.x*U,y:pos.z*U,coreTouch:{force,charged:p.chargeUntil>r.age}});}}
-    return; // do not feed core contact into existing rotor/guard response or AI
-   }
    openingContact(r,c.collider1(),c.collider2());
    const aid=phy.byCollider.get(c.collider1()),bid=phy.byCollider.get(c.collider2());
    if(!aid&&!bid)return;
@@ -619,14 +611,6 @@ function makeEngine(tops,parts,callbacks){
    phy.pillarTimes.set(k,r.age);const round2=x=>Math.round(x*100)/100;
    callbacks.event(r,'wall',p.name+' · 緩衝墩接觸',id,Math.round(Math.max(approach,delta)*40),{surface:'pillar',witness:'collider-start',pillar:{x:pillar.x*U,y:pillar.z*U,r:pillar.rad*U},x:(pillar.x-n[0]*pillar.rad)*U,y:(pillar.z-n[1]*pillar.rad)*U,impactTier:delta>=4?'heavy':delta>=1.75?'medium':'light',dx:-n[0],dz:-n[1],contact:{approach:round2(approach),tangent:round2(tangent),before:[round2(before.x),round2(before.z)],after:[round2(after.x),round2(after.z)],rebound:round2(-after.x*n[0]-after.z*n[1])}});
   });
-  if(coreStrike&&core?.collider&&!core.broken&&r.status==='playing'){
-   const {p,pos,hit,force}=coreStrike,pushed=[];
-   // Remove exactly once, after the solver and event drains. No extra KO credit.
-   phy.world.removeCollider(core.collider,true);core.collider=null;
-   for(const q of r.fighters){if(q===p||!q.alive||q.launchPending)continue;const loc=q.body.translation(),dv=CORE.push(loc,hit.dx,hit.dz);if(!dv)continue;const before=q.body.linvel(),m=q.body.mass();q.body.applyImpulse(V(dv.x*m,0,dv.z*m),true);const after=q.body.linvel();pushed.push({id:q.id,x:loc.x*U,y:loc.z*U,dv:[after.x-before.x,after.z-before.z]});}
-   core.broken={at:+r.age.toFixed(4),id:p.id,dx:hit.dx,dz:hit.dz,x:pos.x*U,y:pos.z*U,approach:hit.approach,force,chargeAt:+hit.chargeAt.toFixed(4),requestId:hit.requestId,pushed};
-   callbacks.event(r,'forge_break','鍛芯碎裂',p.id,0,{x:0,y:0,forgeBreak:core.broken});
-  }
   for(let i=phy.debris.length-1;i>=0;i--){const d=phy.debris[i];
     if(r.age>=d.expires||d.body.translation().y<-.9){
       phy.debrisColliders.delete(d.collider.handle);
@@ -755,8 +739,7 @@ function makeEngine(tops,parts,callbacks){
   if(r.fighters.filter(p=>p.alive).length<=1)callbacks.finish(r);
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
-   ...(r.physics?.forgeCore?{forgeCore:{radius:CORE.RADIUS*U,range:CORE.RANGE*U,broken:r.physics.forgeCore.broken}}:{}),
-    geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
+   geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
    openingPace:r.physics?.openingPace?{...r.physics.openingPace}:null,
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
      const p=d.body.translation();return {id:d.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:d.r};
