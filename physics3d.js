@@ -6,6 +6,7 @@ const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
 const GATE=require('./short-forge-gate.cjs');
+const EXCHANGE=require('./short-exchange-duel.cjs');
 const SHORT=require('./short-score.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
@@ -224,8 +225,8 @@ function makeEngine(tops,parts,callbacks){
  }
  function bSet(p,v,speed,cap){p.body.setLinvel(V(v.x*cap/speed,v.y,v.z*cap/speed),true);}
  function smashScope(r,p){return !!(r.shortScore&&!p.bot&&ARCADE.eligible(r,r.fighters));}
- function smashBlock(r,p){if(!smashScope(r,p))return null;if(r.status!=='playing')return 'not-playing';if(!p.alive)return 'not-alive';if(p.launchPending||p.fallen)return 'blocked';if(p.chargeCd>0)return 'cooldown';if(p.spin<13)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age)return 'stunned';if(!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';if(!target(r,p,null))return 'no-opponent';return null;}
- function charge(r,p,id,aim=null,requestedOverride=undefined,cut=null){if(smashBlock(r,p))return false;if(!p.alive||p.launchPending||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
+ function smashBlock(r,p){if(EXCHANGE.scope(r,p))return EXCHANGE.block(r,p);if(!smashScope(r,p))return null;if(r.status!=='playing')return 'not-playing';if(!p.alive)return 'not-alive';if(p.launchPending||p.fallen)return 'blocked';if(p.chargeCd>0)return 'cooldown';if(p.spin<13)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age)return 'stunned';if(!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';if(!target(r,p,null))return 'no-opponent';return null;}
+ function charge(r,p,id,aim=null,requestedOverride=undefined,cut=null){if(EXCHANGE.scope(r,p))return EXCHANGE.arm(r,p,callbacks.event);if(smashBlock(r,p))return false;if(!p.alive||p.launchPending||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const shortManual=!!(r.shortScore&&!p.bot&&!r.practice&&r.arena==='colosseum'),ownVelocity=p.body.linvel(),chosen=shortManual?MANUAL_CHARGE.direction(aim,ownVelocity.x,ownVelocity.z):null;
   if(shortManual&&!chosen)return false;
@@ -589,7 +590,8 @@ function makeEngine(tops,parts,callbacks){
       }
      }
      const telemetry=fortressHit?contactTelemetry():originalTelemetry;
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:telemetry,...(stanceHit?{recoilStance:stanceHit}:{}),...(fortressHit?{fortressHit}:{}),...(spinSmash?{spinSmash}:{})});
+      const ringHit=EXCHANGE.contact(r,a,b,normal,telemetry,impulse,parrier);
+     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:telemetry,...(stanceHit?{recoilStance:stanceHit}:{}),...(fortressHit?{fortressHit}:{}),...(spinSmash?{spinSmash}:{}),...(ringHit?{ringHit}:{})});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
@@ -743,7 +745,7 @@ function makeEngine(tops,parts,callbacks){
   updateAnomaly(r);
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    p.cool=Math.max(0,p.cool-dt);p.chargeCd=Math.max(0,p.chargeCd-dt);p.counterCd=Math.max(0,p.counterCd-dt);
-   if(p.bot){if(p.sentinelAI){SENTINEL.decide(r,p,r.fighters.find(q=>!q.bot&&q.alive));continue;}if(ARCADE.active(r,p)||firstDuelAttack(r,p)||stepShortCut(r,p))continue;
+   if(p.bot){if(EXCHANGE.ai(r,p,r.fighters.find(q=>!q.bot&&q.alive),callbacks.event))continue;if(p.sentinelAI){SENTINEL.decide(r,p,r.fighters.find(q=>!q.bot&&q.alive));continue;}if(ARCADE.active(r,p)||firstDuelAttack(r,p)||stepShortCut(r,p))continue;
      // Choose the single mid-round cut at a physically available encounter,
      // not only when an independent random attack roll happens to coincide.
      // No check of the human K cooldown, and no steering after commitment.
@@ -774,7 +776,7 @@ function makeEngine(tops,parts,callbacks){
     ...(r.shortScore&&!p.bot?{lightControl:p.lightControl?{...p.lightControl}:null,lightReboundUntil:p.lightReboundUntil??null}:{}),...(r.shortScore&&p.bot&&p.arcadeOpening?{arcadeOpening:{...p.arcadeOpening}}:{}),...(r.shortScore&&p.sentinelAI?{sentinelAI:SENTINEL.snapshot(p.sentinelAI)}:{}),spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
-    windup:p.windup?{...p.windup}:null,
+    windup:p.windup?{...p.windup}:null,...EXCHANGE.snapshot(r,p),
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true}:{}),
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
