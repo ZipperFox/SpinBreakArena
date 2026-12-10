@@ -4,23 +4,6 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;if(root)root.SPINBREAK_COLOSSEUM_LAYOUT=api;})(typeof window==='undefined'?null:window,function(){
  'use strict';
  const P=Math.PI,TAU=P*2;
- // A single hinged east-mouth steel blade. Shared dimensions in metres.
- const boardSpec=Object.freeze({x:4.83,z:.64,halfLength:.68,halfWidth:.10,halfHeight:.35,angles:[0,P*40/180]});
- const boardEligible=r=>!!(r.shortMode===true&&!r.practice&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===1&&r.shortOpponent==='pursuit'&&!r.duelExchange&&!r.launchObserve&&!r.forgeGateTrial);
- const boardActive=r=>boardEligible(r)&&r.boardTrial===true;
- function drawBoard2D(ctx,b,t){
-  if(!b)return null;const g=boardSpec,a=g.angles[b.face],l=g.halfLength,w=g.halfWidth;
-  ctx.save();ctx.scale(40,40);ctx.translate(g.x,g.z);
-  ctx.fillStyle='#152126';ctx.strokeStyle='#64747a';ctx.lineWidth=.025;ctx.beginPath();ctx.arc(0,0,.22,0,TAU);ctx.fill();ctx.stroke();
-  ctx.rotate(a);ctx.fillStyle='#1a2326';ctx.fillRect(-l,-w-.035,l*2,w*2+.07);
-  ctx.fillStyle='#71838a';ctx.fillRect(-l,-w,l*2,w*2);ctx.fillStyle='#d4d2bf';ctx.fillRect(-l,-w,l*2,.055);
-  ctx.fillStyle='#42525a';ctx.fillRect(-l,w-.04,l*2,.04);
-  for(const x of [-l+.09,l-.09]){ctx.beginPath();ctx.arc(x,0,.038,0,TAU);ctx.fillStyle='#e0d9c7';ctx.fill();}
-  ctx.beginPath();ctx.arc(0,0,.09,0,TAU);ctx.fillStyle='#292f30';ctx.fill();ctx.strokeStyle='#c3bca4';ctx.stroke();ctx.restore();
-  let sparks=0;const c=b.contact,age=c&&t-c.at;
-  if(c&&age>=-.005&&age<.20){ctx.save();ctx.scale(40,40);ctx.translate(c.x,c.z);ctx.globalAlpha=Math.max(0,1-age/.20);ctx.strokeStyle='#f6d9a1';ctx.lineWidth=.025;for(let i=0;i<4;i++){const h=c.normal[0],v=c.normal[1],s=(i-1.5)*.25,dx=h-v*s,dz=v+h*s;ctx.beginPath();ctx.moveTo(dx*.035,dz*.035);ctx.lineTo(dx*(.10+age*.55),dz*(.10+age*.55));ctx.stroke();sparks++;}ctx.restore();}
-  return {face:b.face,sparks,contactSeq:sparks?c.seq:null};
- }
  const shapes=[];
  const poly=(material,points)=>shapes.push({material,points});
  const box=(material,x,z,w,d)=>poly(material,[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]]);
@@ -67,6 +50,46 @@
  function draw2D(ctx,quietDuel=false,gate=null){ctx.save();ctx.scale(40,40);if(gate){ctx.save();ctx.beginPath();ctx.rect(-20,-20,40,40);for(const side of [-1,1]){const a=side>0?0:P;ctx.moveTo(0,0);ctx.lineTo(10*Math.cos(a-gate.angle),10*Math.sin(a-gate.angle));ctx.arc(0,0,10,a-gate.angle,a+gate.angle);ctx.closePath();}ctx.clip('evenodd');}for(const s of shapes){ctx.beginPath();s.points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=quietDuel&&s.material==='laneChevron'?'#4f686c':quietDuel&&s.material==='laneEdge'?'#769194':colors[s.material];ctx.fill();if(['guardBase','exitShoulder','laneRim','returnShoulder','returnBevel'].includes(s.material)){ctx.strokeStyle='#0e171c';ctx.lineWidth=.035;ctx.stroke();}}if(gate){ctx.restore();drawForgeGate(ctx,gate);}ctx.restore();}
  // Physical segment centers are supplied by the server. The steel lip stays
  // across the throat until atomic removal; recessed sockets remain afterwards.
+ // RC1.167 presentation only: original guard openings, recessed continuous
+ // east/west floor channels and faceted north/south cut faces. No colliders.
+ function drawReadable2D(ctx){
+  ctx.save();ctx.scale(40,40);ctx.lineJoin='round';
+  const poly=(pts,fill,edge=null)=>{ctx.beginPath();pts.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(edge){ctx.strokeStyle=edge;ctx.lineWidth=.025;ctx.stroke();}};
+  const stroke=(pts,col,width)=>{ctx.beginPath();pts.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.strokeStyle=col;ctx.lineWidth=width;ctx.stroke();};
+  const arc=(a,b,r,col,w)=>{ctx.beginPath();ctx.arc(0,0,r,a,b);ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke();};
+  // Four actual guard sectors: use the physical E/W .19 sine and N/S .185 rad cuts.
+  for(let i=0;i<4;i++){const a=i*P/2+(i%2===0?Math.asin(.19):.185),b=(i+1)*P/2-(i%2===0?.185:Math.asin(.19));arc(a,b,5.75,'#172125',.66);arc(a,b,5.75,'#637478',.44);arc(a,b,5.49,'#a8b3ae',.065);arc(a,b,6.02,'#39464a',.09);
+   for(let j=1;j<7;j++){const q=a+(b-a)*j/7;stroke([[5.52*Math.cos(q),5.52*Math.sin(q)],[5.98*Math.cos(q),5.98*Math.sin(q)]],'#394649',.028);}
+   for(const q of [a,b]){const n=[Math.cos(q),Math.sin(q)],t=[-n[1],n[0]],v=(r,z)=>[n[0]*r+t[0]*z,n[1]*r+t[1]*z];poly([v(5.44,-.075),v(6.10,-.075),v(6.1,.075),v(5.44,.075)],'#86928e','#303b3c');}
+  }
+  for(const sign of [-1,1]){
+   const X=p=>p.map(([x,z])=>[sign*x,z]),Z=p=>p.map(([x,z])=>[x,sign*z]);
+   // A dark uninterrupted floor channel, recessed shoulders, inward folded ribs.
+   poly(X([[4.72,-.76],[5.52,-1.09],[6.37,-1.52],[6.83,-.68],[6.83,.68],[6.37,1.52],[5.52,1.09],[4.72,.76]]),'#14262b','#44585d');
+   for(const s of [-1,1]){
+    const x=p=>X(p.map(([a,b])=>[a,s*b]));
+    poly(x([[4.72,.76],[5.48,1.10],[6.38,1.57],[6.61,1.37],[5.52,.91],[4.75,.57]]),'#46575a','#27363a');
+    stroke(x([[4.73,.61],[5.47,.94],[6.36,1.43]]),'#a0b2ae',.052);
+    stroke(x([[4.78,.46],[5.50,.63],[6.42,.98]]),'#283e42',.040);
+    for(let i=0;i<3;i++){const a=5.38+i*.41,b=.87+i*.18;poly(x([[a-.18,b-.14],[a+.14,b+.15],[a+.32,b+.15],[a-.02,b-.22]]),'#778c89','#243337');}
+   }
+   arc((sign===1?0:P)-.46,(sign===1?0:P)+.46,6.84,'#34474c',.43);
+   arc((sign===1?0:P)-.46,(sign===1?0:P)+.46,6.65,'#758889',.064);
+   // N/S is an open throat, not a transverse glowing wall. Cut end faces
+   // extend alongside the actual exit, with a dark floor all the way out.
+   poly(Z([[-1.03,4.85],[1.03,4.85],[1.24,6.68],[-1.24,6.68]]),'#10181c');
+   for(const s of [-1,1]){const z=p=>Z(p.map(([a,b])=>[s*a,b]));poly(z([[1.06,5.32],[1.55,5.26],[1.81,6.39],[1.27,6.66]]),'#655747','#282e2e');poly(z([[1.06,5.32],[1.22,5.34],[1.42,6.46],[1.27,6.66]]),'#b3a58a','#323738');stroke(z([[1.42,5.52],[1.65,6.37]]),'#8b785a',.06);}
+   for(let i=0;i<5;i++){const x=-.92+i*.37;poly(Z([[x,5.18],[x+.14,5.18],[x+.30,5.43],[x+.16,5.43]]),'#756447');}
+  }
+  ctx.restore();
+ }
+ function drawReadableGate(ctx,sign,age){
+  if(Math.abs(sign)!==1||!Number.isFinite(age)||age<0||age>=620)return null;
+  const u=Math.min(1,age/150),back=age<260?u:Math.max(0,1-(age-260)/360);
+  ctx.save();ctx.scale(40,40);
+  for(const s of [-1,1]){ctx.save();ctx.translate(s*(1.34+back*.18),sign*5.82);ctx.scale(s,sign);ctx.fillStyle='#151c20';ctx.fillRect(-.08,-.46,.25,.92);ctx.fillStyle='#c3aa78';ctx.strokeStyle='#3a3124';ctx.lineWidth=.035;ctx.beginPath();ctx.moveTo(-.13,-.38);ctx.lineTo(.07,-.44);ctx.lineTo(.18,.37);ctx.lineTo(-.01,.44);ctx.closePath();ctx.fill();ctx.stroke();ctx.strokeStyle='#f4dca7';ctx.beginPath();ctx.moveTo(-.10,-.32);ctx.lineTo(.02,.34);ctx.stroke();ctx.restore();}
+  ctx.restore();return {stage:age<260?1:2,segments:2,sign,mechanical:true,travel:back*.18};
+ }
  function drawForgeGate(ctx,g){
   const open=g.phase==='open',warning=g.phase==='warning',progress=warning?Math.max(0,Math.min(1,g.progress)):0,travel=warning?Math.max(0,Math.min(1,(progress-.65)/.35)):open?1:0;
   const fillPoly=(points,color,edge=null)=>{ctx.beginPath();points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=color;ctx.fill();if(edge){ctx.strokeStyle=edge;ctx.lineWidth=.035;ctx.stroke();}};
@@ -145,5 +168,5 @@
   }
   ctx.restore();return {stage,segments:2,sign,from,to};
  }
- return {shapes,colors,draw2D,boardSpec,boardEligible,boardActive,drawBoard2D,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
+ return {shapes,colors,draw2D,drawReadable2D,drawReadableGate,crossingLines,crossingColors,crossingVisible,drawCrossing2D,gateScoreReceipt,drawGateScore2D};
 });

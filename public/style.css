@@ -358,3 +358,10 @@ body.short-result-focus .short-rematch .short-rematch-error{grid-row:4}
  body.short-result-focus .stage-col>.match-command.short-rematch .duel-alternate{grid-row:4}
  body.short-result-focus .short-rematch .short-rematch-error{grid-row:5}
 }
+
+/* RC1.167 local visual A/B; touch controls and server actions untouched. */
+body.readable-trial .duel-cause,body.readable-trial .arena-roster-status:not(.warn),body.readable-trial .duel-recap{display:none!important}
+body.readable-trial.short-result-focus .short-rematch #shortSwapBtn,body.readable-trial.short-result-focus .short-rematch #dynamicOverlayBtn small{display:none!important}
+body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch #dynamicOverlayBtn{grid-column:1/-1;min-height:48px}
+body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch{gap:5px;grid-template-rows:auto auto auto}
+body.readable-trial.short-result-focus .short-rematch .short-rematch-error{grid-row:4}

@@ -6,7 +6,6 @@ const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
 const GATE=require('./short-forge-gate.cjs');
-const BOARD=require('./public/colosseum-layout.js');
 const SHORT=require('./short-score.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
@@ -69,16 +68,6 @@ function makeEngine(tops,parts,callbacks){
  const chargeStrength=p=>(7.6+topBy[p.top].s*.33)*stats(p).drive;
  const contactRadius=p=>{const shape=topBy[p.top].blade||{reach:.39,tip:.13};return U*Math.max(.31,shape.reach+shape.tip);};
  function fixed(r,shape,x,y,z,restitution=.87,friction=.5){const c=r.physics.world.createCollider(shape.setTranslation(x,y,z).setRestitution(restitution).setFriction(friction));return c;}
- function boardRotation(face){const a=BOARD.boardSpec.angles[face];return {x:0,y:-Math.sin(a/2),z:0,w:Math.cos(a/2)};}
- function boardPublic(r){const b=r.physics?.guideBoard;return b?{face:b.face,revision:b.revision,contact:b.contact}:null;}
- function flipBoard(r,p){
-  const b=r.physics?.guideBoard,g=BOARD.boardSpec;
-  if(!BOARD.boardActive(r)||!b||r.status!=='playing'||!p?.alive||p.bot||r.players[0].id!==p.id)return false;
-  // A conservative swept-radius exclusion: never rotate metal into a rotor.
-  if(r.fighters.some(f=>{if(!f.alive)return false;const q=f.body.translation();return Math.hypot(q.x-g.x,q.z-g.z)<=Math.hypot(g.halfLength,g.halfWidth)+contactRadius(f)/U+.15;}))return false;
-  b.face=1-b.face;b.revision++;b.collider.setRotation(boardRotation(b.face));b.contact=null;
-  callbacks.event(r,'guide_flip','',p.id,0,{guideBoard:boardPublic(r)});return true;
- }
  function makeArena(r,members){
   // Ordinary vortex duel only: preserve northeast bank; shift southwest x outward 0.80m.
   const duel=!r.practice&&r.arena==='vortex'&&members.length===2&&members.filter(p=>!p.bot).length===1&&members.filter(p=>p.bot).length===1;
@@ -92,7 +81,6 @@ function makeEngine(tops,parts,callbacks){
   const floor=R.ColliderDesc.cuboid(8.15,.17,8.15);
   r.physics.floor=fixed(r,floor,0,-.19,0,.08,.65);
   r.physics.trace?.fixed.push({label:'floor',col:r.physics.floor});
-  if(BOARD.boardActive(r)){const g=BOARD.boardSpec,c=fixed(r,R.ColliderDesc.cuboid(g.halfLength,g.halfHeight,g.halfWidth),g.x,g.halfHeight-.02,g.z,.60,.12);c.setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);r.physics.guideBoard={collider:c,face:0,revision:0,contact:null,times:new Map()};}
   r.physics.openingPace=duel&&r.openingPace==='read'?{active:true,progress:0,reason:null,endedAt:null}:null;
   r.physics.firstArenaContact=null;
   r.physics.forgeGate=GATE.active(r)?GATE.create():null;const gate=r.physics.forgeGate;
@@ -124,7 +112,7 @@ function makeEngine(tops,parts,callbacks){
  function create(r,members){
   if(r.physics?.world)r.physics.world.free();makeArena(r,members);
   r.anomaly={phase:'idle',kind:null,x:0,z:0,until:0};r.nextAnomalyAt=7+Math.random()*3;r.lastAnomaly=null;
-  const membersCount=members.length,arcade=ARCADE.eligible(r,members)&&!BOARD.boardActive(r),sentinel=SENTINEL.eligible(r,members);
+  const membersCount=members.length,arcade=ARCADE.eligible(r,members),sentinel=SENTINEL.eligible(r,members);
   // Ordinary central preset only: offset opposing starting lines across the
   // open middle. No moving target, forced collision or post-launch assistance.
   const human=members.find(p=>!p.bot),plan=human?.launch;
@@ -625,20 +613,6 @@ function makeEngine(tops,parts,callbacks){
   phy.queue.drainCollisionEvents((c1,c2,started)=>{
    if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-collision',step:phy.trace.step,roomAge:r.age,handles:[c1,c2],started});
    if(started)openingContact(r,c1,c2);
-   const board=phy.guideBoard;
-   if(started&&board&&(c1===board.collider.handle||c2===board.collider.handle)){
-    const id=phy.byCollider.get(c1===board.collider.handle?c2:c1),p=r.fighters.find(f=>f.id===id);
-    if(p?.alive&&r.age-(board.times.get(id)??-99)>.19){
-     board.times.set(id,r.age);const g=BOARD.boardSpec,a=BOARD.boardSpec.angles[board.face],pos=p.body.translation(),before=preContact.get(id)||p.body.linvel(),after=p.body.linvel(),dx=pos.x-g.x,dz=pos.z-g.z,u=dx*Math.cos(a)+dz*Math.sin(a),v=-dx*Math.sin(a)+dz*Math.cos(a);
-     // Contact is the engine collider-start; project the rotor center onto
-     // the nearest actual plate edge for the short local spark.
-     let x=clamp(u,-g.halfLength,g.halfLength),z=clamp(v,-g.halfWidth,g.halfWidth);
-     if(Math.abs(u)<=g.halfLength&&Math.abs(v)<=g.halfWidth){if(g.halfLength-Math.abs(u)<g.halfWidth-Math.abs(v))x=Math.sign(u||1)*g.halfLength;else z=Math.sign(v||1)*g.halfWidth;}
-     const wx=g.x+x*Math.cos(a)-z*Math.sin(a),wz=g.z+x*Math.sin(a)+z*Math.cos(a),normal=norm(pos.x-wx,pos.z-wz);
-     const receipt={id,face:board.face,revision:board.revision,at:r.age,x:wx,z:wz,normal,before:[before.x,before.z],after:[after.x,after.z],rail:p.railTimer>0,seq:r.round+':board:'+id+':'+r.age};
-     board.contact=receipt;callbacks.event(r,'guide_contact','',id,0,{x:wx*U,y:wz*U,guideContact:receipt});
-    }
-   }
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if((a||b)&&(barrier(c1)||barrier(c2)))SMASH.cancel(r.fighters.find(f=>f.id===(a||b)),'barrier');}
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b&&a!==b||((a||b)&&(barrier(c1)||barrier(c2))))for(const id of [a,b]){const f=r.fighters.find(x=>x.id===id);if(f){const before=preContact.get(id),after=f.body.linvel();if(before&&Math.hypot(after.x-before.x,after.z-before.z)>.35){LINE.protect(r,f);ARCADE.stop(r,f,'real-contact');}}}}
    if(!started||r.arena!=='vortex')return;
@@ -789,7 +763,7 @@ function makeEngine(tops,parts,callbacks){
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
    ...(r.physics?.forgeGate?{forgeGate:GATE.publicState(r.physics.forgeGate,r.age)}:{}),
-    geometry:{...(r.physics?.guideBoard?{guideBoard:boardPublic(r)}:{}),pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
+    geometry:{pillars:(r.physics?.pillars||PLACES[r.arena]||PLACES.colosseum).map(([x,z,rad])=>({x:x*U,y:z*U,r:rad*U})),lanes:true,exitAngles:[Math.PI/2,-Math.PI/2]},
    openingPace:r.physics?.openingPace?{...r.physics.openingPace}:null,
    chaos:r.chaos===true,anomaly:anomalyInfo(r),hazards:(r.physics?.debris||[]).map(d=>{
      const p=d.body.translation();return {id:d.id,x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:d.r};
@@ -806,7 +780,7 @@ function makeEngine(tops,parts,callbacks){
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}
- return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,smashBlock,stanceBlock,flipBoard};
+ return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,smashBlock,stanceBlock};
 }
 async function init(){if(!initialized){await R.init();initialized=true;}return R;}
 module.exports={init,makeEngine,limitedCompassTurn};

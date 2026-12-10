@@ -227,6 +227,7 @@
    const duel=!state.room.practice&&state.room.arena==='colosseum'&&state.room.players?.length===1&&state.room.bots===1;
    const s=state.latest,who=fighter(s,ev.id),other=fighter(s,ev.otherId||ev.targetId||ev.lastContact?.otherId);
    const tier=ev.impactTier==='heavy'?'heavy':ev.impactTier==='medium'?'medium':'light';
+   const reboundDirs=ev.kind==='hit'&&tier==='heavy'&&ev.contact?.rebound>0&&ev.contact?.approach>0?[[ev.id,ev.contact.before,ev.contact.after,-1],[ev.otherId,ev.contact.otherBefore,ev.contact.otherAfter,1]].flatMap(([id,b,a,sign])=>{if(!id||!Array.isArray(a)||!Array.isArray(b)||a.length!==2||b.length!==2||![...a,...b,ev.dx,ev.dz].every(finite))return [];const d=norm(a[0],a[1]),out=sign*(a[0]*ev.dx+a[1]*ev.dz),delta=sign*((a[0]-b[0])*ev.dx+(a[1]-b[1])*ev.dz);return d&&out>.25&&delta>.5?[{id,d,delta,out}]:[];}).sort((a,b)=>b.delta-a.delta):[];
    const contact=ev.lastContact,confirmed=ev.kind==='ko'&&ev.gateConfirmed===true&&contact&&finite(contact.age)&&contact.age>=0&&contact.age<=1.6&&contact.amount>=140&&contact.otherId!==ev.id&&point(contact);
    const d=finite(ev.dx)&&finite(ev.dz)?norm(ev.dx,ev.dz):null;
    const sr=state.room.shortMode?smashReceipt(ev,state):null;
@@ -264,7 +265,7 @@
    feedback.set(key,{outcome,stanceHit,smashAccepted:!!(sr&&ev.kind==='charge'),smashHit,requestId:sr?ev.spinSmash.requestId:null,exchangeCounter,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake){if(chargeWake.smash)chargeWake.stopAt=ev.at;else chargeWake=null;}
    const duration=smashHit?300:stanceHit?320:exchangeCounter?245:duel&&ev.kind==='hit'?(tier==='heavy'?285:135):duel&&ev.kind==='rail_exit'?300:ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
-   marks.push({kind:ev.kind,tier,stanceHit,stanceId:stanceHit?st.requestId:null,stanceHeading:stanceHit?heading:null,spinSmash:smashHit,requestId:smashHit?ev.spinSmash.requestId:null,smashHeading:smashHit?heading:null,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null,shortGate:state.room.shortMode&&ev.shortGate?.seq===key?ev.shortGate:null});
+   marks.push({kind:ev.kind,tier,reboundDirs,stanceHit,stanceId:stanceHit?st.requestId:null,stanceHeading:stanceHit?heading:null,spinSmash:smashHit,requestId:smashHit?ev.spinSmash.requestId:null,smashHeading:smashHit?heading:null,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null,shortGate:state.room.shortMode&&ev.shortGate?.seq===key?ev.shortGate:null});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -316,6 +317,19 @@
     if(count){last.renderedEvents.push({seq:m.seq,kind:'hit',contact:p,sparks:count,outcome:'exchange-counter',heading:m.counterHeading,ownCounter:true});last.drawn++;}
     return count>0;
    }
+   if(state.room?.readableTrial){
+    // Only true paired contacts, no target prediction, charge arrows,
+    // hypothetical gate effects, or redundant floating diagnostics.
+    const own=fighter(s,state.ownId);if(own?.alive&&state.room.status==='playing'){for(const sign of [-1,1]){const a=P({x:own.x+sign*29,y:own.y-8}),b=P({x:own.x+sign*29,y:own.y+8});line(a,b,'#11191c',5);line(a,b,'#dedbd0',2.5);}last.ownerMark={id:own.id,shape:'paired-identity-seams'};}
+    for(const m of data.marks.filter(m=>m.kind==='hit'&&m.ownPair).slice(-3)){
+     const p=P(m.p),age=now-m.at,heavy=m.tier==='heavy'&&m.reboundDirs?.length>0,life=heavy?245:110;if(!inside(p)||age<0||age>=life)continue;
+     const u=age/life;ctx.globalAlpha=(1-u)**.72;let sparks=0,dirs=[];
+     if(heavy){const d=m.reboundDirs[0];dirs=m.reboundDirs[1]&&m.reboundDirs[1].delta>=d.delta*.8?m.reboundDirs.slice(0,2):[d];
+      for(const v of dirs){const ang=Math.atan2(v.d.y,v.d.x);for(let i=0;i<(dirs.length===2?4:7);i++){const a=ang+(i%4-1.5)*.13,n={x:Math.cos(a),y:Math.sin(a)},travel=3+u*(21+i%3*6),from=P(add(m.p,n,travel)),to=P(add(m.p,n,travel+9+i%3*2));if(!from||!to)continue;line(from,to,'#202426',4.8);line(from,to,i%3===0?'#ffd594':'#f2eee0',2.5);sparks++;}}
+     }else for(let i=0;i<2;i++){const a=i*Math.PI+.63,n={x:Math.cos(a),y:Math.sin(a)};line(P(add(m.p,n,1+u*3)),P(add(m.p,n,5+u*5)),'#b6c4c1',1.5);sparks++;}
+     if(sparks){last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,shape:heavy?'readable-rebound-fan':'readable-contact-chips',directions:dirs,ownPair:true});last.drawn++;}
+    }ctx.restore();return last;
+   }
    if(state.room?.arena==='vortex'){
     // Quiet shared 2D/3D presentation. No predicted route, orbit/charge
     // glow or floating prompt. Only real contact witnesses.
@@ -347,7 +361,7 @@
    // Owner: a solid downward pennant plus two cut-out shoulders. Target:
    // open square corners. Both work in monochrome and avoid the spinning rim.
    if(duel&&state.room?.status==='playing'&&me?.alive){const a=P(point(me));if(inside(a)){for(const sign of [-1,1]){const u=P({x:me.x+sign*29,y:me.y-8}),v=P({x:me.x+sign*29,y:me.y+8});line(u,v,'#101719',5);line(u,v,'#e0dfcf',2.5);}last.ownerMark={id:me.id,shape:'paired-identity-seams'};}}
-   if(duel&&state.room?.shortMode&&!state.room.boardTrial&&state.room.status==='playing'&&me?.alive){
+   if(duel&&state.room?.shortMode&&state.room.status==='playing'&&me?.alive){
     // Reuse the short direction notch on the owner's rim. Only current
     // selected direction or the owner's actual motion, never rival lead.
     const own=fighter(state.authoritative||s,state.ownId),aim=state.chargeAim,manual=Number.isInteger(aim)&&aim>=0&&aim<8;
@@ -737,7 +751,7 @@
  // Fixed arena inscriptions, and a short true initial-heading plate in lobby.
  // No projected flight line, no prediction of hits or rail entry.
  function paintDuelPlate(ctx,state,project,w,h){
-  const r=state.room;if(r?.arena!=='colosseum'||r.practice||r.players?.length!==1||r.bots!==1)return;
+  const r=state.room;if(r?.readableTrial||r?.arena!=='colosseum'||r.practice||r.players?.length!==1||r.bots!==1)return;
   const P=(x,y)=>project({x:x*40,y:y*40});
   ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
   for(const sign of [-1,1]){
