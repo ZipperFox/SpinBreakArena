@@ -2,10 +2,10 @@ import {chromium} from 'playwright';
 import fs from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
-const out='captures-nextgen/rc1151',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const out='captures-nextgen/rc1152',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 await fs.mkdir(out,{recursive:true});
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31996',HOST:'127.0.0.1'},stdio:'inherit'});
-let browser,ctx;const report={rule:'Three predeclared normal-entry center rounds: seconds / seals / seals. Same room and build, ordinary inputs only. No seed/reroll. Real-time recording; not subjective acceptance.',rounds:[]};
+let browser,ctx;const report={rule:'Three predeclared normal-entry rounds: original, immediate inward charge, hold then inward charge. Ordinary input, no seed/reroll or target assist. Technical evidence only.',rounds:[]};
 try{
  let healthy=false;for(let i=0;i<120;i++){try{healthy=(await(await fetch(url+'/health')).json()).version==='11.0-rc1.138';if(healthy)break;}catch{}await sleep(100);}assert(healthy);
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -22,51 +22,35 @@ try{
  await p.locator('#duelExchange').setChecked(false);await p.locator('#launchObserve').setChecked(false);await p.locator('#shortScoreMode').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.shortMode);
  assert.equal(await p.locator('#shortOpponent').inputValue(),'pursuit');assert(!await p.locator('#centerTrial').isVisible());
  await p.selectOption('#shortOpponent','dual');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.shortOpponent==='dual');assert(!await p.locator('#centerTrial').isChecked());
- await p.locator('#centerTrial').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.centerTrial);assert(!await p.locator('#forgeTrial').isChecked());
- const initial=await read(),code=initial.room.code,own=initial.ownId;
- for(const spec of [{on:false,dir:'ArrowUp'},{on:true,dir:'ArrowUp'},{on:true,dir:'ArrowUp'}]){
-  await p.locator('#forgeTrial').setChecked(spec.on);await wait(on=>!!window.SPINBREAK_3D_BRIDGE.getMeta().room?.forgeTrial===on,spec.on);
+ assert(!await p.locator('#coreTrial').isChecked());const initial=await read(),code=initial.room.code,own=initial.ownId;
+ for(const spec of [{on:false,delay:0},{on:true,delay:0},{on:true,delay:2400}]){
+  await p.locator('#coreTrial').setChecked(spec.on);await wait(on=>!!window.SPINBREAK_3D_BRIDGE.getMeta().room?.coreTrial===on,spec.on);
   await tap('#dynamicOverlayBtn');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');
   const meta=await read(),round=meta.room.round;await wait(round=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.round===round,round);
   assert.equal(meta.room.code,code);assert.equal((await read()).latest.fighters.length,3);
-  await p.keyboard.down(spec.dir);await sleep(1600);await p.keyboard.up(spec.dir);
-  // Predeclared second ordinary entry attempt, not conditional on score.
-  await sleep(2300);await p.keyboard.down('ArrowUp');await sleep(1400);await p.keyboard.up('ArrowUp');
+  if(spec.delay){await p.keyboard.down('ArrowDown');await sleep(450);await p.keyboard.press('Space');await p.keyboard.up('ArrowDown');await sleep(4100);}else{await sleep(150);}
+  await p.keyboard.down('ArrowUp');await p.keyboard.press('Space');await sleep(550);await p.keyboard.up('ArrowUp');
   await p.screenshot({path:out+'/early-'+round+'.png'});
   await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results',null,30000);
   await wait(()=>!document.getElementById('centerOverlay').classList.contains('hidden')&&document.querySelectorAll('#centerOverlay .result-row').length===3,null,10000);
   const end=await read(),frames=wire.filter(e=>e.t==='tick'&&e.round===round),events=wire.filter(e=>e.t==='event'&&e.round===round),row={...spec,round,code,time:end.latest?.time,results:end.room.results,frames,events};
   report.rounds.push(row);assert.equal(row.results.length,3);assert(row.time<=20.1);
-  assert(frames.every(f=>f.centerControl));
-  const receipts=events.filter(e=>e.kind==='forge_seal'),lastFrame=frames.at(-1),s=lastFrame.centerControl;
-  if(!spec.on){assert.equal(receipts.length,0);assert(row.results.every(x=>x.forgeSeals===undefined));assert(frames.every(f=>!f.centerControl.forge));}
+  const breaks=events.filter(e=>e.kind==='forge_break'),touches=events.filter(e=>e.kind==='forge_touch'),charges=events.filter(e=>e.kind==='charge'&&e.id===own);
+  row.breaks=breaks;row.touches=touches;row.charges=charges.map(e=>({at:e.at,requestId:e.spinSmash?.requestId}));
+  if(!spec.on){assert(frames.every(f=>!f.forgeCore));assert.equal(breaks.length,0);assert.equal(touches.length,0);}
   else{
-   assert(frames.every(f=>f.centerControl.forge===true));
-   const receiptKeys=new Set(),invalid=[];let last=null,ownedBefore=false,exited=false,reentry=false,interruptions=[];
-   for(const e of receipts){
-    const key=e.id+':'+e.forgeSeal;if(receiptKeys.has(key))invalid.push('duplicate:'+key);receiptKeys.add(key);
-    const tick=frames.find(f=>f.time===e.at);if(!tick||tick.centerControl.owner!==e.id||tick.centerControl.ticks[e.id]!==e.forgeSeal*30)invalid.push('wrong receipt:'+key);
-   }
-   for(const f of frames){const v=f.centerControl,me=f.fighters.find(p=>p.id===own);
-    for(const id of Object.keys(v.ticks)){if(v.seals[id]!==Math.floor(v.ticks[id]/30))invalid.push('count mismatch');if(last){const delta=v.ticks[id]-last.ticks[id];if(delta<0||delta>1||delta===1&&v.owner!==id)invalid.push('bad sample');}}
-    if(v.owner===own)ownedBefore=true;
-    if(ownedBefore&&me?.alive&&!v.inside.includes(own))exited=true;
-    if(exited&&me?.alive&&v.inside.includes(own))reentry=true;
-    if(last?.owner==='bot1'&&v.inside.includes('bot1')&&v.inside.includes(own)&&!v.owner)interruptions.push(f.time);
-    last=v;
-   }
-   for(const [id,n] of Object.entries(s.seals))for(let k=1;k<=n;k++)assert(receiptKeys.has(id+':'+k));
-   assert.deepEqual(invalid,[]);assert.deepEqual(row.results.map(x=>x.rank),[1,2,3]);
-   for(const r of row.results)assert.equal(r.forgeSeals,s.seals[r.id]);
-   const ordered=row.results.map(r=>({r,actor:lastFrame.fighters.find(x=>x.id===r.id)}));for(let i=1;i<ordered.length;i++){const a=ordered[i-1],b=ordered[i];assert(Number(a.actor.alive)>=Number(b.actor.alive));if(a.actor.alive&&b.actor.alive){assert(a.r.forgeSeals>=b.r.forgeSeals);if(a.r.forgeSeals===b.r.forgeSeals)assert(a.actor.spin>=b.actor.spin);}}
-   row.reentry=reentry;row.interruptions=interruptions;row.receipts=receipts;
+   assert(frames.every(f=>f.forgeCore&&!f.centerControl));assert(row.results.every(x=>x.controlTicks===undefined));assert(breaks.length<=1);
+   let broken=false;for(const f of frames){if(f.forgeCore.broken)broken=true;else assert(!broken,'core respawn');}
+   for(const e of breaks){const b=e.forgeBreak;assert.equal(e.id,own);assert(b.approach>=.85&&b.force>=.2);assert(charges.some(c=>c.at===b.chargeAt&&c.spinSmash?.requestId===b.requestId));assert(e.at-b.chargeAt<=.751);assert(frames.some(f=>f.forgeCore.broken?.at===b.at));assert(b.pushed.every(q=>q.id!==own&&Math.hypot(q.x,q.y)<112&&Math.hypot(...q.dv)>.01&&Math.hypot(...q.dv)<=4.51));}
   }
-  console.log('RC1151_ROUND '+JSON.stringify({on:spec.on,round,time:row.time,results:row.results,receipts:row.receipts,reentry:row.reentry,interruptions:row.interruptions}));
+  console.log('RC1152_ROUND '+JSON.stringify({on:spec.on,delay:spec.delay,round,time:row.time,results:row.results,charges:row.charges,breaks,touches}));
   await p.screenshot({path:out+'/result-'+round+'.png'});
   if(report.rounds.length<3){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');}
  }
- const on=report.rounds.filter(r=>r.on);const gate={ownSeal:on.some(r=>r.receipts.some(e=>e.id===own)),rivalSeal:on.some(r=>r.receipts.some(e=>e.id!==own)),reentry:on.some(r=>r.reentry),interrupt:on.some(r=>r.interruptions.length>0)};
- report.gate=gate;report.errors=errors;console.log('RC1151_GATE '+JSON.stringify(gate));
+ const [,early,held]=report.rounds;
+ const miss=held.charges.some(c=>c.at<2&&!held.breaks.some(e=>e.forgeBreak.chargeAt===c.at));
+ const gate={earlyBreak:early.breaks.length===1,ordinaryTouch:[early,held].some(r=>r.touches.some(e=>!e.coreTouch.charged)),emptyCharge:miss,heldBreak:held.breaks.some(e=>e.at>=4&&e.forgeBreak.pushed.length>0)};
+ report.gate=gate;report.errors=errors;console.log('RC1152_GATE '+JSON.stringify(gate));
  assert.deepEqual(errors.filter(e=>!/WebGL|Error creating WebGL context/i.test(e)),[]);
- assert(Object.values(gate).every(Boolean),'Natural seal opportunity not demonstrated; do not deploy or reroll');console.log('RC1151_TECH_PASS not human play or visual acceptance');
+ assert(Object.values(gate).every(Boolean),'Natural core choice not demonstrated; do not deploy or reroll');console.log('RC1152_TECH_PASS not human play or visual acceptance');
 }finally{await fs.writeFile(out+'/results.json',JSON.stringify(report,null,2));await ctx?.close();await browser?.close();server.kill();}
