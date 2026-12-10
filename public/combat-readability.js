@@ -9,6 +9,7 @@
  // Identical fixed, directed wind-up posture in both renderers.
  function windupPose(p,time){const w=p?.windup;if(!w||!finite(time)||time<w.start||time>=w.until)return null;const d=norm(w.dx,w.dz);if(!d)return null;const u=clamp((time-w.start)/.11,0,1),progress=u*u*(3-2*u),angle=.88*progress;return {start:w.start,until:w.until,progress,held:u>=1,dx:d.x,dz:d.y,angle,lower:.085*progress};}
  const fighter=(s,id)=>s?.fighters?.find(p=>p.id===id);
+ const quadScope=r=>!!(r?.arena==='colosseum'&&!r.practice&&!r.shortMode&&r.chaos===false&&r.players?.length===1&&r.bots===3);
  const add=(p,d,n)=>({x:p.x+d.x*n,y:p.y+d.y*n});
  const labelName=p=>String(p?.name||'未知陀螺').slice(0,12);
  // Derive ejection directions from measured before/after velocities, not from
@@ -246,6 +247,15 @@
    // Freeze the actual lock at acceptance. A server fallback, later TAB,
    // or a collision with a third rotor must not acquire the success receipt.
    const acceptedOwnContact=!state.room.practice&&ownPair&&ownCharge&&finite(ev.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&Array.isArray(ev.chargedIds)&&ev.chargedIds.length===1&&ev.chargedIds[0]===state.ownId&&!ev.counterBy;
+   // Four-way ordinary charge has no hit requestId. Require the existing private ack, exact same-tick own charge event and first actual paired contact. Never use a contested charge or infer success from proximity.
+   let quadReceipt=null;
+   if(quadScope(state.room)&&ownPair&&ownCharge&&finite(ev.at)&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&!ownCharge.quadContact){
+    ownCharge.quadContact=key;
+    const a=attempt,t=ev.contact||{},sign=ev.id===state.ownId?1:-1,pre=ev.id===state.ownId?t.before:t.otherBefore,post=ev.id===state.ownId?t.otherAfter:t.after,prev=ev.id===state.ownId?t.otherBefore:t.before;
+    const valid=[pre,post,prev].every(v=>Array.isArray(v)&&v.length===2&&v.every(finite))&&finite(ev.dx)&&finite(ev.dz),n=valid?norm(ev.dx*sign,ev.dz*sign):null;
+    const forward=n?pre[0]*n.x+pre[1]*n.y:0,outward=n?post[0]*n.x+post[1]*n.y:0,change=n?(post[0]-prev[0])*n.x+(post[1]-prev[1])*n.y:0;
+    if(a?.status==='accepted'&&requestID(a.requestId)&&a.code===state.room.code&&a.round===ev.round&&a.at===ownCharge.at&&linked&&ownHeavy&&ev.force>0&&t.approach>0&&t.rebound>0&&forward>.4&&outward>.4&&change>.65&&heading){quadReceipt={requestId:a.requestId,chargeSeq:ownCharge.seq,chargeAt:ownCharge.at,hitSeq:key,owner:state.ownId,victim:opponent,heading,forward,outward,change};}
+   }
    const targetHit=!!(acceptedOwnContact&&ownCharge.id&&ownCharge.requested===ownCharge.id&&opponent===ownCharge.id&&(!state.room.coarseCutTrial||smashHit));
    if(attempt?.status==='accepted'&&ownPair&&ownCharge&&Math.abs(ownCharge.at-attempt.at)<.015&&ev.at>=ownCharge.at&&ev.at-ownCharge.at<=.7501&&ev.chargedIds?.includes(state.ownId)){
     // Preserve target contact even when it was contested and did not earn a
@@ -265,7 +275,7 @@
    feedback.set(key,{outcome,stanceHit,smashAccepted:!!(sr&&ev.kind==='charge'),smashHit,requestId:sr?ev.spinSmash.requestId:null,exchangeCounter,ownHeavy:!!ownHeavy,heading:ownHeavy?heading:null,opponent:ownPair?opponent:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null});if(feedback.size>512)feedback.delete(feedback.keys().next().value);
    if((ev.kind==='hit'&&ownPair||ev.kind==='ko'&&ev.id===state.ownId)&&chargeWake){if(chargeWake.smash)chargeWake.stopAt=ev.at;else chargeWake=null;}
    const duration=smashHit?300:stanceHit?320:exchangeCounter?245:duel&&ev.kind==='hit'?(tier==='heavy'?285:135):duel&&ev.kind==='rail_exit'?300:ev.kind==='rail_exit'?280:ev.kind==='wall'?320:ev.kind==='ko'?1250:ev.kind==='charge'?360:['rail','return'].includes(ev.kind)?420:tier==='heavy'?(ownHeavy||state.room.practice?520:160):tier==='medium'?(state.room.practice&&ownStrike?440:150):135;
-   marks.push({kind:ev.kind,tier,reboundDirs,stanceHit,stanceId:stanceHit?st.requestId:null,stanceHeading:stanceHit?heading:null,spinSmash:smashHit,requestId:smashHit?ev.spinSmash.requestId:null,smashHeading:smashHit?heading:null,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null,shortGate:state.room.shortMode&&ev.shortGate?.seq===key?ev.shortGate:null});
+   marks.push({kind:ev.kind,tier,reboundDirs,quadReceipt,stanceHit,stanceId:stanceHit?st.requestId:null,stanceHeading:stanceHit?heading:null,spinSmash:smashHit,requestId:smashHit?ev.spinSmash.requestId:null,smashHeading:smashHit?heading:null,exchangeCounter,p:point(ev),id:ev.id,otherId:ev.otherId||ev.targetId||contact?.otherId||null,who:labelName(who),other:labelName(other),d,dirs:ev.kind==='hit'?contactDirections(ev):[],ownPair,linked,ownStrike,ownHeavy:!!ownHeavy,ownCounter:ownPair&&ev.counterBy===state.ownId,counterHeading:ownPair&&ev.counterBy===state.ownId?heading:null,heading:ownHeavy?heading:null,chargeSeq:acceptedOwnContact?ownCharge.seq:null,targetHit,launchTarget:acceptedOwnContact?ownCharge.requested:null,outcome,at:now,duration,confirmed:!!confirmed,gate:ev.gateConfirmed===true,contact:confirmed?point(contact):null,seq:key,simAt:ev.at,surface:ev.surface||null,wallTangent:ev.kind==='wall'?ev.contact.tangent:null,wallBefore:ev.kind==='wall'?ev.contact.before:null,releaseDir:ev.kind==='rail_exit'?norm(ev.vx,ev.vy):null,releaseSide:ev.side,attributedGate,gateHitSeq:attributedGate?prior.seq:null,shortGate:state.room.shortMode&&ev.shortGate?.seq===key?ev.shortGate:null});
    if(marks.length>24)marks.splice(0,marks.length-24);
    // Only a real heavy contact involving the currently locked fighter earns
    // the longer, actor-attached recoil accent. A later contact invalidates
@@ -574,10 +584,21 @@
    const currentHeavy=hits.filter(m=>m.tier==='heavy').slice(0,2);
    const selectedHits=new Set([...currentHeavy,...hits.filter(m=>m.tier!=='heavy').slice(0,currentHeavy.length?2:4),...hits.filter(m=>m.ownStrike).slice(0,1)]);
    const directionOwners=new Set();
-   for(const m of hits){
+   for(const mark of hits){
+    const quad=state.room?.quadTrial===true&&quadScope(state.room),m=quad&&!mark.quadReceipt&&mark.ownHeavy?{...mark,ownHeavy:false,ownStrike:false,heading:null}:mark;
     if(!selectedHits.has(m))continue;
     if(m.exchangeCounter){counterChips(m);continue;}
     const p=P(m.p);if(!inside(p))continue;
+    if(quad&&m.quadReceipt){
+     const age=now-m.at,life=230,n=m.quadReceipt.heading,side={x:-n.y,y:n.x};
+     if(age>=0&&age<life){const u=age/life,fade=(1-u)**.8;let sparks=0;ctx.globalAlpha=fade;
+      // One jagged white-hot metal fracture from actual contact into victim travel.
+      const points=[[0,0],[6,-2.5],[11,1.5],[17,-1],[24,0]].map(([x,y])=>P(add(add(m.p,n,x*(.8+u*.3)),side,y)));
+      if(points.every(Boolean)){for(let i=1;i<points.length;i++){line(points[i-1],points[i],'#1e2225',6);line(points[i-1],points[i],'#e8c894',3.6);line(points[i-1],points[i],'#fffdf1',1.8);sparks++;}}
+      for(let i=0;i<4;i++){const angle=Math.atan2(n.y,n.x)+[-.32,-.12,.14,.34][i],d={x:Math.cos(angle),y:Math.sin(angle)},travel=8+u*(16+i*3);line(P(add(m.p,d,travel)),P(add(m.p,d,travel+5)),'#f4eee0',1.8);sparks++;}
+      if(sparks){last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,ownPair:true,ownHeavy:true,shape:'quad-confirmed-metal-fracture',quadReceipt:m.quadReceipt,heading:n});last.drawn++;}
+     }continue;
+    }
     if(duel){
      if(m.stanceHit&&m.stanceHeading){const age=now-m.at,u=age/320;if(u>=0&&u<1){const n=m.stanceHeading,side={x:-n.y,y:n.x},fade=(1-u)**.65;let strokes=0;for(let i=0;i<3;i++){const x=5+i*9+u*13,half=16-i*2;const a=P(add(add(m.p,n,x),side,-half)),b=P(add(add(m.p,n,x+5),side,0)),c=P(add(add(m.p,n,x),side,half));if(!a||!b||!c)continue;ctx.globalAlpha=fade;line(a,b,'#1a262c',9-i);line(b,c,'#1a262c',9-i);line(a,b,'#bfebef',6.5-i*.7);line(b,c,'#bfebef',6.5-i*.7);if(i===0){line(a,b,'#f4ffff',2);line(b,c,'#f4ffff',2);}strokes+=2;}if(strokes){last.renderedEvents.push({seq:m.seq,kind:'hit',outcome:'stance-impact',shape:'stance-metal-shock',requestId:m.stanceId,heading:n,contact:p,strokes});last.drawn++;}}continue;}
      const elapsed=now-m.at,smash=state.room.shortMode&&m.spinSmash,heavy=state.room.shortMode?smash:m.tier==='heavy',life=smash?280:heavy?285:135;if(elapsed<0||elapsed>=life)continue;
@@ -638,7 +659,7 @@
      }
     }
     if(showText&&heavy&&m===currentHeavy[0]&&!data.marks.some(x=>x.kind==='ko')){ctx.globalAlpha=Math.min(1,(1-elapsed/m.duration)*2);tag(p,m.who+' × '+m.other+' · 重擊',c.orange,-18);}
-    if(sparks||actors.length||ownStamp)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked,ownStrike:m.ownStrike,ownHeavy:m.ownHeavy,chargeSeq:m.chargeSeq,targetHit:m.targetHit,launchTarget:m.launchTarget,outcome:m.outcome,heading:m.heading,ownStamp,ownCounter:!!m.ownCounter,counterHeading:m.counterHeading});
+    if(sparks||actors.length||ownStamp)last.renderedEvents.push({seq:m.seq,kind:'hit',tier:m.tier,contact:p,sparks,actors,ownPair:m.ownPair,linked:m.linked,ownStrike:m.ownStrike,ownHeavy:m.ownHeavy,chargeSeq:m.chargeSeq,targetHit:m.targetHit,launchTarget:m.launchTarget,outcome:m.outcome,heading:m.heading,ownStamp,ownCounter:!!m.ownCounter,counterHeading:m.counterHeading,...(m.quadReceipt?{quadReceipt:m.quadReceipt}:{})});
     last.drawn++;
    }
    // Fixed world-space pressure print at the actual accepted impulse origin.
