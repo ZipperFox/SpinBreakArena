@@ -361,7 +361,18 @@ body.short-result-focus .short-rematch .short-rematch-error{grid-row:4}
 
 /* RC1.167 local visual A/B; touch controls and server actions untouched. */
 body.readable-trial .duel-cause,body.readable-trial .arena-roster-status:not(.warn),body.readable-trial .duel-recap{display:none!important}
-body.readable-trial.short-result-focus .short-rematch #shortSwapBtn,body.readable-trial.short-result-focus .short-rematch #dynamicOverlayBtn small{display:none!important}
-body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch #dynamicOverlayBtn{grid-column:1/-1;min-height:48px}
-body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch{gap:5px;grid-template-rows:auto auto auto}
+/* RC1.168: retain the existing transactional swap button, visually secondary.
+   The original result path is untouched; no new handler or duplicate action. */
+body.readable-trial.short-result-focus .short-rematch #dynamicOverlayBtn small,
+body.readable-trial.short-result-focus .short-rematch #shortSwapBtn small{display:none!important}
+body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch{gap:5px 8px;grid-template-columns:minmax(0,2fr) minmax(0,1fr);grid-template-rows:auto auto auto}
+body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch #dynamicOverlayBtn{grid-column:1;grid-row:3;min-height:48px}
+body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch #shortSwapBtn{grid-column:2;grid-row:3;min-height:44px;background:#202a2d;color:#c2cecb;border:1px solid #58696a}
+body.readable-trial.short-result-focus .short-rematch #shortSwapBtn strong{font-weight:600;font-size:12px}
 body.readable-trial.short-result-focus .short-rematch .short-rematch-error{grid-row:4}
+@media(max-width:720px),(orientation:landscape) and (max-height:520px){
+ body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto}
+ body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch #dynamicOverlayBtn{grid-column:1;grid-row:3}
+ body.readable-trial.short-result-focus .stage-col>.match-command.short-rematch #shortSwapBtn{grid-column:1;grid-row:4}
+ body.readable-trial.short-result-focus .short-rematch .short-rematch-error{grid-row:5}
+}

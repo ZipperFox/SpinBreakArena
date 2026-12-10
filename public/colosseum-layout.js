@@ -75,11 +75,18 @@
    }
    arc((sign===1?0:P)-.46,(sign===1?0:P)+.46,6.84,'#34474c',.43);
    arc((sign===1?0:P)-.46,(sign===1?0:P)+.46,6.65,'#758889',.064);
+   // One flush inward chevron per return channel. Mirror the actual
+   // silhouette, not the whole text layer. No glow or prediction.
+   poly(X([[5.84,-.36],[5.53,-.36],[5.10,0],[5.53,.36],[5.84,.36],[5.41,0]]),'#9bafaa','#26373a');
+   stroke(X([[5.80,-.32],[5.54,-.32],[5.15,0],[5.54,.32],[5.80,.32]]),'#c4d1c8',.028);
    // N/S is an open throat, not a transverse glowing wall. Cut end faces
    // extend alongside the actual exit, with a dark floor all the way out.
    poly(Z([[-1.03,4.85],[1.03,4.85],[1.24,6.68],[-1.24,6.68]]),'#10181c');
    for(const s of [-1,1]){const z=p=>Z(p.map(([a,b])=>[s*a,b]));poly(z([[1.06,5.32],[1.55,5.26],[1.81,6.39],[1.27,6.66]]),'#655747','#282e2e');poly(z([[1.06,5.32],[1.22,5.34],[1.42,6.46],[1.27,6.66]]),'#b3a58a','#323738');stroke(z([[1.42,5.52],[1.65,6.37]]),'#8b785a',.06);}
-   for(let i=0;i<5;i++){const x=-.92+i*.37;poly(Z([[x,5.18],[x+.14,5.18],[x+.30,5.43],[x+.16,5.43]]),'#756447');}
+   // One flush warning stencil per exit, no inward arrow or light.
+   // Preserve the open floor; the existing amber slashes are paint.
+   for(let i=0;i<5;i++){const x=-.92+i*.37;poly(Z([[x,5.18],[x+.14,5.18],[x+.30,5.43],[x+.16,5.43]]),'#b69a64');}
+   ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 .38px system-ui,sans-serif';ctx.fillStyle='#bca477';ctx.fillText('OUT',0,sign*5.85);ctx.restore();
   }
   ctx.restore();
  }

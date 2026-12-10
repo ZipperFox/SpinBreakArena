@@ -356,7 +356,7 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code 131b102e9be992ca9ab51854ca921ea6d128c6a7 HEAD -- . ':!public/colosseum-layout.js' ':!public/client.js' ':!public/combat-readability.js' ':!public/index.html' ':!public/style.css' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code 35e2a6e35c81797ed93e2bdc063ea30f85face31 HEAD -- . ':!public/colosseum-layout.js' ':!public/style.css' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
@@ -381,6 +381,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1167-readable-ab
-          path: captures-nextgen/rc1167/
+          name: rc1168-markers-rematch
+          path: captures-nextgen/rc1168/
           retention-days: 7
