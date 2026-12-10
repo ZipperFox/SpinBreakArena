@@ -356,7 +356,7 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code e8d27192f794bcc06ff2a700b2e2ce153e20eda0 HEAD -- . ':!public/combat-readability.js' ':!public/client.js' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code d54324431170bfe5bd7aca5c87ba006104313b44 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!forge-quake.cjs'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
@@ -381,6 +381,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1172-quad-own-heavy
-          path: captures-nextgen/rc1172/
+          name: rc1173-forge-quake
+          path: captures-nextgen/rc1173/
           retention-days: 7

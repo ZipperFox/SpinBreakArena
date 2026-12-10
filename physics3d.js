@@ -7,6 +7,7 @@ const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
 const GATE=require('./short-forge-gate.cjs');
 const SHORT=require('./short-score.cjs');
+const QUake=require('./forge-quake.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -278,7 +279,8 @@ function makeEngine(tops,parts,callbacks){
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
- function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+ function forgeQuake(r,p,requestId){const receipt=QUake.cast(r,p,requestId);if(receipt.accepted)callbacks.event(r,'forge_quake','',p.id,0,{x:receipt.x,y:receipt.y,forgeQuake:receipt});return receipt;}
+ function skill(r,p){if(QUake.scope(r,p))return forgeQuake(r,p,null).accepted;if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
@@ -774,13 +776,13 @@ function makeEngine(tops,parts,callbacks){
     ...(r.shortScore&&!p.bot?{lightControl:p.lightControl?{...p.lightControl}:null,lightReboundUntil:p.lightReboundUntil??null}:{}),...(r.shortScore&&p.bot&&p.arcadeOpening?{arcadeOpening:{...p.arcadeOpening}}:{}),...(r.shortScore&&p.sentinelAI?{sentinelAI:SENTINEL.snapshot(p.sentinelAI)}:{}),spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
-    windup:p.windup?{...p.windup}:null,
+    windup:p.windup?{...p.windup}:null,...(QUake.scope(r,p)?{forgeQuakeUsed:!!p.forgeQuakeUsed,forgeQuakeAvailable:!!(p.alive&&!p.launchPending&&!p.fallen&&p.spin>=12&&p.spinEnergy>=QUake.COST&&p.railTimer<=0&&p.stunUntil<=r.age&&!p.forgeQuakeUsed)}:{}),
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true}:{}),
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}
- return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,smashBlock,stanceBlock};
+ return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,smashBlock,stanceBlock,forgeQuake};
 }
 async function init(){if(!initialized){await R.init();initialized=true;}return R;}
 module.exports={init,makeEngine,limitedCompassTurn};
