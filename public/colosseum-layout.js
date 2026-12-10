@@ -52,13 +52,13 @@
  // across the throat until atomic removal; recessed sockets remain afterwards.
  // RC1.167 presentation only: original guard openings, recessed continuous
  // east/west floor channels and faceted north/south cut faces. No colliders.
- function drawReadable2D(ctx){
-  ctx.save();ctx.scale(40,40);ctx.lineJoin='round';
+ function drawReadable2D(ctx,physical=null){
+  const scale=physical?.scale||1;ctx.save();ctx.scale(40*scale,40*scale);ctx.lineJoin='round';
   const poly=(pts,fill,edge=null)=>{ctx.beginPath();pts.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(edge){ctx.strokeStyle=edge;ctx.lineWidth=.025;ctx.stroke();}};
   const stroke=(pts,col,width)=>{ctx.beginPath();pts.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.strokeStyle=col;ctx.lineWidth=width;ctx.stroke();};
   const arc=(a,b,r,col,w)=>{ctx.beginPath();ctx.arc(0,0,r,a,b);ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke();};
   // Four actual guard sectors: use the physical E/W .19 sine and N/S .185 rad cuts.
-  for(let i=0;i<4;i++){const a=i*P/2+(i%2===0?Math.asin(.19):.185),b=(i+1)*P/2-(i%2===0?.185:Math.asin(.19));arc(a,b,5.75,'#172125',.66);arc(a,b,5.75,'#637478',.44);arc(a,b,5.49,'#a8b3ae',.065);arc(a,b,6.02,'#39464a',.09);
+  if(!physical)for(let i=0;i<4;i++){const a=i*P/2+(i%2===0?Math.asin(.19):.185),b=(i+1)*P/2-(i%2===0?.185:Math.asin(.19));arc(a,b,5.75,'#172125',.66);arc(a,b,5.75,'#637478',.44);arc(a,b,5.49,'#a8b3ae',.065);arc(a,b,6.02,'#39464a',.09);
    for(let j=1;j<7;j++){const q=a+(b-a)*j/7;stroke([[5.52*Math.cos(q),5.52*Math.sin(q)],[5.98*Math.cos(q),5.98*Math.sin(q)]],'#394649',.028);}
    for(const q of [a,b]){const n=[Math.cos(q),Math.sin(q)],t=[-n[1],n[0]],v=(r,z)=>[n[0]*r+t[0]*z,n[1]*r+t[1]*z];poly([v(5.44,-.075),v(6.10,-.075),v(6.1,.075),v(5.44,.075)],'#86928e','#303b3c');}
   }
@@ -73,8 +73,7 @@
     stroke(x([[4.78,.46],[5.50,.63],[6.42,.98]]),'#283e42',.040);
     for(let i=0;i<3;i++){const a=5.38+i*.41,b=.87+i*.18;poly(x([[a-.18,b-.14],[a+.14,b+.15],[a+.32,b+.15],[a-.02,b-.22]]),'#778c89','#243337');}
    }
-   arc((sign===1?0:P)-.46,(sign===1?0:P)+.46,6.84,'#34474c',.43);
-   arc((sign===1?0:P)-.46,(sign===1?0:P)+.46,6.65,'#758889',.064);
+   if(!physical){arc((sign===1?0:P)-.46,(sign===1?0:P)+.46,6.84,'#34474c',.43);arc((sign===1?0:P)-.46,(sign===1?0:P)+.46,6.65,'#758889',.064);}
    // One flush inward chevron per return channel. Mirror the actual
    // silhouette, not the whole text layer. No glow or prediction.
    poly(X([[5.84,-.36],[5.53,-.36],[5.10,0],[5.53,.36],[5.84,.36],[5.41,0]]),'#9bafaa','#26373a');
@@ -87,6 +86,9 @@
    // Preserve the open floor; the existing amber slashes are paint.
    for(let i=0;i<5;i++){const x=-.92+i*.37;poly(Z([[x,5.18],[x+.14,5.18],[x+.30,5.43],[x+.16,5.43]]),'#b69a64');}
    ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 .38px system-ui,sans-serif';ctx.fillStyle='#bca477';ctx.fillText('OUT',0,sign*5.85);ctx.restore();
+  }
+  if(physical){ // Exact planar collider footprints, not a guessed scaled perimeter.
+   for(const [segments,fill,edge] of [[physical.guards,'#637478','#a8b3ae'],[physical.rails,'#405459','#80918e']]){ctx.beginPath();for(const p of segments){const x=p.x/scale,z=p.z/scale,r=p.rad/scale;ctx.moveTo(x+r,z);ctx.arc(x,z,r,0,TAU);}ctx.fillStyle=fill;ctx.fill();for(const p of segments){const x=p.x/scale,z=p.z/scale,r=p.rad/scale;ctx.beginPath();ctx.arc(x,z,r-.035,0,TAU);ctx.strokeStyle=edge;ctx.lineWidth=.022;ctx.stroke();}}
   }
   ctx.restore();
  }
@@ -155,9 +157,10 @@
  function gateScoreReceipt(room,visual,event){
   const g=room?.shortGate,o=room?.shortScore?.outcome,e=event;
   if(!room?.shortMode||room.arena!=='colosseum'||room.status!=='results'||room.practice||room.players?.length!==1||room.bots!==1||o?.reason!=='gate'||o.draw||!g||!e||e.kind!=='ko'||e.reason!=='擊出場外'||e.gateConfirmed!==true||e.round!==room.round||g.round!==room.round||g.seq!==e.seq||g.id!==e.id||o.winnerId!==e.lastContact?.otherId||o.winnerId===e.id||!o.winnerId||e.shortGate?.seq!==g.seq)return null;
-  if(![g.x,g.y,g.at].every(Number.isFinite)||Math.abs(g.x)>=50||Math.abs(g.y)<=255.2||g.side!==(g.y>0?'south':'north')||visual?.round!==room.round||!Number.isFinite(visual.time)||visual.time<g.at-.005)return null;
+  const scale=visual?.geometry?.smallArena?.scale||1;
+  if(![g.x,g.y,g.at].every(Number.isFinite)||Math.abs(g.x)>=50*scale||Math.abs(g.y)<=255.2*scale||g.side!==(g.y>0?'south':'north')||visual?.round!==room.round||!Number.isFinite(visual.time)||visual.time<g.at-.005)return null;
   const actor=visual.fighters?.find(f=>f.id===g.id);
-  if(!actor||actor.alive||!Number.isFinite(actor.y)||!Number.isFinite(actor.x)||Math.abs(actor.x)>=50||Math.abs(actor.y)<=255.2||Math.sign(actor.y)!==Math.sign(g.y))return null;
+  if(!actor||actor.alive||!Number.isFinite(actor.y)||!Number.isFinite(actor.x)||Math.abs(actor.x)>=50*scale||Math.abs(actor.y)<=255.2*scale||Math.sign(actor.y)!==Math.sign(g.y))return null;
   return {seq:g.seq,side:g.side,sign:Math.sign(g.y),id:g.id,winner:o.winnerId,at:g.at};
  }
  // Reuse the existing two machined gate shoulders. In the 2D base layer
