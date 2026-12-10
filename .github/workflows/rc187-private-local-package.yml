@@ -1,0 +1,101 @@
+name: RC1.87 private localhost package
+on:
+  pull_request:
+    branches: [lab/forge-zero-candidate-rc1]
+    paths: [.github/workflows/rc187-private-local-package.yml, labs/forge-zero/scripts/smoke-private-local-package.mjs]
+permissions:
+  contents: read
+jobs:
+  private-package:
+    if: github.head_ref == 'lab/rc187-private-local-package'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      SOURCE_SHA: '2eac32503c8bd671342671c61b65639c1a822989'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+      - name: Build locked localhost runtime from exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/rc187-source"
+          BUNDLE="$RUNNER_TEMP/SpinBreakArena-RC187-local"
+          mkdir -p "$ROOT" "$BUNDLE/runtime" "$BUNDLE/scripts" "$GITHUB_WORKSPACE/delivery" "$GITHUB_WORKSPACE/smoke"
+          git archive "$SOURCE_SHA" | tar -x -C "$ROOT"
+          cd "$ROOT"
+          npm install --ignore-scripts --omit=dev --no-audit --no-fund
+          node scripts/copy-three.js
+          node test_short_score.cjs
+          cp -a server.js physics3d.js short-score.cjs practice-launch.cjs package.json package-lock.json node_modules public "$BUNDLE/"
+          if [ -f practice-route.json ]; then cp practice-route.json "$BUNDLE/"; fi
+          cp "$(command -v node)" "$BUNDLE/runtime/node"
+          chmod 755 "$BUNDLE/runtime/node"
+          printf '%s\n' "$SOURCE_SHA" > "$BUNDLE/SOURCE_SHA.txt"
+          node --version > "$BUNDLE/NODE_VERSION.txt"
+          npm ls --omit=dev --json > "$BUNDLE/dependencies.json"
+          cat > "$BUNDLE/start-local.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          cd -- "$(dirname -- "$0")"
+          export HOST=127.0.0.1 PORT=31887
+          exec ./runtime/node server.js
+          SH
+          chmod 755 "$BUNDLE/start-local.sh"
+          cat > "$BUNDLE/README.txt" <<'README'
+          SpinBreakArena RC1.87 private local build
+          Exact product source: 2eac32503c8bd671342671c61b65639c1a822989
+          Linux x86_64 (glibc), bundled Node.js 22 and pinned installed packages.
+          Extract the .tar.gz, then:
+            cd SpinBreakArena-RC187-local
+            bash ./start-local.sh
+          Open http://127.0.0.1:31887/ in a browser ON THE SAME computer.
+          Health (in another terminal):
+            curl --fail http://127.0.0.1:31887/health
+          Expected version: 11.0-rc1.87, physics: rapier3d, ok: true.
+          Stop with Ctrl-C. No installer, no internet, no tunnel, no external binding.
+          Ordinary room is default. In a 1-player / 1-AI Colosseum lobby,
+          check the optional score-short-round box. Choose central +35, turn
+          chaos off, use low graphics and arena camera, disable combat text.
+          Press Space once when desired. Same-route rematch remains available.
+          This build is for private manual evaluation, NOT a gameplay pass.
+          Do not use npm start: the local launcher enforces loopback binding.
+          If runtime/node is not compatible with the OS, use Node 22+ from
+          an already installed runtime with HOST=127.0.0.1 PORT=31887 node server.js
+          (POSIX shell). No Windows or ARM runtime is included or tested.
+          README
+          for f in server.js physics3d.js short-score.cjs public/client.js public/index.html public/sync.js public/combat-readability.js public/arena3d.js; do
+            git -C "$GITHUB_WORKSPACE" show "$SOURCE_SHA:$f" | cmp - "$BUNDLE/$f"
+          done
+          cd "$RUNNER_TEMP"
+          tar -czf "$GITHUB_WORKSPACE/delivery/SpinBreakArena-RC187-local-linux-x64.tar.gz" SpinBreakArena-RC187-local
+          cd "$GITHUB_WORKSPACE/delivery"
+          sha256sum SpinBreakArena-RC187-local-linux-x64.tar.gz > SHA256SUMS.txt
+      - name: Smoke-test extracted package only
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix labs/forge-zero --no-audit --no-fund
+          (cd labs/forge-zero && npx playwright install --with-deps chromium)
+          mkdir -p "$RUNNER_TEMP/rc187-unpack"
+          tar -xzf delivery/SpinBreakArena-RC187-local-linux-x64.tar.gz -C "$RUNNER_TEMP/rc187-unpack"
+          node labs/forge-zero/scripts/smoke-private-local-package.mjs "$RUNNER_TEMP/rc187-unpack/SpinBreakArena-RC187-local" "$GITHUB_WORKSPACE/smoke"
+          cp smoke/smoke.json delivery/SMOKE.json
+      - name: Upload validated private runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: RC187-private-local-linux-x64
+          path: delivery/
+          retention-days: 30
+          compression-level: 0
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RC187-private-local-smoke
+          path: smoke/
+          retention-days: 7
