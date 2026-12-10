@@ -3,12 +3,12 @@ import fs from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import vm from 'node:vm';
-const require=createRequire(import.meta.url),GATE=require('../../../short-forge-gate.cjs'),PHYSICS=require('../../../physics3d.js'),SHORT=require('../../../short-score.cjs'),{TOPS,PARTS,validBuild,validLaunch}=require('../../../server.js');
-const out='captures-nextgen/rc1159',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+const require=createRequire(import.meta.url),BOWL=require('../../../public/colosseum-layout.js');
+const out='captures-nextgen/rc1160',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 await fs.mkdir(out,{recursive:true});
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31996',HOST:'127.0.0.1'},stdio:'inherit'});
-let browser,ctx;const report={rule:'Three ordinary rounds in one room: off/no J, on/early J, immediate same-top rematch/no J. No rerolls, fixed opponent or position injection.',rounds:[]};
+let browser,ctx;const report={rule:'Two normal-entry same-room rounds, matched start and one coarse inward direction after first separation. No seed, reroll, forced contacts or player preference claim.',rounds:[]};
 try{
  let healthy=false;for(let i=0;i<120;i++){try{healthy=(await(await fetch(url+'/health')).json()).version==='11.0-rc1.138';if(healthy)break;}catch{}await sleep(100);}assert(healthy);
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -25,45 +25,54 @@ try{
  await p.locator('#duelExchange').setChecked(false);await p.locator('#launchObserve').setChecked(false);await p.locator('#shortScoreMode').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.shortMode);
  assert.equal(await p.locator('#shortOpponent').inputValue(),'pursuit');assert(!await p.locator('#centerTrial').isVisible());
  assert(!await p.locator('#forgeGateTrial').isChecked());
- assert(!await p.locator('#reserveHitTrial').isChecked());
- const start=await read(),code=start.room.code,own=start.ownId;
- // Read actual paint diagnostics at normal speed, no inputs from diagnostic state.
- await p.evaluate(()=>{window.__reservePaint=[];function sample(){const d=window.SPINBREAK_SPIN_DIAGNOSTICS;if(d?.renderer==='2d'){const own=window.SPINBREAK_3D_BRIDGE.getMeta().ownId;const actor=d.actors?.find(a=>a.id===own);if(actor)window.__reservePaint.push({round:d.round,time:d.time,metal:!!actor.reserveMetal});}requestAnimationFrame(sample);}requestAnimationFrame(sample);});
- const tapJ=()=>p.keyboard.press('j');
- const cases=[{on:false,press:false},{on:true,press:true},{on:true,press:false}];
+ assert(!await p.locator('#bowlTrial').isChecked());
+ const init=await read(),code=init.room.code,own=init.ownId;
  let load=null;
- for(const [index,spec] of cases.entries()){
-  if(index<2){await p.locator('#reserveHitTrial').setChecked(spec.on);await wait(on=>!!window.SPINBREAK_3D_BRIDGE.getMeta().room?.reserveHitTrial===on,spec.on);await tap('#dynamicOverlayBtn');}
-  await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');const m=await read(),round=m.room.round;assert.equal(m.room.code,code);
-  await wait(r=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.round===r,round);
-  const getTicks=()=>wire.filter(e=>e.t==='tick'&&e.round===round),getEvents=()=>wire.filter(e=>e.t==='event'&&e.round===round);
-  const first=getTicks()[0],firstLoad=first.fighters.map(p=>({id:p.id,top:p.top,build:p.build,launch:p.launch}));if(!load)load=firstLoad;else assert.deepEqual(firstLoad,load);
-  const firstActor=first.fighters.find(p=>p.id===own);assert.equal(firstActor.reserveHitState,spec.on?'ready':undefined);assert(first.shortScore.awards.length===0);
-  // Predeclared early press, not a collision-timed input. Keep ordinary inertia.
-  if(spec.press){await wait(()=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta();return m.room?.status==='results'||m.latest?.time>=1.4;},null,10000);if((await read()).room.status==='playing'){await tapJ();await sleep(200);await tapJ();}}
-  await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results'||window.SPINBREAK_3D_BRIDGE.getMeta().latest?.fighters?.some(a=>a.reserveHitState==='spent'),null,30000);
-  if(spec.press&&(await read()).room.status==='playing'){await tapJ();await sleep(150);await tapJ();}
+ for(const on of [false,true]){
+  await p.locator('#bowlTrial').setChecked(on);await wait(on=>!!window.SPINBREAK_3D_BRIDGE.getMeta().room?.bowlTrial===on,on);await tap('#dynamicOverlayBtn');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');
+  const m=await read(),round=m.room.round;assert.equal(m.room.code,code);await wait(r=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.round===r,round);
+  const ticks=()=>wire.filter(e=>e.t==='tick'&&e.round===round),events=()=>wire.filter(e=>e.t==='event'&&e.round===round),qual=e=>e.kind==='hit'&&[e.id,e.otherId].includes(own)&&[e.id,e.otherId].includes('bot0')&&e.contact?.approach>=1.5&&e.contact?.alignment>=.5&&e.force>=38;
+  const first=ticks()[0],roster=first.fighters.map(f=>({id:f.id,top:f.top,build:f.build,launch:f.launch}));
+  if(load)assert.deepEqual(roster,load);else load=roster;assert.equal(roster.find(f=>f.id==='bot0').build.paint,'#72bde8');
+  assert.equal(!!first.geometry.bowl,on);assert(!first.forgeGate);assert.equal(await p.locator('#combatText').isChecked(),false);
+  await p.screenshot({path:out+'/start-'+round+'.png'});
+  // One same coarse inward choice after a real separation, without Space/J/K
+  // or targeting. A 250ms screen-centre quadrant proxy; not a human test.
+  let input=null;
+  for(let i=0;i<90;i++){
+   const state=await read();if(state.room.status==='results')break;
+   const hit=events().find(qual),d=state.latest;
+   const me=d?.fighters?.find(f=>f.id===own),bot=d?.fighters?.find(f=>f.id==='bot0');
+   if(hit&&me?.alive&&bot?.alive&&d.time>hit.at+.5&&Math.hypot(me.x-bot.x,me.y-bot.y)>96&&Math.hypot(me.x,me.y)>132){
+    const dir=Math.abs(me.x)>Math.abs(me.y)?(me.x>0?'ArrowLeft':'ArrowRight'):(me.y>0?'ArrowUp':'ArrowDown');
+    input={at:d.time,dir,x:me.x,y:me.y};await p.keyboard.down(dir);await sleep(800);await p.keyboard.up(dir);break;
+   }
+   await sleep(250);
+  }
   await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results',null,30000);
   await wait(()=>!document.getElementById('centerOverlay').classList.contains('hidden')&&document.getElementById('centerOverlay').classList.contains('short-rematch'),null,12000);
-  const frames=getTicks(),events=getEvents(),end=await read(),arms=events.filter(e=>e.kind==='reserve_arm'),hits=events.filter(e=>e.reserveHit),paint=await p.evaluate(r=>window.__reservePaint.filter(x=>x.round===r),round);
-  const row={...spec,round,code,firstLoad,frames,events,arms,hits,paint,outcome:end.room.shortScore?.outcome,results:end.room.results};report.rounds.push(row);
-  if(!spec.press){assert.equal(arms.length,0);assert.equal(hits.length,0);assert(!paint.some(p=>p.metal));}
-  else{
-   assert.equal(arms.length,1);assert(hits.length<=1);const arm=arms[0],hit=hits[0];
-   if(hit){
-    const h=hit.reserveHit,delta=(a,b)=>a.map((x,i)=>x-b[i]),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),da=delta(h.afterOwner,h.beforeOwner),db=delta(h.afterVictim,h.beforeVictim);
-    const momentum=da.map((x,i)=>x*h.masses[0]+db[i]*h.masses[1]);
-    row.receipt={delay:hit.at-arm.at,ownerDelta:dot(da,h.normal),victimDelta:dot(db,h.normal),momentum:Math.hypot(...momentum),beforeFrames:frames.filter(f=>f.time>=arm.at&&f.time<hit.at&&f.fighters.find(p=>p.id===own)?.reserveHitState==='armed').length};
-    assert.equal(hit.kind,'hit');assert.equal(h.owner,own);assert.equal(h.armedAt,arm.at);assert(h.approach>=1.5&&h.alignment>=.5&&h.impulse>0&&hit.force>=38);assert(row.receipt.ownerDelta<-1&&row.receipt.victimDelta>1&&row.receipt.momentum<.01);
-    assert(!events.some(e=>e.kind!=='hit'&&e.reserveHit));
-   }
-   assert(arms.every(e=>e.kind==='reserve_arm'));assert(paint.some(p=>p.metal)||!hit,'real armed presentation');
+  const frames=ticks(),ev=events(),hits=ev.filter(qual),end=await read(),firstHit=hits[0],independent=[];
+  // Require actual re-separation by >2.4m between distinct qualifying hits,
+  // not the 190ms per-pair event debounce or continuous rubbing.
+  let previous=firstHit;
+  for(const h of hits.slice(1)){
+   if(h.at-previous.at>.5&&frames.some(f=>f.time>previous.at&&f.time<h.at&&f.fighters.length===2&&f.fighters.every(p=>p.alive)&&Math.hypot(f.fighters[0].x-f.fighters[1].x,f.fighters[0].y-f.fighters[1].y)>96)){independent.push({at:h.at,after:previous.at,seq:h.seq});}
+   previous=h;
   }
-  console.log('RC1159_ROUND '+JSON.stringify({round,on:spec.on,press:spec.press,arms,hits,receipt:row.receipt,outcome:row.outcome,results:row.results,armedPaint:paint.filter(p=>p.metal).length}));
+  // Observational slope turns only, away from contacts/walls and away from
+  // the applied direction interval. Not proof of player choice or causality.
+  const returns=[];
+  for(const id of [own,'bot0'])for(let i=1;i<frames.length;i++){
+   const a=frames[i-1],b=frames[i],p=a.fighters.find(f=>f.id===id),q=b.fighters.find(f=>f.id===id);
+   if(!p?.alive||!q?.alive||!firstHit||b.time<=firstHit.at||p.rail||q.rail)continue;
+   const rad=f=>Math.hypot(f.x,f.y),out=f=>(f.x*f.vx+f.y*f.vy)/Math.max(1,rad(f))/40;
+   if(BOWL.bowlHeight(p.x/40,p.y/40)>.06&&BOWL.bowlHeight(q.x/40,q.y/40)>.06&&out(p)>0&&out(q)<=0&&!ev.some(e=>['hit','wall','rail','return','rail_exit','charge','skill'].includes(e.kind)&&[e.id,e.otherId].includes(id)&&Math.abs(e.at-b.time)<.25)&&!(input&&id===own&&b.time>=input.at-.1&&b.time<=input.at+1.1))returns.push({id,time:b.time,radius:rad(q)/40,outBefore:out(p),outAfter:out(q)});
+  }
+  const exits=ev.filter(e=>e.kind==='ko'&&e.reason==='擊出場外'),row={on,round,code,roster,input,firstHit:firstHit?.at??null,hits:hits.map(h=>({at:h.at,seq:h.seq,approach:h.contact.approach})),independent,returns,exits,finish:frames.at(-1)?.time,results:end.room.results,frames,events:ev};
+  report.rounds.push(row);console.log('RC1160_ROUND '+JSON.stringify({on,round,input,firstHit:row.firstHit,hits:row.hits,independent,returns,exits,finish:row.finish,results:row.results}));
   await p.screenshot({path:out+'/result-'+round+'.png'});
-  if(index===0){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');}
-  if(index===1){await tap('#dynamicOverlayBtn');await wait(r=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta();return m.room?.round===r+1&&m.room.status==='playing';},round);}
+  if(!on){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');}
  }
- const row=report.rounds[1],receipt=row.receipt;const gate={threeRounds:report.rounds.length===3,realDelayedHit:!!receipt&&receipt.delay>1.05&&receipt.beforeFrames>0,armOnce:row.arms.length===1,hitOnce:row.hits.length===1,controls:report.rounds.filter(r=>!r.press).every(r=>!r.arms.length&&!r.hits.length),reset:report.rounds[2].frames[0].fighters.find(p=>p.id===own)?.reserveHitState==='ready'};
- report.gate=gate;report.errors=errors;console.log('RC1159_GATE '+JSON.stringify(gate));assert.deepEqual(errors.filter(e=>!/WebGL|Error creating WebGL context/i.test(e)),[]);assert(Object.values(gate).every(Boolean),'Natural delayed contact not demonstrated; no reroll or deploy');console.log('RC1159_TECH_PASS actual single delayed contact and reset; not human gameplay acceptance');
+ const [off,on]=report.rounds;const gate={twoRounds:report.rounds.length===2,sameSetup:true,moreSeparateContacts:on.independent.length>off.independent.length,actualSlopeTurn:on.returns.length>0,coarseInput:!!off.input&&!!on.input};
+ report.gate=gate;report.errors=errors;console.log('RC1160_GATE '+JSON.stringify(gate));assert.deepEqual(errors.filter(e=>!/WebGL|Error creating WebGL context/i.test(e)),[]);assert(gate.twoRounds);if(!Object.values(gate).every(Boolean))console.log('RC1160_STOP no evidence of improved natural return; no reroll or deploy');else console.log('RC1160_CANDIDATE technical improvement only; no human preference or deployment');
 }finally{await fs.writeFile(out+'/results.json',JSON.stringify(report,null,2));await ctx?.close();await browser?.close();server.kill();}
