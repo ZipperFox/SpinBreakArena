@@ -6,6 +6,7 @@ const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
 const GATE=require('./short-forge-gate.cjs');
+const SHORT=require('./short-score.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
 // Units: metre, kilogram, second. X/Z = stadium floor, Y = height.
 const R = require('@dimforge/rapier3d-compat');
@@ -123,7 +124,7 @@ function makeEngine(tops,parts,callbacks){
    const theta=a+lane*.22,launchSpeed=(1.4+clamp(launch.power||85,55,100)*.025)*stats(p).drive;
    const patrol=sentinel&&p.bot&&(r.shortOpponent!=='dual'||p.id==='bot1');
    // In the three-person room B uses its ordinary third spawn slot, avoiding the overlap of the two original duel spawns. A and the player retain the original opening.
-   const open=patrol?(r.shortOpponent==='dual'?null:SENTINEL.spawn()):arcade&&(!r.threeTrial||p.bot)?ARCADE.spawn(p.bot):null,x=open?open.x:centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=open?open.z:centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
+   const open=patrol?(r.shortOpponent==='dual'?null:SENTINEL.spawn()):arcade?ARCADE.spawn(p.bot):null,x=open?open.x:centralDuel?(p.bot?2.65:-2.65):(1.92+Math.abs(lane)*.22)*Math.cos(theta),z=open?open.z:centralDuel?(p.bot?.78:-.78):(1.92+Math.abs(lane)*.22)*Math.sin(theta),t=topBy[p.top];
    const st=stats(p),rad=.48,spinRate=(77+st.stamina*3)*(0.79+clamp(launch.power||85,55,100)*.0025);
    const direct=centralDuel?(p.bot?Math.PI+.08:.08):theta+Math.PI/2+angle;
    // Top-shaped compound collision body: bottom tip + mid ratchet + large attack rim.
@@ -742,7 +743,12 @@ function makeEngine(tops,parts,callbacks){
      p.aiTimer-=dt;if(p.aiTimer<=0){p.aiTimer=.4+Math.random()*.6;p.input.targetId=target(r,p)?.id||null;
       if(r.age>2.6&&Math.random()<.56)charge(r,p,p.input.targetId);if(r.age>2.0&&Math.random()<.22)skill(r,p);if(r.age>3&&Math.random()<.09)counter(r,p);}}
   }
-  for(let i=0;i<3&&r.status==='playing';i++)physicsStep(r);
+  for(let i=0;i<3&&r.status==='playing';i++){
+   physicsStep(r);
+   // Stop KOs in the opt-in trial are finalized after both actors have
+   // been checked in THIS solver substep, never after the first actor.
+   if(r.status==='playing'&&SHORT.survivalActive(r)&&r.fighters.filter(p=>p.alive).length<=1){callbacks.finish(r);break;}
+  }
   if(r.status!=='playing')return;
   if(r.age>=90){callbacks.finish(r);return;} // A time-limit decision is not a physical KO.
   if(r.fighters.filter(p=>p.alive).length<=1)callbacks.finish(r);

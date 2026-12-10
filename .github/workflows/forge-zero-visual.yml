@@ -356,7 +356,7 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code ba8679128c708d7e7c76d8403f9b06858b3fda92 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code ba8679128c708d7e7c76d8403f9b06858b3fda92 HEAD -- . ':!physics3d.js' ':!server.js' ':!short-score.cjs' ':!public/client.js' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
@@ -381,6 +381,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1161-three-launch
-          path: captures-nextgen/rc1161/
+          name: rc1162-survival
+          path: captures-nextgen/rc1162/
           retention-days: 7
