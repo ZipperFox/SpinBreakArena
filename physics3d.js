@@ -187,48 +187,6 @@ function makeEngine(tops,parts,callbacks){
       lastHit:null,lastHitAt:-100,lastHitSpeed:0,lastContact:null,lastImpactAt:-100,chargeCount:0,flightCount:0,score:0};
   });
  }
- // RC1.175: live mechanical reel. Never disable a body, relocate it,
- // replace its momentum directly, or revive an eliminated rotor.
- const REEL_COST=4,REEL_WINDOW=4,REEL_TIME=3.2,REEL_ACCEL=14,REEL_SPEED=5.5;
- const reelEligible=r=>!!(r&&!r.practice&&!r.shortMode&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===3&&r.players[0].top==='phoenix');
- const reelActive=r=>reelEligible(r)&&r.reelTrial===true;
- const reelScope=(r,p)=>reelActive(r)&&!!p&&!p.bot&&p.id===r.players[0].id;
- const reelFighting=(r,p)=>!!(p?.alive&&!p.launchPending&&!p.fallen&&p.posture!=='stopped'&&p.posture!=='tumbling'&&p.spinEnergy>=13&&p.stunUntil<=r.age);
- const reelClear=(r,p,side)=>!r.fighters.some(q=>q!==p&&q.alive&&!q.launchPending&&(()=>{const a=q.body.translation(),x=clamp(a.x,Math.min(side*4.65,side*6.15),Math.max(side*4.65,side*6.15)),rad=(contactRadius(p)+contactRadius(q))/U+.28;return Math.hypot(a.x-x,a.z)<rad;})());
- const reelReady=(r,p)=>reelScope(r,p)&&r.status==='playing'&&reelFighting(r,p)&&!p.reelUsed&&p.railTimer<=0&&p.railCooldown<=0&&p.spinEnergy>=13+REEL_COST;
- function reelState(r,p){if(!reelScope(r,p))return {};return {reelUsed:!!p.reelUsed,reelReady:reelReady(r,p),reel:p.reel?{...p.reel}:null,reelLanes:[-1,1].map(side=>({side,clear:reelClear(r,p,side)}))};}
- function reelEvent(r,p,kind,extra={}){const a=p.body.translation();callbacks.event(r,kind,'',p.id,0,{x:a.x*U,y:a.z*U,reel:{...p.reel},...extra});}
- function reelCommand(r,p,action,side,requestId){
-  if(!reelScope(r,p)||r.status!=='playing')return {accepted:false,reason:'scope'};
-  const s=p.reel;
-  if(action==='cancel'){if(s?.phase!=='select')return {accepted:false,reason:'not-selecting'};s.phase='cancelled';s.reason='manual';reelEvent(r,p,'reel_cancel');return {accepted:true,reason:'cancelled',used:!!p.reelUsed};}
-  if(!reelReady(r,p))return {accepted:false,reason:'unavailable',used:!!p.reelUsed};
-  if(action==='open'){if(s?.phase==='select')return {accepted:false,reason:'already-open'};p.reel={phase:'select',openedAt:r.age,deadline:r.age+REEL_WINDOW};reelEvent(r,p,'reel_open');return {accepted:true,reason:'select',used:false};}
-  if(action!=='choose'||![-1,1].includes(side)||s?.phase!=='select'||r.age>s.deadline)return {accepted:false,reason:'not-selecting'};
-  const lanes=[-1,1].map(side=>({side,clear:reelClear(r,p,side)}));
-  if(!lanes.some(l=>l.clear))return {accepted:false,reason:'both-occupied',used:false,lanes};
-  if(!lanes.find(l=>l.side===side)?.clear)return {accepted:false,reason:'occupied',used:false,lanes};
-  const a=p.body.translation(),v=p.body.linvel(),spinBefore=p.spinEnergy;
-  p.reelUsed=true;p.spinEnergy-=REEL_COST;
-  Object.assign(s,{phase:'pull',side,requestId,confirmedAt:r.age,until:r.age+REEL_TIME,waypoint:'mouth',origin:[a.x,a.z],initialVelocity:[v.x,v.z],spinBefore,spinAfter:p.spinEnergy,cool:p.cool,chargeCd:p.chargeCd,counterCd:p.counterCd,lanes});
-  reelEvent(r,p,'reel_confirm');return {accepted:true,reason:'pull',used:true,side,spinBefore,spinAfter:p.spinEnergy,lanes};
- }
- function reelStop(r,p,reason){const s=p.reel;if(!s||!['select','pull','rail'].includes(s.phase))return;s.phase=s.phase==='select'?'cancelled':'failed';s.reason=reason;reelEvent(r,p,s.phase==='cancelled'?'reel_cancel':'reel_fail');}
- function reelStep(r,p){
-  const s=p.reel;if(!reelScope(r,p)||!s||!['select','pull','rail'].includes(s.phase))return;
-  if(!reelFighting(r,p)){reelStop(r,p,'incapacitated');return;}
-  if(s.phase==='select'){if(r.age>s.deadline)reelStop(r,p,'timeout');return;}
-  if(s.phase==='rail'){if(r.age>s.railAt+1.65)reelStop(r,p,'no-rail-return');return;}
-  if(r.age>s.until){reelStop(r,p,'pull-timeout');return;}
-  const a=p.body.translation(),v=p.body.linvel();
-  if(p.railTimer>0){if(Math.sign(a.x)!==s.side){reelStop(r,p,'wrong-lane');return;}s.phase='rail';s.railAt=r.age;reelEvent(r,p,'reel_capture');return;}
-  // A rope pulls through the open mouth, not through a wall. Rapier
-  // remains in charge of all contacts, inertia, tilt and knockouts.
-  if(s.waypoint==='mouth'&&s.side*a.x>=3.9&&Math.abs(a.z)<.48)s.waypoint='rail';
-  const x=s.side*(s.waypoint==='mouth'?4.45:6.10),dx=x-a.x,dz=-a.z,d=Math.hypot(dx,dz),speed=Math.min(REEL_SPEED,Math.max(0,d*4)),n=norm(dx,dz);
-  const dv=[n[0]*speed-v.x,n[1]*speed-v.z],m=Math.hypot(...dv),k=Math.min(1,REEL_ACCEL*TICK/Math.max(m,1e-8)),mass=p.body.mass();
-  p.body.applyImpulse(V(dv[0]*k*mass,0,dv[1]*k*mass),true);
- }
  function releaseLaunch(r,p,reason='manual'){
   if(r.status!=='playing'||!p?.alive||!p.launchPending||!p.launchState)return false;
   const {v,w}=p.launchState;p.launchPending=false;p.launchState=null;p.body.setEnabled(true);p.body.setLinvel(v,true);p.body.setAngvel(w,true);p.launchedAt=r.age;sync(p);
@@ -241,7 +199,13 @@ function makeEngine(tops,parts,callbacks){
   p.spin=clamp(p.spinEnergy,0,100);
   p.wobble=clamp(Math.acos(clamp(ax.y,-1,1))*100/1.2,0,100);
  }
- function target(r,p,id){return r.fighters.find(f=>f.alive&&!f.launchPending&&f.id!==p.id&&f.id===id)||r.fighters.filter(f=>f.alive&&!f.launchPending&&f.id!==p.id).sort((a,b)=>length(a.x-p.x,a.y-p.y)-length(b.x-p.x,b.y-p.y))[0];}
+ // RC1.176: filter pursuit targets, not collision pairs or area skills.
+ const teamEligible=r=>!!(r&&!r.practice&&!r.shortMode&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===3);
+ const teamActive=r=>teamEligible(r)&&r.teamTrial===true;
+ const teamOf=p=>!p.bot||p.id==='bot0'?0:1;
+ const teamEnemy=(r,p,q)=>p.id!==q.id&&(!teamActive(r)||teamOf(p)!==teamOf(q));
+ const teamEnded=r=>teamActive(r)?new Set(r.fighters.filter(p=>p.alive).map(teamOf)).size<=1:r.fighters.filter(p=>p.alive).length<=1;
+ function target(r,p,id){return r.fighters.find(f=>f.alive&&!f.launchPending&&teamEnemy(r,p,f)&&f.id===id)||r.fighters.filter(f=>f.alive&&!f.launchPending&&teamEnemy(r,p,f)).sort((a,b)=>length(a.x-p.x,a.y-p.y)-length(b.x-p.x,b.y-p.y))[0];}
  function burst(r,p,other,strength,lift=.2){if(!p?.alive)return;const pos=p.body.translation();let dx=pos.x, dz=pos.z;if(other){const from=other.body.translation();dx=pos.x-from.x;dz=pos.z-from.z;}const [nx,nz]=norm(dx,dz);const mass=p.body.mass();
   const impulse=V(nx*strength*mass,lift*mass,nz*strength*mass);
   p.body.applyImpulseAtPoint(impulse,V(pos.x,pos.y+.13,pos.z),true);
@@ -320,7 +284,7 @@ function makeEngine(tops,parts,callbacks){
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
- function skill(r,p){if(reelScope(r,p))return false;if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+ function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
@@ -471,7 +435,7 @@ function makeEngine(tops,parts,callbacks){
  function physicsStep(r){
   const phy=r.physics;if(phy.trace){phy.trace.step++;traceStage(r,'step-entry',true);}
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
-   reelStep(r,p);const b=p.body,pos=b.translation(),w=b.angvel(),v=b.linvel(),axis=quatAxis(b.rotation()),st=stats(p);
+   const b=p.body,pos=b.translation(),w=b.angvel(),v=b.linvel(),axis=quatAxis(b.rotation()),st=stats(p);
    anomalyImpulse(r,p);
    // Real angular speed, tip friction and angular momentum: extra spin stabilization is an arcade assist.
    const spinSpeed=w.x*axis.x+w.y*axis.y+w.z*axis.z;
@@ -724,7 +688,6 @@ function makeEngine(tops,parts,callbacks){
     else if(p.railTimer<=0&&Math.hypot(nowPos.x,nowPos.z)<5.35&&Math.abs(nowPos.x)<5.3&&Math.hypot(v.x,v.z)>.35){
      p.railExitObservation=null;
      callbacks.event(r,'rail_exit',p.name+' · 導槽回場',p.id,Math.round(Math.hypot(v.x,v.z)*U),{x:nowPos.x*U,y:nowPos.z*U,vx:v.x*U,vy:v.z*U,side:release.side,enteredAt:release.enteredAt,railExit:true});
-     if(reelScope(r,p)&&p.reel?.phase==='rail'&&p.reel.side===release.side){p.reel.phase='returned';p.reel.returnAt=r.age;reelEvent(r,p,'reel_return',{vx:v.x*U,vy:v.z*U});}
     }
    }
   }
@@ -802,7 +765,7 @@ function makeEngine(tops,parts,callbacks){
   }
   if(r.status!=='playing')return;
   if(r.age>=90){callbacks.finish(r);return;} // A time-limit decision is not a physical KO.
-  if(r.fighters.filter(p=>p.alive).length<=1)callbacks.finish(r);
+  if(teamEnded(r))callbacks.finish(r);
  }
  function snapshot(r){return {t:'tick',physics:'rapier3d',time:+r.age.toFixed(4),radius:Math.round(RING*U),arena:r.arena,
    ...(r.physics?.forgeGate?{forgeGate:GATE.publicState(r.physics.forgeGate,r.age)}:{}),
@@ -817,13 +780,13 @@ function makeEngine(tops,parts,callbacks){
     ...(r.shortScore&&!p.bot?{lightControl:p.lightControl?{...p.lightControl}:null,lightReboundUntil:p.lightReboundUntil??null}:{}),...(r.shortScore&&p.bot&&p.arcadeOpening?{arcadeOpening:{...p.arcadeOpening}}:{}),...(r.shortScore&&p.sentinelAI?{sentinelAI:SENTINEL.snapshot(p.sentinelAI)}:{}),spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
-    windup:p.windup?{...p.windup}:null,...reelState(r,p),
+    windup:p.windup?{...p.windup}:null,...(teamActive(r)?{team:teamOf(p)}:{}),
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true}:{}),
     phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}
- return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,smashBlock,stanceBlock,reelEligible,reelActive,reelCommand,reelStop};
+ return {create,tick,charge,counter,skill,snapshot,free,stats,releaseLaunch,smashBlock,stanceBlock,teamEligible,teamActive,teamOf,teamEnemy,teamEnded};
 }
 async function init(){if(!initialized){await R.init();initialized=true;}return R;}
 module.exports={init,makeEngine,limitedCompassTurn};

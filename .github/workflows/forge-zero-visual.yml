@@ -381,6 +381,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1175-live-reel
-          path: captures-nextgen/rc1175/
+          name: rc1176-team-double
+          path: captures-nextgen/rc1176/
           retention-days: 7
