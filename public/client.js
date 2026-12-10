@@ -826,13 +826,10 @@ function recordContactTrace(e){
  if(!contactTraceScope()||e.round!==room.round||!Number.isFinite(e.at))return;
  if(['hit','wall','rail','return','rail_exit','ko','charge','skill'].includes(e.kind))for(const t of contactTracks)if([e.id,e.otherId].includes(t.id)&&e.seq!==t.seq)t.stop=Math.min(t.stop,e.at);
  if(e.kind!=='hit'||e.impactTier!=='heavy'||!e.otherId||!e.seq||e.recoilStance||e.spinSmash)return;
- const c=e.contact||{},pairs=[[e.id,c.before,c.after],[e.otherId,c.otherBefore,c.otherAfter]];
- for(const [id,b,v] of pairs){
-  if(!Array.isArray(b)||!Array.isArray(v)||b.length!==2||v.length!==2||![...b,...v].every(Number.isFinite))continue;
-  const dx=v[0]-b[0],dy=v[1]-b[1],speed=Math.hypot(...v),delta=Math.hypot(dx,dy);
-  if(speed<1||delta<1||dx*v[0]+dy*v[1]<=.5*speed*delta)continue;
-  contactTracks.push({seq:e.seq,id,at:e.at,stop:e.at+.28,heading:[v[0]/speed,v[1]/speed]});
- }
+ const frame=timeline.frames.find(f=>f.round===e.round&&f.time>=e.at-.0001&&f.time<=e.at+.034);
+ const selected=window.SPINBREAK_COMBAT_READABILITY?.singleContactRetreat(e,frame);
+ if(!selected)return; // ambiguous or missing evidence: original contact sparks
+ contactTracks.push({seq:e.seq,id:selected.id,at:e.at,stop:e.at+.28,heading:selected.heading,away:selected.away,contact:{x:e.x,y:e.y}});
  contactTracks=contactTracks.slice(-12);
 }
 function drawContactTraces(visual){
@@ -850,7 +847,7 @@ function drawContactTraces(visual){
   if(samples.length<2)continue;
   const origin=samples[0];if(Math.hypot(origin.x,origin.y)>=floor-5)continue;
   const pts=[{x:origin.x,y:origin.y}];let total=0;
-  for(const p of samples.slice(1)){const prev=pts.at(-1),dx=p.x-prev.x,dy=p.y-prev.y,len=Math.hypot(dx,dy);if(len<.5)continue;if(len>24||dx*t.heading[0]+dy*t.heading[1]<.4*len||Math.hypot(p.x,p.y)>=floor-5)break;const step=Math.min(len,48-total);if(step<.5)break;pts.push({x:prev.x+dx*step/len,y:prev.y+dy*step/len});total+=step;if(total>=48)break;}
+  for(const p of samples.slice(1)){const prev=pts.at(-1),dx=p.x-prev.x,dy=p.y-prev.y,len=Math.hypot(dx,dy);if(len<.5)continue;if(len>24||dx*t.heading[0]+dy*t.heading[1]<.4*len||dx*t.away[0]+dy*t.away[1]<.4*len||Math.hypot(p.x-t.contact.x,p.y-t.contact.y)<=Math.hypot(prev.x-t.contact.x,prev.y-t.contact.y)||Math.hypot(p.x,p.y)>=floor-5)break;const step=Math.min(len,48-total);if(step<.5)break;pts.push({x:prev.x+dx*step/len,y:prev.y+dy*step/len});total+=step;if(total>=48)break;}
   if(total<3)continue;
   const fade=(1-age/.28)**.65;ctx.globalAlpha=fade;
   // Two detached, oblique metal gouges along each measured segment.

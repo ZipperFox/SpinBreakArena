@@ -20,6 +20,22 @@
   if(out.length)return out.slice(0,2);
   return [];
  }
+ // A heavy classification is not a victim classification. Require BOTH
+ // measured actor states, and a clear asymmetry in outward velocity gain.
+ // Ratios below are attribution only: they never reclassify a contact.
+ function singleContactRetreat(ev,frame){
+  if(ev?.kind!=='hit'||ev.impactTier!=='heavy'||!ev.otherId||!ev.seq||ev.recoilStance||ev.spinSmash||!point(ev)||!finite(ev.at)||!frame||frame.round!==ev.round||!finite(frame.time)||frame.time<ev.at-.0001||frame.time>ev.at+.034)return null;
+  const c=ev.contact||{},pairs=[[ev.id,c.before,c.after],[ev.otherId,c.otherBefore,c.otherAfter]],measured=[];
+  for(const [id,b,v] of pairs){
+   const p=fighter(frame,id),away=p?.alive&&point(p)?norm(p.x-ev.x,p.y-ev.y):null;
+   if(!away||!Array.isArray(b)||!Array.isArray(v)||b.length!==2||v.length!==2||![...b,...v].every(finite))return null;
+   const dx=v[0]-b[0],dy=v[1]-b[1],speed=len(v[0],v[1]),delta=len(dx,dy),gain=dx*away.x+dy*away.y,out=v[0]*away.x+v[1]*away.y;
+   measured.push({id,gain,away,heading: speed>.01?[v[0]/speed,v[1]/speed]:null,valid:speed>=1&&delta>=1&&gain>=1&&out>=1&&out>=.5*speed&&dx*v[0]+dy*v[1]>.5*speed*delta});
+  }
+  measured.sort((a,b)=>b.gain-a.gain);const [winner,other]=measured;
+  if(!winner.valid||winner.gain-Math.max(0,other.gain)<2||winner.gain<=1.5*Math.max(0,other.gain))return null;
+  return {id:winner.id,heading:winner.heading,away:[winner.away.x,winner.away.y],gain:winner.gain,otherGain:other.gain};
+ }
  // Directional opportunity, not a simulated shot. The charge engine leads the
  // target by 0.12 s; use that same observation with current snapshot velocities.
  // Gateward acceleration is a measured collision outcome, not a forecast.
@@ -819,5 +835,5 @@
     action(d){layer.action(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},stanceAction(d){layer.stanceAction(d,root.SPINBREAK_3D_BRIDGE?.getMeta?.(),performance.now());},
     clear(){ctx.clearRect(0,0,width,height);layer.reset();landmark.clear();},diagnostic:()=>({...layer.diagnostic(),launchLandmark:landmark.receipt()}),windowReport:layer.windowReport,feedback:layer.feedback,takeSmashSound:layer.takeSmashSound,takeStanceSound:layer.takeStanceSound};
  }
- return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose};
+ return {opportunity,tutorialCue,arenaAngle,insideRoute,approachRoute,chargeDirection,create,attach,contactDirections,windupPose,singleContactRetreat};
 });
