@@ -356,12 +356,13 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code 18b5799b3b9124062ab18141d9d038b466f2ae50 HEAD -- . ':!server.js' ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!public/colosseum-layout.js' ':!short-forge-gate.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code 314e5b991183d80125356752120042032e38293f HEAD -- . ':!public/colosseum-layout.js' ':!public/combat-readability.js' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
           node --check labs/forge-zero/scripts/verify-rc1156-gate.mjs
           node --check public/colosseum-layout.js
+          node --check public/combat-readability.js
           node --check short-forge-gate.cjs
           node --check short-center-control.cjs
           node test_rc1150_center.cjs
@@ -380,6 +381,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc1156-gate
-          path: captures-nextgen/rc1156/
+          name: rc1157-gate-readability
+          path: captures-nextgen/rc1157/
           retention-days: 7

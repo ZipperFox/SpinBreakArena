@@ -741,7 +741,8 @@
   const P=(x,y)=>project({x:x*40,y:y*40});
   ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
   for(const sign of [-1,1]){
-   for(const [x,y,label,color] of [[sign*6.31,-1.96,'回場','#a9bfbd'],[0,sign*6.13,'出界','#efbe7b']]){
+   const open=r.forgeGateTrial===true&&state.latest?.round===r.round&&state.latest?.forgeGate?.phase==='open';
+   for(const [x,y,label,color] of [open?[sign*6.13,0,'出界','#efbe7b']:[sign*6.31,-1.96,'回場','#a9bfbd'],[0,sign*6.13,'出界','#efbe7b']]){
     const p=P(x,y);if(!p||p.x<22||p.x>w-22||p.y<9||p.y>h-9)continue;
     ctx.font='700 '+(w<500?9:11)+'px system-ui,sans-serif';ctx.strokeStyle='#11191b';ctx.lineWidth=2;ctx.strokeText(label,p.x,p.y);ctx.fillStyle=color;ctx.fillText(label,p.x,p.y);
    }

@@ -51,15 +51,46 @@
  // Physical segment centers are supplied by the server. The steel lip stays
  // across the throat until atomic removal; recessed sockets remain afterwards.
  function drawForgeGate(ctx,g){
-  const open=g.phase==='open',warning=g.phase==='warning',travel=warning?Math.max(0,Math.min(1,(g.progress-.65)/.35)):open?1:0;
+  const open=g.phase==='open',warning=g.phase==='warning',progress=warning?Math.max(0,Math.min(1,g.progress)):0,travel=warning?Math.max(0,Math.min(1,(progress-.65)/.35)):open?1:0;
+  const fillPoly=(points,color,edge=null)=>{ctx.beginPath();points.forEach(([x,z],i)=>i?ctx.lineTo(x,z):ctx.moveTo(x,z));ctx.closePath();ctx.fillStyle=color;ctx.fill();if(edge){ctx.strokeStyle=edge;ctx.lineWidth=.035;ctx.stroke();}};
   for(const side of [-1,1]){
    const a=side>0?0:P,half=g.angle;
    const band=(r0,r1,color)=>{ctx.beginPath();ctx.arc(0,0,r1,a-half,a+half);ctx.arc(0,0,r0,a+half,a-half,true);ctx.closePath();ctx.fillStyle=color;ctx.fill();};
-   band(4.25,7.38,'#182226');band(4.3,5.05,'#2d373a');
-   for(let i=0;i<10;i++){const b=a-half+(i+.12)*(2*half/10),e=b+2*half/10*.58;ctx.beginPath();ctx.arc(0,0,5.13,b,e);ctx.arc(0,0,4.83,e,b,true);ctx.closePath();ctx.fillStyle=warning||open?'#caa050':'#665c46';ctx.fill();}
-   if(open){band(5.46,5.98,'#10191c');band(6.57,7.10,'#0c1417');}
-   for(const p of g.segments.filter(p=>Math.sign(p.x)===side)){ctx.beginPath();ctx.arc(p.x,p.z,p.rad+.045,0,TAU);ctx.fillStyle='#0e171b';ctx.fill();if(!open){ctx.beginPath();ctx.arc(p.x,p.z,p.rad*(1-.28*travel),0,TAU);ctx.fillStyle=p.kind==='guard'?'#58666a':'#424f54';ctx.fill();ctx.strokeStyle='#939c98';ctx.lineWidth=.035;ctx.stroke();}}
-   if(!open){band(5.70,5.79,'#a6afa8');band(6.79,6.87,'#657278');}else band(6.94,7.0,'#9e7c42');
+   // Keep the original closed rendering, including its continuous guard.
+   if(!open){
+    band(4.25,7.38,'#182226');band(4.3,5.05,'#2d373a');
+    for(let i=0;i<10;i++){const b=a-half+(i+.12)*(2*half/10),e=b+2*half/10*.58;ctx.beginPath();ctx.arc(0,0,5.13,b,e);ctx.arc(0,0,4.83,e,b,true);ctx.closePath();ctx.fillStyle=warning?'#caa050':'#665c46';ctx.fill();}
+    for(const p of g.segments.filter(p=>Math.sign(p.x)===side)){ctx.beginPath();ctx.arc(p.x,p.z,p.rad+.045,0,TAU);ctx.fillStyle='#0e171b';ctx.fill();ctx.beginPath();ctx.arc(p.x,p.z,p.rad*(1-.28*travel),0,TAU);ctx.fillStyle=p.kind==='guard'?'#58666a':'#424f54';ctx.fill();ctx.strokeStyle='#939c98';ctx.lineWidth=.035;ctx.stroke();}
+    band(5.70,5.79,'#a6afa8');band(6.79,6.87,'#657278');
+   }else{
+    // Same dark exit material, chamfered shoulders and diagonal warning
+    // strip as N/S. No transverse metal line across the open throat.
+    const mx=pts=>pts.map(([x,z])=>[side*x,z]),halfWidth=g.half;
+    band(4.25,7.38,'#182226');
+    fillPoly(mx([[4.48,-1.78],[5.34,-halfWidth],[g.exitX,-halfWidth],[7.38,-halfWidth],[7.38,halfWidth],[g.exitX,halfWidth],[5.34,halfWidth],[4.48,1.78]]),'#0d1417');
+    // Yellow/black flush approach marking, never an arrow or raised barrier.
+    fillPoly(mx([[4.78,-1.76],[5.17,-1.76],[5.17,1.76],[4.78,1.76]]),'#14191b');
+    for(let i=0;i<10;i++){const z=-1.75+i*.35;fillPoly(mx([[4.78,z],[5.17,z+.16],[5.17,z+.33],[4.78,z+.17]]),'#cba667');}
+    // End plates sit outside the true crossing width; no false center gate.
+    for(const s of [-1,1]){
+     const pts=[[5.10,s*1.98],[5.48,s*2.28],[6.58,s*2.88],[7.25,s*2.48],[7.25,s*2.10],[6.25,s*2.10],[5.60,s*1.97]];
+     fillPoly(mx(pts),'#354348','#0e171c');
+     fillPoly(mx([[5.48,s*2.09],[6.25,s*2.23],[7.12,s*2.23],[7.12,s*2.43],[6.50,s*2.55],[5.48,s*2.30]]),'#896a49','#202a2e');
+     fillPoly(mx([[5.52,s*2.09],[6.25,s*2.13],[7.10,s*2.13],[7.10,s*2.23],[6.25,s*2.23],[5.52,s*2.19]]),'#b0bdbf');
+     for(const x of [5.8,6.4,7]){ctx.beginPath();ctx.arc(side*x,s*(x<6.1?2.22:2.36),.055,0,TAU);ctx.fillStyle='#cbd0cc';ctx.fill();}
+    }
+   }
+   if(warning){
+    // Mechanical latch blocks slide outward along the fixed guard ends.
+    // Steel lip and all physical segments remain across the throat.
+    const mx=pts=>pts.map(([x,z])=>[side*x,z]);
+    for(const s of [-1,1]){
+     const z=s*(1.46+progress*.62),x=5.43;
+     fillPoly(mx([[x-.21,z-s*.26],[x+.50,z-s*.26],[x+.59,z+s*.20],[x-.21,z+s*.20]]),'#151e23','#6b7777');
+     fillPoly(mx([[x-.15,z-s*.19],[x+.26,z-s*.19],[x+.36,z+s*.13],[x-.15,z+s*.13]]),'#89918c','#303b3d');
+     fillPoly(mx([[x-.11,z-s*.14],[x+.16,z-s*.14],[x+.22,z+s*.06],[x-.11,z+s*.06]]),'#b0bdbf');
+    }
+   }
   }
  }
  // RC1.102: static machined floor seams, calibrated from RC1.101 measured

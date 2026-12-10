@@ -4,31 +4,10 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),GATE=require('../../../short-forge-gate.cjs'),PHYSICS=require('../../../physics3d.js'),SHORT=require('../../../short-score.cjs'),{TOPS,PARTS,validBuild,validLaunch}=require('../../../server.js');
-const out='captures-nextgen/rc1156',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const out='captures-nextgen/rc1157',url='http://127.0.0.1:31996',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 await fs.mkdir(out,{recursive:true});
-await PHYSICS.init();
-function fixed(side,open){
- const members=[{id:'P1',name:'P',top:'phoenix',build:validBuild({ratchet:'wide7',bit:'taper',core:'alloy'}),launch:validLaunch({power:85,angle:0,lane:0}),bot:false},{id:'bot0',name:'A',top:'golem',build:validBuild({ratchet:'wide7',bit:'taper',core:'alloy'}),launch:validLaunch({power:78,angle:-16,lane:-1}),bot:true}];
- const r={arena:'colosseum',status:'playing',age:0,round:1,chaos:false,shortMode:true,forgeGateTrial:true,shortOpponent:'pursuit',players:[members[0]],bots:1},events=[];
- const engine=PHYSICS.makeEngine(TOPS,PARTS,{event:(r,kind,msg,id,amount,extra={})=>events.push({kind,id,at:r.age,...extra}),ko:(r,p,reason,obs={})=>{p.alive=false;p.body.setEnabled(false);events.push({kind:'ko',id:p.id,reason,...obs});},finish:r=>{r.status='results';}});
- try{
-  r.fighters=engine.create(r,members);r.shortScore=SHORT.create(members.map(m=>m.id));const [p,b]=r.fighters;
-  const initial=engine.snapshot(r).forgeGate;assert(initial.colliders>0&&initial.phase==='closed');
-  const place=(p,x,z,v)=>{p.body.setTranslation({x,y:.39,z},true);p.body.setRotation({x:0,y:0,z:0,w:1},true);p.body.setLinvel({x:v,y:0,z:0},true);};
-  place(p,side*4.4,0,side*11);place(b,0,3.8,0);b.aiTimer=999;if(b.arcadeOpening)b.arcadeOpening.ended=true;
-  r.age=open?10:8;let max=0;
-  for(let i=0;i<27&&p.alive;i++){engine.tick(r,1/30);max=Math.max(max,Math.abs(p.body.translation().x));}
-  const last=engine.snapshot(r).forgeGate,exit=events.find(e=>e.forgeGateExit);
-  if(open){assert.equal(last.phase,'open');assert.equal(last.colliders,0);assert(exit&&exit.forgeGateExit.side===(side>0?'east':'west'));assert(Math.abs(exit.forgeGateExit.x)>=GATE.EXIT_X*40);}
-  else{assert.equal(last.phase,'warning');assert(last.colliders===initial.colliders);assert(!exit&&p.alive&&max<6.1);}
-  r.age=0;r.status='playing';r.round++;r.fighters=engine.create(r,members);const reset=engine.snapshot(r).forgeGate;assert(reset.phase==='closed'&&reset.colliders===initial.colliders&&!reset.exit);
-  return {side,open,max,initial:initial.colliders,final:last.colliders,exit:exit?.forgeGateExit||null,reset:reset.phase};
- }finally{engine.free(r);}
-}
-const fixedCases=[fixed(-1,false),fixed(1,false),fixed(-1,true),fixed(1,true)];console.log('RC1156_FIXED '+JSON.stringify(fixedCases));
-
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'31996',HOST:'127.0.0.1'},stdio:'inherit'});
-let browser,ctx;const report={rule:'Four natural same-room rounds: baseline twice, gates twice; matched coarse inputs. Fixed engine fixtures are not natural evidence.',rounds:[],fixed:fixedCases};
+let browser,ctx;const report={rule:'One normal-entry opening round; three actual painted phases, static floor labels and full speed recording. No reroll or new physics test.',rounds:[]};
 try{
  let healthy=false;for(let i=0;i<120;i++){try{healthy=(await(await fetch(url+'/health')).json()).version==='11.0-rc1.138';if(healthy)break;}catch{}await sleep(100);}assert(healthy);
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -45,29 +24,37 @@ try{
  await p.locator('#duelExchange').setChecked(false);await p.locator('#launchObserve').setChecked(false);await p.locator('#shortScoreMode').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.shortMode);
  assert.equal(await p.locator('#shortOpponent').inputValue(),'pursuit');assert(!await p.locator('#centerTrial').isVisible());
  assert(!await p.locator('#forgeGateTrial').isChecked());
- const initial=await read(),code=initial.room.code,own=initial.ownId;
- for(const spec of [{on:false,dir:'ArrowRight'},{on:false,dir:'ArrowLeft'},{on:true,dir:'ArrowRight'},{on:true,dir:'ArrowLeft'}]){
-  await p.locator('#forgeGateTrial').setChecked(spec.on);await wait(on=>!!window.SPINBREAK_3D_BRIDGE.getMeta().room?.forgeGateTrial===on,spec.on);
-  await tap('#dynamicOverlayBtn');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');
-  const meta=await read(),round=meta.room.round;await wait(round=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.round===round,round);
-  assert.equal(meta.room.code,code);assert.equal((await read()).latest.fighters.length,2);
-  await p.keyboard.down(spec.dir);await sleep(550);await p.keyboard.up(spec.dir);
-  for(const target of [8.5,11]){await wait(t=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta();return m.room?.status==='results'||m.latest?.time>=t;},target,25000);if((await read()).room.status==='playing'){await p.keyboard.down(spec.dir);await sleep(650);await p.keyboard.press('Space');await p.keyboard.up(spec.dir);}}
-  await p.screenshot({path:out+'/early-'+round+'.png'});
-  await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results',null,30000);
-  await wait(()=>!document.getElementById('centerOverlay').classList.contains('hidden')&&document.querySelectorAll('#centerOverlay .result-row').length===2,null,10000);
-  const end=await read(),frames=wire.filter(e=>e.t==='tick'&&e.round===round),events=wire.filter(e=>e.t==='event'&&e.round===round),row={...spec,round,code,time:end.latest?.time,results:end.room.results,frames,events};
-  report.rounds.push(row);assert.equal(row.results.length,2);assert(row.time<=20.1);
-  const states=frames.filter(f=>f.forgeGate).map(f=>({time:f.time,phase:f.forgeGate.phase,colliders:f.forgeGate.colliders})),gateEvents=events.filter(e=>e.kind.startsWith('forge_gate_')),exits=events.filter(e=>e.forgeGateExit);row.states=states;row.gateEvents=gateEvents;row.exits=exits;
-  if(!spec.on){assert.equal(states.length,0);assert.equal(gateEvents.length,0);assert.equal(exits.length,0);}
-  else{assert(states[0]?.phase==='closed'&&states[0].colliders>0);assert(frames.every(f=>f.forgeGate&&!f.centerControl));const opened=states.find(s=>s.phase==='open');if(opened){assert(opened.time>=10-.001&&opened.colliders===0);assert(states.some(s=>s.phase==='warning'&&s.colliders>0));}assert(states.every(s=>s.phase==='open'?s.colliders===0:s.colliders===states[0].colliders));for(const e of exits){assert(opened&&e.at>=opened.time-.034&&Math.abs(e.x)>=GATE.EXIT_X*40&&Math.abs(e.forgeGateExit.crossZ)<=GATE.HALF*40);}}
-  const initial=frames[0].fighters.map(f=>({id:f.id,top:f.top,build:f.build,launch:f.launch}));row.load=initial;if(report.rounds.length>1)assert.deepEqual(initial,report.rounds[0].load);
-  const opened=states.find(s=>s.phase==='open');console.log('RC1156_ROUND '+JSON.stringify({on:spec.on,dir:spec.dir,round,time:row.time,results:row.results,opened:opened?.time,gateEvents,exits,load:initial}));
-  await p.screenshot({path:out+'/result-'+round+'.png'});
-  if(report.rounds.length<4){await tap('#btnAgain');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='lobby');}
+ // Instrument actual canvas text calls, not an inferred label model.
+ await p.evaluate(()=>{
+  const layer=document.getElementById('combatCues').getContext('2d'),orig=layer.fillText;
+  const L=window.SPINBREAK_COLOSSEUM_LAYOUT,old=L.draw2D;
+  window.__gatePaint={labels:[],phases:[],latest:null};
+  L.draw2D=function(ctx,quiet,g){const z=old.call(this,ctx,quiet,g);window.__gatePaint.latest=g?{phase:g.phase,colliders:g.colliders,progress:g.progress}:null;return z;};
+  layer.fillText=function(txt,x,y,...rest){if(txt==='出界'||txt==='回場'){const d=window.SPINBREAK_SPIN_DIAGNOSTICS;window.__gatePaint.labels.push({round:d?.round,time:d?.time,gate:window.__gatePaint.latest,text:txt,x,y});}return orig.call(this,txt,x,y,...rest);};
+ });
+ const initial=await read(),code=initial.room.code;
+ await p.locator('#forgeGateTrial').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.forgeGateTrial);
+ await tap('#dynamicOverlayBtn');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='playing');
+ const round=(await read()).room.round;assert.equal((await read()).room.code,code);
+ // Same broad opening input as the prior natural third round.
+ await p.keyboard.down('ArrowRight');await sleep(550);await p.keyboard.up('ArrowRight');
+ const shots=[];
+ for(const phase of ['closed','warning','open']){
+  await wait(phase=>{const m=window.SPINBREAK_3D_BRIDGE.getMeta(),d=window.SPINBREAK_SPIN_DIAGNOSTICS;return m.room?.status==='results'||(d?.renderer==='2d'&&d.forgeGate?.phase===phase&&window.__gatePaint.labels.some(x=>x.gate?.phase===phase));},phase,26000);
+  const actual=await p.evaluate(()=>({d:window.SPINBREAK_SPIN_DIAGNOSTICS,room:window.SPINBREAK_3D_BRIDGE.getMeta().room,combatText:document.getElementById('combatText').checked,labels:window.__gatePaint.labels.slice(-4)}));
+  if(actual.room.status==='results')break;
+  assert.equal(actual.d.forgeGate.phase,phase);assert.equal(actual.d.renderer,'2d');assert(!actual.combatText);
+  const labels=actual.labels;assert(labels.every(x=>x.gate?.phase===phase));assert.equal(labels.filter(x=>x.text==='回場').length,phase==='open'?0:2);assert.equal(labels.filter(x=>x.text==='出界').length,phase==='open'?4:2);
+  await p.screenshot({path:out+'/'+phase+'.png'});shots.push({phase,time:actual.d.time,labels,colliders:actual.d.forgeGate.colliders});
+  if(phase==='warning'){await p.keyboard.down('ArrowRight');await sleep(650);await p.keyboard.press('Space');await p.keyboard.up('ArrowRight');}
  }
- const trials=report.rounds.filter(r=>r.on);const gate={fourRounds:report.rounds.length===4,openInNatural:trials.some(r=>r.states.some(s=>s.phase==='open')),fixedPhysical:fixedCases.length===4};
- report.gate=gate;report.errors=errors;console.log('RC1156_GATE '+JSON.stringify(gate));
+ await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.status==='results',null,30000);
+ const end=await read(),frames=wire.filter(e=>e.t==='tick'&&e.round===round),events=wire.filter(e=>e.t==='event'&&e.round===round),labels=await p.evaluate(()=>window.__gatePaint.labels);
+ report.rounds.push({round,code,frames,events,results:end.room.results,shots,labels});report.errors=errors;
+ const gateEvents=events.filter(e=>e.kind.startsWith('forge_gate_'));console.log('RC1157_PHASES '+JSON.stringify({shots,gateEvents,time:end.latest?.time,results:end.room.results}));
  assert.deepEqual(errors.filter(e=>!/WebGL|Error creating WebGL context/i.test(e)),[]);
- assert(Object.values(gate).every(Boolean),'Natural playable gate phase not demonstrated; do not deploy or reroll');console.log('RC1156_TECH_PASS fixed and natural flow only, not human preference or turnaround');
+ assert.deepEqual(shots.map(s=>s.phase),['closed','warning','open'],'single natural round must reach all three phases; do not reroll');
+ assert(shots[0].colliders>0&&shots[1].colliders===shots[0].colliders&&shots[2].colliders===0);
+ assert(gateEvents.some(e=>e.kind==='forge_gate_warning'&&e.at===8)&&gateEvents.some(e=>e.kind==='forge_gate_open'&&e.at===10));
+ await p.screenshot({path:out+'/result.png'});console.log('RC1157_LABEL_PASS actual painted labels and server phases; not human tactical acceptance');
 }finally{await fs.writeFile(out+'/results.json',JSON.stringify(report,null,2));await ctx?.close();await browser?.close();server.kill();}
