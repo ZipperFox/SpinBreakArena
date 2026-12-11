@@ -36,12 +36,45 @@ function visualTests(on,off,wall,ai,k){
  const code=fs.readFileSync('public/client.js','utf8'),start=code.indexOf('let fortressMark=null;'),end=code.indexOf('\nfunction ',code.indexOf('ctx.restore();return {seq:h.seq,owner:h.owner',start));
  assert(start>=0&&end>start);const calls=[],ctx=new Proxy({}, {get:(o,k)=>k in o?o[k]:(...a)=>calls.push([k,...a])});
  let enabled=true;const sandbox={room:{...scope},ownId:'P1',fortressQuadTrial:()=>enabled,productDuel:()=>false,ctx,CX:500,CY:310,W:1000,H:620};
- vm.createContext(sandbox);vm.runInContext(code.slice(start,end)+'\nthis.accept=acceptFortressHit;this.draw=drawFortressHit;this.clear=()=>{fortressMark=null;};',sandbox);
+ vm.createContext(sandbox);vm.runInContext(code.slice(start,end)+'\nthis.accept=acceptFortressHit;this.draw=drawFortressHit;this.clear=()=>{fortressMark=null;};this.state=fortressLatchState;this.sync=syncFortressMark;',sandbox);
  for(const rec of [off,wall,ai,k]){sandbox.clear();sandbox.accept(rec.hit);assert.equal(sandbox.draw({time:rec.hit.at+.1}),null);assert.equal(calls.length,0);}
  sandbox.accept(on.hit);const mark=sandbox.draw({time:on.hit.at+.1});assert(mark&&mark.owner==='P1');assert(calls.some(c=>c[0]==='stroke'));assert(calls.some(c=>c[0]==='clip'&&c[1]==='evenodd'));calls.length=0;enabled=false;assert.equal(sandbox.draw({time:on.hit.at+.1}),null);enabled=true;sandbox.room.round=2;assert.equal(sandbox.draw({time:on.hit.at+.1}),null);sandbox.room.round=1;assert.equal(sandbox.draw({time:on.hit.at+.37}),null);assert.equal(calls.length,0);
- assert(code.includes("p.fortressQuad===true")&&code.includes("me.fortressUsed"));assert(/<input id="fortressQuadTrial" type="checkbox">/.test(fs.readFileSync('public/index.html','utf8')));
+ assert(code.includes("p.fortressQuad!==true")&&code.includes("me.fortressUsed"));assert(/<input id="fortressQuadTrial" type="checkbox">/.test(fs.readFileSync('public/index.html','utf8')));
  return mark;
 }
+
+// Fixed receipt-only persistent presentation. Reuse the same genuine Rapier
+// receipt from the OFF/ON fixture; never reroll the natural-match sample.
+function closureTests(on,off,wall,ai,k){
+ const code=fs.readFileSync('public/client.js','utf8'),start=code.indexOf('let fortressMark=null;'),end=code.indexOf('\nfunction ',code.indexOf('ctx.restore();return {seq:h.seq,owner:h.owner',start));
+ const latchStart=code.indexOf('function drawFortressLatch('),latchEnd=code.indexOf('\nfunction ',latchStart+1);
+ assert(start>=0&&end>start&&latchStart>=0&&latchEnd>latchStart);
+ let enabled=true;const calls=[],ctx=new Proxy({}, {get:(o,k)=>k in o?o[k]:(...a)=>calls.push([k,...a])});
+ const sandbox={room:{...scope},ownId:'P1',fortressQuadTrial:()=>enabled,productDuel:()=>false,ctx,CX:500,CY:310,W:1000,H:620,TAU:Math.PI*2};
+ vm.createContext(sandbox);vm.runInContext(code.slice(start,end)+'\n'+code.slice(latchStart,latchEnd)+'\nthis.accept=acceptFortressHit;this.draw=drawFortressHit;this.state=fortressLatchState;this.sync=syncFortressMark;this.latch=drawFortressLatch;this.clear=()=>{fortressMark=null;};',sandbox);
+ const armed={...on.armed,alive:true,actionBlocked:false},used={...on.after,alive:true,actionBlocked:false},at=on.hit.at;
+ assert.equal(sandbox.state({...armed,fortressQuad:false,fortressArmed:false,fortressUsed:false},at),null);
+ assert.equal(sandbox.state(armed,at),'armed');assert.equal(sandbox.state(used,at),null,'used flag is not a receipt');
+ assert.equal(sandbox.state({...armed,actionBlocked:true,fortressArmed:false},at),null,'down is not a block');
+ for(const rec of [off,wall,ai,k]){sandbox.clear();sandbox.accept(rec.hit);assert.equal(sandbox.state(used,at+.1),null);assert.equal(sandbox.draw({time:at+.1}),null);}
+ sandbox.accept({...on.hit,counterBy:'P1'});assert.equal(sandbox.state(used,at+.1),null);
+ sandbox.accept({...on.hit,round:2});assert.equal(sandbox.state(used,at+.1),null);
+ sandbox.accept({...on.hit,fortressHit:{...on.hit.fortressHit,owner:'bot0',attacker:'P1'}});assert.equal(sandbox.state(used,at+.1),null);
+ enabled=false;sandbox.accept(on.hit);enabled=true;assert.equal(sandbox.state(used,at+.1),null);
+ sandbox.accept(on.hit);assert.equal(sandbox.state(armed,at-.02),'armed');assert.equal(sandbox.state(armed,at+.01),'closed');assert(sandbox.draw({time:at+.1}));
+ assert.equal(sandbox.draw({time:at+.37}),null,'old .36 s steel spark unchanged');
+ assert.equal(sandbox.state(used,at+60),'closed');assert.equal(sandbox.state({...used,alive:false,actionBlocked:true},at+60),'closed','previous genuine block survives visible stopped rotor');
+ sandbox.room.status='results';sandbox.sync();assert.equal(sandbox.state(used,at+60),'closed');assert.equal(sandbox.draw({time:at+.1}),null);
+ enabled=false;assert.equal(sandbox.state(used,at+60),null);enabled=true;
+ sandbox.room.round=2;sandbox.sync();assert.equal(sandbox.state(used,at+60),null);
+ sandbox.room={...scope,status:'results'};sandbox.accept(on.hit);assert.equal(sandbox.state(used,at+.1),'closed','late same-round synchronized receipt at results');
+ sandbox.room.status='lobby';sandbox.sync();sandbox.room.status='playing';assert.equal(sandbox.state(used,at+60),null);
+ sandbox.latch(22,'armed');const raised=calls.splice(0);sandbox.latch(22,'closed');const closed=calls.splice(0);
+ assert.notDeepEqual(raised,closed);assert(raised.some(c=>c[0]==='lineTo'&&c[1]===27));assert(closed.some(c=>c[0]==='lineTo'&&c[1]===22));assert(!closed.some(c=>['moveTo','lineTo'].includes(c[0])&&c[1]>22));
+ assert(code.includes("if(spent)drawFortressLatch(22,'closed')"));assert(code.includes("if(latch||quadLatch==='closed')drawFortressLatch(r,quadLatch||'armed')"));
+ console.log('RC1182_PASS '+JSON.stringify({receipt:on.hit.seq,preContact:'armed',onContact:'closed',after60s:'closed',results:'closed',lateResultReceipt:true,noReceipt:false,off:false,wall:false,ai:false,k:false,downWithoutReceipt:false,nextRound:false,raisedAndClosedDistinct:true,sparkDuration:.36}));
+}
+
 (async()=>{
  await init();const off=fixture('hit',false),on=fixture('hit',true),wall=fixture('wall',true),ai=fixture('ai',true),k=fixture('k',true);
  assert.deepEqual(off.initial,on.initial);assert.deepEqual(off.castState.map(({armed,used,...x})=>x),on.castState.map(({armed,used,...x})=>x));
@@ -50,6 +83,6 @@ function visualTests(on,off,wall,ai,k){
  close(dot(get(off,'P1').v),h.rawRetreat);close(dot(get(on,'P1').v),h.retreat);close(h.rawRetreat-h.trim,h.retreat);close(h.trim,.5*Math.min(Math.max(0,h.rawRetreat),Math.max(0,h.rawRetreat-h.priorRetreat)));
  assert.deepEqual(get(off,'bot0'),get(on,'bot0'),'opponent reaction and energy unchanged at contact');close(get(off,'P1').energy,get(on,'P1').energy);assert.equal(off.hit.amount,on.hit.amount);
  assert(wall.remain&&!wall.receipts.length);assert(ai.remain&&!ai.receipts.length);assert(k.remain&&!k.receipts.length&&k.hit.counterBy==='P1');
- const paint=visualTests(on,off,wall,ai,k);
+ const paint=visualTests(on,off,wall,ai,k);closureTests(on,off,wall,ai,k);
  console.log('RC1181_FIXED '+JSON.stringify({off:{retreat:dot(get(off,'P1').v),hit:off.hit},on:{receipt:h,hit:on.hit},wall:{remain:wall.remain,kind:wall.hit.kind,guardWitness:wall.guardWitness},ai:{remain:ai.remain,pair:[ai.hit.id,ai.hit.otherId]},k:{remain:k.remain,counterBy:k.hit.counterBy},paint,crossRound:true,once:true}));console.log('RC1181_PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
