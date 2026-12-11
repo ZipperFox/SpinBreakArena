@@ -10,7 +10,7 @@ function fixture(kind,on){
  const e=makeEngine(TOPS,PARTS,{event:(room,kind,msg,id,amount,extra)=>events.push({kind,id,amount,...extra,round:room.round,at:room.age,seq:'e'+events.length,actors:room.fighters.map(read)}),ko:(r,p)=>{p.alive=false;p.body.setEnabled(false);},finish:r=>{r.status='results';}});
  r={...scope};r.fighters=e.create(r,members);
  try{
-  const positions=kind==='wall'?[[4.8,0.9,0,6,0],[0,0,-3,0,0],[0,0,3,0,0],[-3,0,0,0,0]]:kind==='ai'?[[0,0,3,0,0],[-.8,0,0,5,0],[.8,0,0,-5,0],[-3,0,-3,0,0]]:[[-.8,0,0,3,0],[.8,0,0,-6,0],[0,0,3.8,0,0],[0,0,-3.8,0,0]];
+  const positions=kind==='wall'?[[3.45,0,3.45,4.3,4.3],[0,0,-3,0,0],[0,0,3,0,0],[-3,0,0,0,0]]:kind==='ai'?[[0,0,3,0,0],[-.8,0,0,5,0],[.8,0,0,-5,0],[-3,0,-3,0,0]]:[[-.8,0,0,3,0],[.8,0,0,-6,0],[0,0,3.8,0,0],[0,0,-3.8,0,0]];
   r.fighters.forEach((p,i)=>{const [x,_,z,vx,vz]=positions[i];p.body.setTranslation({x,y:.39,z},true);p.body.setLinvel({x:vx,y:0,z:vz},true);p.body.setRotation({x:0,y:0,z:0,w:1},true);p.body.setAngvel({x:0,y:p.initialSpin,z:0},true);p.aiTimer=999;});
   e.snapshot(r);const p=r.fighters[0],initial=r.fighters.map(read);
   assert(e.skill(r,p,false,on));assert.equal(p.fortressArmed,on);assert.equal(p.fortressUsed,on);assert.equal(p.cool,10);close(initial[0].energy-p.spinEnergy,2.8);
