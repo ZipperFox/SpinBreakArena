@@ -278,11 +278,15 @@ function makeEngine(tops,parts,callbacks){
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
- function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+ function skill(r,p,pullTrial=false){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
   const blastHeat=t.power==='blast'&&smashScope(r,p)?{x:p.x,y:p.y,radius:3.4*U,pushed:[]}:null;
+  // RC1.180: receipt only, on the existing accepted J event. No change to the
+  // impulse, radius, cooldown, cost, collision or AI. The client opt-in is
+  // not a game mode; the server independently restricts the room/actor.
+  const pull=pullTrial===true&&t.power==='vortex'&&p.top==='leviathan'&&!p.bot&&r.status==='playing'&&!r.practice&&!r.shortMode&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===3&&r.players[0].id===p.id?{x:p.x,y:p.y,pulled:[]}:null;
   switch(t.power){
    case 'blast':near(3.4,q=>{
     if(!blastHeat)return burst(r,q,p,6.0,1.5);
@@ -298,11 +302,17 @@ function makeEngine(tops,parts,callbacks){
    case 'quake':near(3.6,q=>{burst(r,q,p,8,2.7);q.stunUntil=r.age+.35;});break;
    case 'phase':p.phaseUntil=r.age+1.25;p.boostUntil=r.age+2;break;
    case 'storm':p.bladeUntil=r.age+3.4;p.boostUntil=r.age+2;near(2.6,q=>burst(r,q,p,5,.8));break;
-   case 'vortex':near(4.2,q=>{const a=p.body.translation(),b=q.body.translation(),[nx,nz]=norm(a.x-b.x,a.z-b.z);q.body.applyImpulse(V(nx*2*q.body.mass(),.1,nz*2*q.body.mass()),true);});break;
+   case 'vortex':near(4.2,q=>{
+    const a=p.body.translation(),b=q.body.translation(),[nx,nz]=norm(a.x-b.x,a.z-b.z),v=pull?q.body.linvel():null;
+    q.body.applyImpulse(V(nx*2*q.body.mass(),.1,nz*2*q.body.mass()),true);
+    if(pull){const w=q.body.linvel(),dx=w.x-v.x,dz=w.z-v.z;
+     if(Math.hypot(dx,dz)>1e-5&&dx*nx+dz*nz>1e-5)pull.pulled.push({id:q.id,x:b.x*U,y:b.z*U,dx,dz});
+    }
+   });break;
    case 'nova':near(3.8,q=>burst(r,q,p,7,1.9));break;
   }
   p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
-  callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0,blastHeat?{x:blastHeat.x,y:blastHeat.y,blastHeat}:{});return true;
+  callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0,blastHeat?{x:blastHeat.x,y:blastHeat.y,blastHeat}:pull?{leviathanPull:pull}:{});return true;
  }
  // A floor manifold on the chassis/core, not tip contact or pose alone, is
  // required. A small separation tolerance accommodates discrete solver steps.

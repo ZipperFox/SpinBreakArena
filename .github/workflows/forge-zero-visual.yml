@@ -356,10 +356,12 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code d54324431170bfe5bd7aca5c87ba006104313b44 HEAD -- . ':!public/client.js' ':!public/colosseum-layout.js' ':!public/index.html' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code 9080e4c11056695dff3c6e284aca7361b179eb84 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!public/leviathan-pull.js' ':!test_rc1180_leviathan.cjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
+          node --check public/leviathan-pull.js
+          node --check test_rc1180_leviathan.cjs
           node --check labs/forge-zero/scripts/verify-rc1156-gate.mjs
           node --check public/colosseum-layout.js
           node --check public/combat-readability.js
@@ -368,6 +370,7 @@ jobs:
           node test_rc1150_center.cjs
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - run: node test_rc1141_timeline.cjs
+      - run: node test_rc1180_leviathan.cjs
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - name: Existing Chrome and recording component
