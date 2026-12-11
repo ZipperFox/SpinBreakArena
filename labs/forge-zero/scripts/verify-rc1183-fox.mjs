@@ -13,7 +13,8 @@ try{
  await p.addInitScript(()=>{window.__foxEvents=[];window.__foxTicks=[];const WS=window.WebSocket;window.WebSocket=class extends WS{constructor(...args){super(...args);this.addEventListener('message',e=>{try{const m=JSON.parse(e.data);if(m.t==='event')window.__foxEvents.push(m);if(m.t==='tick')window.__foxTicks.push({round:m.round,time:m.time,fighters:m.fighters});}catch{}});}};});
  const wait=(f,a,t=30000)=>p.waitForFunction(f,a,{timeout:t,polling:50}),tap=s=>p.locator(s).click({timeout:20000});
  await p.goto(url);await wait(()=>window.SPINBREAK_BOOT?.state.catalog==='ready'&&!document.getElementById('btnCreate').disabled);await wait(()=>!window.SPIN3D_READY&&window.SPINBREAK_BOOT?.state.renderer==='failed',null,90000);
- await tap('[data-top="fox"]');await tap('#overlayPlay');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
+ if(!await p.locator('.roster-fold').evaluate(e=>e.open))await tap('.roster-fold summary');
+ await tap('[data-top="fox"]');await tap('.roster-fold summary');await tap('#overlayPlay');await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.code);
  await p.selectOption('#botCount','3');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');await p.locator('.settings-fold summary').click();await p.locator('#graphicsQuality').selectOption({label:'流暢'});await p.locator('#combatText').uncheck();await p.locator('#castSteelTrial').check();assert(!await p.locator('#foxCutTrial').isChecked());await p.locator('.settings-fold summary').click();
  const initial=await p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta());assert.equal(initial.room.players[0].top,'fox');assert.equal(initial.room.bots,3);assert.equal(initial.room.chaos,false);assert(!initial.room.shortMode);
  for(const [i,enabled] of [false,true].entries()){
