@@ -47,7 +47,7 @@ function syncFortressQuad(){const e=$('fortressQuadOption'),c=$('fortressQuadTri
 $('graphicsQuality')?.addEventListener('change',syncFortressQuad);
 $('cameraMode')?.addEventListener('change',syncFortressQuad);
 $('fortressQuadTrial')?.addEventListener('change',syncFortressQuad);
-const foxCutEligible=()=>castEligible()&&room?.players?.[0]?.id===ownId&&room.players[0].top==='fox';
+const foxCutEligible=()=>!!((castEligible()||!window.SPIN3D_READY&&room?.arena==='colosseum'&&!room.practice&&!room.shortMode&&!room.shortScore&&!room.duelExchange&&!room.launchObserve&&room.chaos===false&&room.players?.length===1&&room.bots===1&&$('graphicsQuality')?.value==='low'&&$('cameraMode')?.value==='arena')&&room?.players?.[0]?.id===ownId&&room.players[0].top==='fox');
 const foxCutTrial=()=>foxCutEligible()&&$('foxCutTrial')?.checked===true;
 function syncFoxCut(){const e=$('foxCutOption'),c=$('foxCutTrial');if(e){e.hidden=!foxCutEligible();e.style.display=e.hidden?'none':'';}if(c)c.disabled=room?.status==='playing';}
 $('graphicsQuality')?.addEventListener('change',syncFoxCut);

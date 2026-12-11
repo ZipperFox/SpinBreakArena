@@ -281,7 +281,7 @@ function makeEngine(tops,parts,callbacks){
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
  // RC1.183: single self-only planar impulse. No target, steering, ghosting,
  // collision exemption or Space state. The .28 s lifetime is paint only.
- function foxCutEligible(r,p){return !!(p.top==='fox'&&!p.bot&&!r.practice&&!r.shortMode&&!r.shortScore&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===3&&r.players[0].id===p.id);}
+ function foxCutEligible(r,p){return !!(p.top==='fox'&&!p.bot&&!r.practice&&!r.shortMode&&!r.shortScore&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&(r.bots===3||r.bots===1&&!r.duelExchange&&!r.launchObserve)&&r.players[0].id===p.id);}
  function foxCutPlan(r,p,request){
   if(r.status!=='playing'||p.railTimer>0||p.railPrep||p.stunUntil>r.age)return null;
   const a=p.body.translation(),v=p.body.linvel(),aim=Number.isInteger(request.aim)&&request.aim>=0&&request.aim<8?request.aim:null;
