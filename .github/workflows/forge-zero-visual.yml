@@ -355,6 +355,40 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Select RC1.184 exact prototype scope
+        id: ring_scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$(git rev-parse "$PR_HEAD^")" = "0cf58243f1deaa2257b5c6177dd50c87c8fbf248" ] && git diff --quiet 0cf58243f1deaa2257b5c6177dd50c87c8fbf248 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!ring-break.cjs' ':!test_rc1184_ring.cjs' ':!labs/forge-zero/scripts/verify-rc1184-ring.mjs' ':!.github/workflows/forge-zero-visual.yml' && test -f test_rc1184_ring.cjs; then
+            echo "only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "only=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.ring_scope.outputs.only == 'true'
+        run: |
+          git diff --exit-code 0cf58243f1deaa2257b5c6177dd50c87c8fbf248 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!ring-break.cjs' ':!test_rc1184_ring.cjs' ':!labs/forge-zero/scripts/verify-rc1184-ring.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          node --check physics3d.js
+          node --check server.js
+          node --check public/client.js
+          node --check ring-break.cjs
+          node --check test_rc1184_ring.cjs
+          npm install --ignore-scripts --omit=dev --no-audit --no-fund
+          node test_rc1184_ring.cjs
+          node scripts/copy-three.js
+          npm install --prefix labs/forge-zero --no-audit --no-fund
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME"
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+          (cd labs/forge-zero && npx playwright install ffmpeg)
+      - if: steps.ring_scope.outputs.only == 'true'
+        run: node labs/forge-zero/scripts/verify-rc1184-ring.mjs
+      - if: always() && steps.ring_scope.outputs.only == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1184-ring-break
+          path: captures-nextgen/rc1184/
+          retention-days: 7
       - name: Select exact RC1.183 scope-only revision
         id: fox_scope
         env:
@@ -365,14 +399,14 @@ jobs:
           else
             echo "only=false" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.fox_scope.outputs.only == 'true'
+      - if: steps.fox_scope.outputs.only == 'true' && steps.ring_scope.outputs.only != 'true'
         run: |
           node --check physics3d.js
           node --check public/client.js
           node --check test_rc1183_fox_scope.cjs
           npm install --ignore-scripts --omit=dev --no-audit --no-fund
           node test_rc1183_fox_scope.cjs
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: |
           git diff --exit-code 9080e4c11056695dff3c6e284aca7361b179eb84 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!public/leviathan-pull.js' ':!test_rc1180_leviathan.cjs' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!test_rc1183_fox_scope.cjs'
           git diff --exit-code d493fc2063685de27b9cf837e4b29c6ba4afebdb HEAD -- . ':!public/client.js' ':!public/index.html' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!physics3d.js' ':!server.js' ':!test_rc1183_fox_scope.cjs'
@@ -392,21 +426,21 @@ jobs:
           node --check short-forge-gate.cjs
           node --check short-center-control.cjs
           node test_rc1150_center.cjs
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: node test_rc1141_timeline.cjs
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: node test_rc1180_leviathan.cjs
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: node test_rc1181_fortress.cjs
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: node test_rc1183_fox.cjs
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: node scripts/copy-three.js
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: npm install --prefix labs/forge-zero --no-audit --no-fund
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         name: Existing Chrome and recording component
         run: |
           CHROME="$(command -v google-chrome || command -v chromium)"
@@ -414,11 +448,11 @@ jobs:
           echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
           cd labs/forge-zero
           npx playwright install ffmpeg
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: node labs/forge-zero/scripts/verify-rc1156-gate.mjs
-      - if: steps.fox_scope.outputs.only != 'true'
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         run: node labs/forge-zero/scripts/verify-rc1183-fox.mjs
-      - if: always() && steps.fox_scope.outputs.only != 'true'
+      - if: always() && steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: rc1177-cast-steel

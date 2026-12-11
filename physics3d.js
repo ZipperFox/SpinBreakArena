@@ -5,6 +5,7 @@ const SENTINEL=require('./short-sentinel-ai.cjs');
 const MANUAL_CHARGE=require('./short-manual-charge.cjs');
 const ALIGNED_CHARGE=require('./short-aligned-charge.cjs');
 const SMASH=require('./short-spin-smash.cjs');
+const RING_BREAK=require('./ring-break.cjs');
 const GATE=require('./short-forge-gate.cjs');
 const SHORT=require('./short-score.cjs');
 // Server-authoritative THREE-DIMENSIONAL rigid-body arena physics powered by Rapier 3D.
@@ -225,7 +226,7 @@ function makeEngine(tops,parts,callbacks){
  function bSet(p,v,speed,cap){p.body.setLinvel(V(v.x*cap/speed,v.y,v.z*cap/speed),true);}
  function smashScope(r,p){return !!(r.shortScore&&!p.bot&&ARCADE.eligible(r,r.fighters));}
  function smashBlock(r,p){if(!smashScope(r,p))return null;if(r.status!=='playing')return 'not-playing';if(!p.alive)return 'not-alive';if(p.launchPending||p.fallen)return 'blocked';if(p.chargeCd>0)return 'cooldown';if(p.spin<13)return 'low-spin';if(p.railTimer>0||p.railPrep)return 'rail';if(p.stunUntil>r.age)return 'stunned';if(!ALIGNED_CHARGE.permitted(r,p,gateImpact(r,p)))return 'rebound';if(!target(r,p,null))return 'no-opponent';return null;}
- function charge(r,p,id,aim=null,requestedOverride=undefined,cut=null){if(smashBlock(r,p))return false;if(!p.alive||p.launchPending||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
+ function charge(r,p,id,aim=null,requestedOverride=undefined,cut=null,source='charge'){if(smashBlock(r,p))return false;if(!p.alive||p.launchPending||p.fallen||p.chargeCd>0||p.spin<13||p.railTimer>0||p.stunUntil>r.age)return false;
   const q=target(r,p,id||p.input.targetId);if(!q)return false;
   const shortManual=!!(r.shortScore&&!p.bot&&!r.practice&&r.arena==='colosseum'),ownVelocity=p.body.linvel(),chosen=shortManual?MANUAL_CHARGE.direction(aim,ownVelocity.x,ownVelocity.z):null;
   if(shortManual&&!chosen)return false;
@@ -265,6 +266,7 @@ function makeEngine(tops,parts,callbacks){
   }else p.body.applyImpulse(V(nx*p.body.mass()*strength,p.body.mass()*.22,nz*p.body.mass()*strength),true);
   p.body.applyTorqueImpulse(V(-nz*.35*p.body.mass(),0,nx*.35*p.body.mass()),true);
   p.chargeCd=spinSmash?SMASH.COOLDOWN:4.0;p.chargeUntil=r.age+(spinSmash?SMASH.WINDOW:.75);p.chargeCount++;
+  RING_BREAK.arm(r,p,q,source);
   p.spinEnergy=Math.max(0,p.spinEnergy-3.8);
   callbacks.event(r,'charge',`${p.name} · ${spinSmash?'爆旋重擊':'極限衝鋒'}！`,p.id,Math.round((smash?.budget??strength)*40),{x:p.x,y:p.y,targetId:coarseCut?coarseCut.selected:q.id,dx:nx,dz:nz,...(spinSmash?{spinSmash:{owner:p.id,requestId:p.spinSmash.requestId,chargeAt:+r.age.toFixed(4),kind:'spin-smash'}}:{}),...(frozen?{shortCut:{id:cut.id,started:cut.start,dx:cut.dx,dz:cut.dz}}:{}),...(routeObservation?{routeObservation:{...routeObservation,after:routeSample(r).find(f=>f.id===p.id)}}:{})});return true;
  }
@@ -309,7 +311,7 @@ function makeEngine(tops,parts,callbacks){
     const a=q.body.linvel(),dv=[a.x-v.x,a.y-v.y,a.z-v.z];
     if(Math.hypot(...dv)>.01)blastHeat.pushed.push({id:q.id,x,y,dv});
    });break;
-   case 'dash':case 'speed':p.boostUntil=r.age+3;charge(r,p,p.input.targetId);p.chargeCd=Math.min(p.chargeCd,2.3);break;
+   case 'dash':case 'speed':p.boostUntil=r.age+3;charge(r,p,p.input.targetId,null,undefined,null,'skill');p.chargeCd=Math.min(p.chargeCd,2.3);break;
    case 'blade':p.bladeUntil=r.age+4.2;break;
    case 'fortress':case 'heal':if(fortressScope(r,p)){p.fortressArmed=true;p.fortressUsed=true;}else p.fortressUntil=r.age+5.5;p.body.setAngvel(V(0,Math.max(55,p.body.angvel().y),0),true);break;
    case 'ice':near(3.5,q=>{q.slowUntil=r.age+2.6;burst(r,q,p,4,.4);});break;
@@ -623,7 +625,15 @@ function makeEngine(tops,parts,callbacks){
       }
      }
      const telemetry=fortressHit?contactTelemetry():originalTelemetry;
-     callbacks.event(r,'hit',`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,a.id,amount,{x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:telemetry,...(stanceHit?{recoilStance:stanceHit}:{}),...(fortressHit?{fortressHit}:{}),...(spinSmash?{spinSmash}:{})});
+     const hitEvent={kind:'hit',id:a.id,amount,x:contactX,y:contactY,critical:charged&&heavy,force:Math.round(impulse),otherId:b.id,impactTier:heavy?'heavy':amount>=70?'medium':'light',dx:normal[0],dz:normal[1],chargedIds:[a,b].filter(p=>p.chargeUntil>r.age).map(p=>p.id),counterBy:parrier?.id||null,contact:telemetry,...(stanceHit?{recoilStance:stanceHit}:{}),...(fortressHit?{fortressHit}:{}),...(spinSmash?{spinSmash}:{})};
+     let ringBreak=null;
+     if(RING_BREAK.active(r)&&heavy&&hitEvent.chargedIds.length===1&&!parrier){
+      let point=null,best=Infinity;const ca=phy.world.getCollider(c.collider1()),cb=phy.world.getCollider(c.collider2());
+      if(ca&&cb)phy.world.contactPair(ca,cb,m=>{for(let i=0;i<m.numSolverContacts();i++){const pt=m.solverContactPoint(i),dist=m.solverContactDist(i);if(pt&&Number.isFinite(pt.x)&&Number.isFinite(pt.z)&&dist<best){point={x:pt.x*U,y:pt.z*U,source:'solver'};best=dist;}}});
+      ringBreak=RING_BREAK.contact(r,a,b,hitEvent,point||{x:contactX,y:contactY,source:'hit-midpoint'});
+     }
+     const {kind,id,amount:hitAmount,...extraHit}=hitEvent;
+     callbacks.event(r,kind,`${a.name} × ${b.name} · ${heavy?'重擊':'碰撞'}`,id,hitAmount,{...extraHit,...(ringBreak?{ringBreak}:{})});
    }else{
      who.impact=.35;
      const guard=phy.guardColliders.has(c.collider1())||phy.guardColliders.has(c.collider2());
@@ -719,6 +729,8 @@ function makeEngine(tops,parts,callbacks){
     }
    }
   }
+  // Ordinary out-of-bounds / stop checks above retain priority for this substep.
+  if(RING_BREAK.active(r)&&r.status==='playing')for(const p of r.fighters){if(p.alive&&p.ringBreak?.count===2){callbacks.ko(r,p,'外環爆裂');break;}}
   if(phy.trace)traceStage(r,'post-field',false);
  }
  // One deliberate ordinary AI attack. No movement override, no special
@@ -808,7 +820,7 @@ function makeEngine(tops,parts,callbacks){
     ...(r.shortScore&&!p.bot?{lightControl:p.lightControl?{...p.lightControl}:null,lightReboundUntil:p.lightReboundUntil??null}:{}),...(r.shortScore&&p.bot&&p.arcadeOpening?{arcadeOpening:{...p.arcadeOpening}}:{}),...(r.shortScore&&p.sentinelAI?{sentinelAI:SENTINEL.snapshot(p.sentinelAI)}:{}),spin:Math.round(p.spin),wobble:Math.round(p.wobble),alive:p.alive,reason:p.koReason||'',rail:p.railTimer>0,
     posture:p.posture,bodyGrounded:p.bodyGrounded,groundedFall:+p.groundedFall.toFixed(3),actionBlocked:!!p.fallen||!!p.launchPending,
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
-    windup:p.windup?{...p.windup}:null,
+    ...(RING_BREAK.active(r)&&p.ringBreak?{ringBreak:{...p.ringBreak}}:{}),windup:p.windup?{...p.windup}:null,
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true,...(p.fortressQuad?{fortressQuad:true}:{})}:{}),
     ...(p.foxCut&&p.alive&&!p.fallen&&r.status==='playing'&&r.age<p.foxCut.until?{foxCut:{...p.foxCut}}:{}),phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
