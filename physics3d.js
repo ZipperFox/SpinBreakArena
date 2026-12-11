@@ -278,7 +278,26 @@ function makeEngine(tops,parts,callbacks){
  // Only the player's existing Behemoth skill in the private 2D short duel.
  function fortressScope(r,p){return p.top==='behemoth'&&smashScope(r,p);}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
- function skill(r,p){if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+ // RC1.179: a one-shot horizontal impulse, never steering or storing a future hit.
+ function phoenixDashScope(r,p){return r.status==='playing'&&!r.practice&&!r.shortMode&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===3&&p.id===r.players[0].id&&!p.bot&&p.top==='phoenix';}
+ function endPhoenixDash(r,p,reason,extra={}){
+  const d=p?.phoenixDash;if(!d)return;p.phoenixDash=null;
+  const pos=p.body.translation();callbacks.event(r,'phoenix_dash_end','',p.id,0,{dashId:d.id,reason,x:pos.x*U,y:pos.z*U,...extra});
+ }
+ function phoenixDash(r,p){
+  if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||p.railTimer>0||p.stunUntil>r.age||p.posture==='tumbling')return false;
+  const q=target(r,p,p.input.targetId);if(!q?.alive||q.fallen||q.launchPending||q.posture==='stopped')return false;
+  const a=p.body.translation(),b=q.body.translation(),distance=length(b.x-a.x,b.z-a.z);if(distance<.001)return false;
+  const [nx,nz]=norm(b.x-a.x,b.z-a.z),v=p.body.linvel(),m=p.body.mass();
+  // Cap planar speed below the ordinary engine's 15m/s cap, no lift/torque.
+  const dx=v.x+nx*6,dz=v.z+nz*6,cap=Math.min(1,12/Math.max(.001,length(dx,dz)));
+  const ix=dx*cap-v.x,iz=dz*cap-v.z;if(ix*nx+iz*nz<=.15)return false;
+  endOpeningPace(r,'skill');p.cool=topBy[p.top].cd;p.skillCount++;p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
+  p.body.applyImpulse(V(ix*m,0,iz*m),true);
+  const d={id:r.round+':'+p.skillCount,at:r.age,until:r.age+.34,x:a.x*U,y:a.z*U,nx,nz,targetId:q.id};
+  p.phoenixDash=d;callbacks.event(r,'phoenix_dash','',p.id,0,{dash:{...d},distance,before:[v.x,v.z],after:[v.x+ix,v.z+iz]});return true;
+ }
+ function skill(r,p,dashTrial=false){if(dashTrial&&phoenixDashScope(r,p))return phoenixDash(r,p);if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||(fortressScope(r,p)&&(r.status!=='playing'||p.fortressUsed)))return false;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
@@ -428,6 +447,7 @@ function makeEngine(tops,parts,callbacks){
  }
  function physicsStep(r){
   const phy=r.physics;if(phy.trace){phy.trace.step++;traceStage(r,'step-entry',true);}
+  for(const p of r.fighters){const d=p.phoenixDash;if(d&&(r.age>=d.until||!p.alive||p.fallen||p.railTimer>0||p.stunUntil>r.age))endPhoenixDash(r,p,'travel-ended');}
   for(const p of r.fighters){if(!p.alive||p.launchPending)continue;
    const b=p.body,pos=b.translation(),w=b.angvel(),v=b.linvel(),axis=quatAxis(b.rotation()),st=stats(p);
    anomalyImpulse(r,p);
@@ -508,7 +528,21 @@ function makeEngine(tops,parts,callbacks){
    // Preserve solver rebound before any event throttling. No change to
    // existing collision response or contact qualification.
    if(r.shortScore&&(c.maxForceMagnitude?.()||0)>=38){if(c.collider1()!==phy.floor.handle&&c.collider2()!==phy.floor.handle){ARCADE.stop(r,a,'real-contact');ARCADE.stop(r,b,'real-contact');}const barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b||barrier(c.collider1())||barrier(c.collider2())||fallingDebris){LINE.protect(r,a);LINE.protect(r,b);}}
-   if(!a||!b){const barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(barrier(c.collider1())||barrier(c.collider2())||fallingDebris)SMASH.cancel(a||b,'barrier');}
+   if(!a||!b){const barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(barrier(c.collider1())||barrier(c.collider2())||fallingDebris){SMASH.cancel(a||b,'barrier');if((c.maxForceMagnitude?.()||0)>.2)endPhoenixDash(r,a||b,'barrier');}}
+   // A dash receipt is tied to the first actual opposing solver contact during
+   // that movement. It does not alter existing hit response, damage or score.
+   if(a&&b&&(a.phoenixDash||b.phoenixDash)&&(c.maxForceMagnitude?.()||0)>.2){
+    const p=a.phoenixDash?a:b,q=p===a?b:a,d=p.phoenixDash;
+    let point=null,best=Infinity;
+    const ca=phy.world.getCollider(c.collider1()),cb=phy.world.getCollider(c.collider2());
+    if(ca&&cb)phy.world.contactPair(ca,cb,m=>{for(let j=0;j<m.numSolverContacts();j++){const v=m.solverContactPoint(j),dist=m.solverContactDist(j);if(v&&Number.isFinite(v.x)&&Number.isFinite(v.z)&&dist<best){point=v;best=dist;}}});
+    const pv=preContact.get(p.id),qv=preContact.get(q.id),pp=p.body.translation(),qp=q.body.translation(),[nx,nz]=norm(qp.x-pp.x,qp.z-pp.z);
+    const approach=pv&&qv?(pv.x-qv.x)*nx+(pv.z-qv.z)*nz:0;
+    const forward=pv?pv.x*d.nx+pv.z*d.nz:0;
+    if(point&&best<=.05&&p.alive&&!p.fallen&&q.alive&&!q.fallen&&!q.launchPending&&q.posture!=='stopped'&&r.age<d.until&&approach>0&&forward>.25&&nx*d.nx+nz*d.nz>0){
+     endPhoenixDash(r,p,'contact',{otherId:q.id,contact:{x:point.x*U,y:point.z*U,normal:[nx,nz],force:c.maxForceMagnitude(),approach,solverDistance:best},targetId:d.targetId});
+    }else endPhoenixDash(r,p,'contact-no-burst');
+   }
    const key=[aid||'W'+c.collider1(),bid||'W'+c.collider2()].sort().join(':');
    if(r.age-(phy.contactTimes.get(key)||-99)<.19)return;
    const impulse=c.maxForceMagnitude?.()||0;
@@ -613,6 +647,7 @@ function makeEngine(tops,parts,callbacks){
   phy.queue.drainCollisionEvents((c1,c2,started)=>{
    if(phy.trace&&phy.trace.step*TICK>=1.42&&phy.trace.step*TICK<=1.56)callbacks.diagnostic({kind:'raw-collision',step:phy.trace.step,roomAge:r.age,handles:[c1,c2],started});
    if(started)openingContact(r,c1,c2);
+   if(started){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if((a||b)&&(barrier(c1)||barrier(c2)))endPhoenixDash(r,r.fighters.find(f=>f.id===(a||b)),'barrier');else if(a&&b&&a!==b){for(const id of [a,b])endPhoenixDash(r,r.fighters.find(f=>f.id===id),'contact-no-burst');}}
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if((a||b)&&(barrier(c1)||barrier(c2)))SMASH.cancel(r.fighters.find(f=>f.id===(a||b)),'barrier');}
    if(started&&r.shortScore){const a=phy.byCollider.get(c1),b=phy.byCollider.get(c2),barrier=k=>phy.pillarColliders.has(k)||phy.guardColliders.has(k)||phy.railColliders.has(k);if(a&&b&&a!==b||((a||b)&&(barrier(c1)||barrier(c2))))for(const id of [a,b]){const f=r.fighters.find(x=>x.id===id);if(f){const before=preContact.get(id),after=f.body.linvel();if(before&&Math.hypot(after.x-before.x,after.z-before.z)>.35){LINE.protect(r,f);ARCADE.stop(r,f,'real-contact');}}}}
    if(!started||r.arena!=='vortex')return;
