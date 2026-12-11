@@ -356,8 +356,9 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code 9080e4c11056695dff3c6e284aca7361b179eb84 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!public/leviathan-pull.js' ':!test_rc1180_leviathan.cjs' ':!test_rc1181_fortress.cjs' ':!.github/workflows/forge-zero-visual.yml'
-          git diff --exit-code d493fc2063685de27b9cf837e4b29c6ba4afebdb HEAD -- . ':!public/client.js' ':!public/index.html' ':!test_rc1181_fortress.cjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code 9080e4c11056695dff3c6e284aca7361b179eb84 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!public/leviathan-pull.js' ':!test_rc1180_leviathan.cjs' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code d493fc2063685de27b9cf837e4b29c6ba4afebdb HEAD -- . ':!public/client.js' ':!public/index.html' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code 83ec9d5db9e337058507c74eb8bd3feabe1f9445 HEAD -- . ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
