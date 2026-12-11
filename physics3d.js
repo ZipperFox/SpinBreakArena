@@ -181,7 +181,7 @@ function makeEngine(tops,parts,callbacks){
    if(launchPending){body.setEnabled(false);}
    return {...p,...(patrol?{sentinelAI:SENTINEL.create()}:arcade&&p.bot?{arcadeOpening:{ended:false,steps:0}}:{}),launchPending,launchState,x:x*U,y:z*U,h:body.translation().y*U,vx:0,vy:0,q:[0,0,0,1],body,
       supportColliders:contacts.slice(0,-1),posture:'upright',groundedFall:0,groundGap:0,fallen:false,fallDamping:false,bodyGrounded:false,initialSpin:spinRate,visualPhase:0,launchStrength:launchSpeed,openingOrigin:r.physics.openingPace?{x,z}:null,spin:100,spinEnergy:100,wobble:0,alive:true,koReason:'',cool:0,chargeCd:0,
-      chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,fortressArmed:false,fortressUsed:false,fortressQuad:false,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
+      chargeUntil:0,counterUntil:0,counterCd:0,counterCount:0,precisionCount:0,boostUntil:0,fortressUntil:0,fortressArmed:false,fortressUsed:false,fortressQuad:false,foxCut:null,phaseUntil:0,bladeUntil:0,slowUntil:0,stunUntil:0,
       impact:0,skillCount:0,railTimer:0,railCooldown:0,railSign:1,railAngle:0,bot:!!p.bot,
       input:{targetId:null},aiTimer:0,orbitSign:i%2?-1:1,orbitPhase:i*2.2,
       lastHit:null,lastHitAt:-100,lastHitSpeed:0,lastContact:null,lastImpactAt:-100,chargeCount:0,flightCount:0,score:0};
@@ -279,7 +279,20 @@ function makeEngine(tops,parts,callbacks){
  function fortressQuadEligible(r,p){return !!(p.top==='behemoth'&&!p.bot&&!r.practice&&!r.shortMode&&!r.shortScore&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===3&&r.players[0].id===p.id);}
  function fortressScope(r,p){return p.top==='behemoth'&&(smashScope(r,p)||(p.fortressQuad===true&&fortressQuadEligible(r,p)));}
  function fortressReady(r,p){return fortressScope(r,p)&&r.status==='playing'&&p.alive&&!p.launchPending&&!p.fallen&&p.fortressArmed===true;}
- function skill(r,p,pullTrial=false,fortressTrial=false){const quad=fortressTrial===true&&fortressQuadEligible(r,p);if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||((fortressScope(r,p)||quad)&&(r.status!=='playing'||p.fortressUsed)))return false;if(quad)p.fortressQuad=true;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
+ // RC1.183: single self-only planar impulse. No target, steering, ghosting,
+ // collision exemption or Space state. The .28 s lifetime is paint only.
+ function foxCutEligible(r,p){return !!(p.top==='fox'&&!p.bot&&!r.practice&&!r.shortMode&&!r.shortScore&&r.arena==='colosseum'&&r.chaos===false&&r.players?.length===1&&r.bots===3&&r.players[0].id===p.id);}
+ function foxCutPlan(r,p,request){
+  if(r.status!=='playing'||p.railTimer>0||p.railPrep||p.stunUntil>r.age)return null;
+  const a=p.body.translation(),v=p.body.linvel(),aim=Number.isInteger(request.aim)&&request.aim>=0&&request.aim<8?request.aim:null;
+  let nx,nz;
+  if(aim!==null){nx=Math.cos(aim*Math.PI/4);nz=Math.sin(aim*Math.PI/4);}
+  else{const radius=Math.hypot(a.x,a.z);let ix,iz;if(radius>.08){ix=-a.x/radius;iz=-a.z/radius;}else if(Math.hypot(v.x,v.z)>.08){[ix,iz]=norm(v.x,v.z);}else{ix=1;iz=0;}
+   const sign=(-iz*v.x+ix*v.z)>=0?1:-1,angle=Math.PI/6*sign;nx=ix*Math.cos(angle)-iz*Math.sin(angle);nz=ix*Math.sin(angle)+iz*Math.cos(angle);}
+  const dx=8.4*nx-v.x,dz=8.4*nz-v.z,magnitude=Math.hypot(dx,dz),cap=Math.min(1,12/Math.max(magnitude,1e-9));if(magnitude<.05)return null;
+  return {aim,nx,nz,dx:dx*cap,dz:dz*cap,origin:[a.x,a.z],before:[v.x,v.y,v.z]};
+ }
+ function skill(r,p,pullTrial=false,fortressTrial=false,foxRequest=null){const quad=fortressTrial===true&&fortressQuadEligible(r,p);if(!p.alive||p.launchPending||p.fallen||p.cool>0||p.spin<12||((fortressScope(r,p)||quad)&&(r.status!=='playing'||p.fortressUsed)))return false;const fox=foxRequest&&typeof foxRequest==='object'&&foxCutEligible(r,p);const cut=fox?foxCutPlan(r,p,foxRequest):null;if(fox&&!cut)return false;if(quad)p.fortressQuad=true;const t=topBy[p.top],foes=r.fighters.filter(q=>q.alive&&!q.launchPending&&q.id!==p.id);
   endOpeningPace(r,'skill');p.cool=t.cd;p.skillCount++;
   const near=(distance,fn)=>foes.filter(q=>length((p.x-q.x)/U,(p.y-q.y)/U)<distance).forEach(fn);
   // Presentation receipt only, scoped to the existing private player short duel.
@@ -301,7 +314,10 @@ function makeEngine(tops,parts,callbacks){
    case 'fortress':case 'heal':if(fortressScope(r,p)){p.fortressArmed=true;p.fortressUsed=true;}else p.fortressUntil=r.age+5.5;p.body.setAngvel(V(0,Math.max(55,p.body.angvel().y),0),true);break;
    case 'ice':near(3.5,q=>{q.slowUntil=r.age+2.6;burst(r,q,p,4,.4);});break;
    case 'quake':near(3.6,q=>{burst(r,q,p,8,2.7);q.stunUntil=r.age+.35;});break;
-   case 'phase':p.phaseUntil=r.age+1.25;p.boostUntil=r.age+2;break;
+   case 'phase':if(cut){
+    const m=p.body.mass();p.body.applyImpulse(V(cut.dx*m,0,cut.dz*m),true);
+    const v=p.body.linvel();p.foxCut={at:r.age,until:r.age+.28,x:cut.origin[0]*U,y:cut.origin[1]*U,nx:cut.nx,nz:cut.nz,aim:cut.aim,before:cut.before,after:[v.x,v.y,v.z],delta:[v.x-cut.before[0],v.z-cut.before[2]]};
+   }else{p.phaseUntil=r.age+1.25;p.boostUntil=r.age+2;}break;
    case 'storm':p.bladeUntil=r.age+3.4;p.boostUntil=r.age+2;near(2.6,q=>burst(r,q,p,5,.8));break;
    case 'vortex':near(4.2,q=>{
     const a=p.body.translation(),b=q.body.translation(),[nx,nz]=norm(a.x-b.x,a.z-b.z),v=pull?q.body.linvel():null;
@@ -313,7 +329,7 @@ function makeEngine(tops,parts,callbacks){
    case 'nova':near(3.8,q=>burst(r,q,p,7,1.9));break;
   }
   p.spinEnergy=Math.max(0,p.spinEnergy-2.8);
-  callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0,blastHeat?{x:blastHeat.x,y:blastHeat.y,blastHeat}:pull?{leviathanPull:pull}:{});return true;
+  callbacks.event(r,'skill',`${p.name} · ${t.skill}！`,p.id,0,blastHeat?{x:blastHeat.x,y:blastHeat.y,blastHeat}:pull?{leviathanPull:pull}:cut?{foxCut:{...p.foxCut}}:{});return true;
  }
  // A floor manifold on the chassis/core, not tip contact or pose alone, is
  // required. A small separation tolerance accommodates discrete solver steps.
@@ -332,7 +348,7 @@ function makeEngine(tops,parts,callbacks){
   else if(contact&&p.fallen){p.groundedFall+=TICK;p.groundGap=0;}
   else{p.groundGap+=TICK;if(p.groundGap>.075)p.groundedFall=0;}
   if(p.groundedFall>=.12&&!p.fallen){
-   p.fallen=true;
+   p.fallen=true;p.foxCut=null;
    // An incapacitated top can still be hit and can physically recover, but
    // cannot retain an active attack, parry, boost or powered lane.
    p.chargeUntil=p.counterUntil=p.boostUntil=p.bladeUntil=p.fortressUntil=p.phaseUntil=r.age;
@@ -512,6 +528,12 @@ function makeEngine(tops,parts,callbacks){
    openingContact(r,c.collider1(),c.collider2());
    const aid=phy.byCollider.get(c.collider1()),bid=phy.byCollider.get(c.collider2());
    if(!aid&&!bid)return;
+   // End the motion mark on a qualified true opposing/arena contact, before
+   // hit-event throttling. The solver and all response code below are untouched.
+   if((c.maxForceMagnitude?.()||0)>=38&&aid!==bid){
+    const barrier=k=>phy.guardColliders.has(k)||phy.railColliders.has(k)||phy.pillarColliders.has(k)||phy.debrisColliders.has(k);
+    if(aid&&bid||barrier(c.collider1())||barrier(c.collider2()))for(const id of [aid,bid]){const f=r.fighters.find(x=>x.id===id);if(f?.foxCut)f.foxCut=null;}
+   }
    const fallingDebris=phy.debrisColliders.has(c.collider1())||phy.debrisColliders.has(c.collider2());
    if(aid&&bid&&aid===bid)return;
    const a=r.fighters.find(p=>p.id===aid),b=r.fighters.find(p=>p.id===bid);
@@ -788,7 +810,7 @@ function makeEngine(tops,parts,callbacks){
     railPrepAvailable:!!(r.status==='playing'&&!r.practice&&r.arena==='colosseum'&&!p.bot&&p.alive&&!p.fallen&&p.posture!=='tumbling'&&p.chargeCd<=0&&p.spin>=13&&p.railTimer>0&&p.railExitObservation&&p.stunUntil<=r.age&&!p.railPrep),railPrep:p.railPrep&&!p.railPrep.invalid?{aim:p.railPrep.aim,side:p.railPrep.side,at:p.railPrep.at,expiresAt:p.railPrep.expiresAt,requestId:p.railPrep.requestId}:null,...(smashScope(r,p)?{chargeBlock:smashBlock(r,p)}:{}),chargeAvailable:smashScope(r,p)?!smashBlock(r,p):!!(p.alive&&!p.launchPending&&!p.fallen&&p.chargeCd<=0&&p.spin>=13&&p.railTimer<=0&&p.stunUntil<=r.age),chargeImpulse:chargeStrength(p)*U,contactRadius:contactRadius(p),
     windup:p.windup?{...p.windup}:null,
     ...(smashScope(r,p)?{stanceAvailable:!stanceBlock(r,p),stanceBlock:stanceBlock(r,p),stance:p.counterUntil>r.age&&p.recoilStance?{...p.recoilStance}:null}:{}),cool:+p.cool.toFixed(1),chargeCd:+p.chargeCd.toFixed(1),counterCd:+p.counterCd.toFixed(1),countering:p.counterUntil>r.age,charging:p.chargeUntil>r.age,shield:fortressScope(r,p)?false:p.fortressUntil>r.age,...(fortressScope(r,p)?{fortressArmed:fortressReady(r,p),fortressUsed:p.fortressUsed===true,...(p.fortressQuad?{fortressQuad:true}:{})}:{}),
-    phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
+    ...(p.foxCut&&p.alive&&!p.fallen&&r.status==='playing'&&r.age<p.foxCut.until?{foxCut:{...p.foxCut}}:{}),phase:p.phaseUntil>r.age,boost:p.boostUntil>r.age,blade:p.bladeUntil>r.age,impact:p.impact>0,skillCount:p.skillCount,
     rpm:p.launchPending?0:Math.round((p.physicalSpin??p.spin)*p.initialSpin/100*60/(Math.PI*2)),mass:+p.body.mass().toFixed(4),launch:p.launch};})};
  }
  function free(r){if(r.physics?.world)r.physics.world.free();r.physics=null;}

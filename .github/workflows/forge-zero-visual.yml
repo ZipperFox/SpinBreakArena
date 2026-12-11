@@ -356,15 +356,18 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          git diff --exit-code 9080e4c11056695dff3c6e284aca7361b179eb84 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!public/leviathan-pull.js' ':!test_rc1180_leviathan.cjs' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
-          git diff --exit-code d493fc2063685de27b9cf837e4b29c6ba4afebdb HEAD -- . ':!public/client.js' ':!public/index.html' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
-          git diff --exit-code 83ec9d5db9e337058507c74eb8bd3feabe1f9445 HEAD -- . ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          git diff --exit-code 9080e4c11056695dff3c6e284aca7361b179eb84 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!public/leviathan-pull.js' ':!test_rc1180_leviathan.cjs' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs'
+          git diff --exit-code d493fc2063685de27b9cf837e4b29c6ba4afebdb HEAD -- . ':!public/client.js' ':!public/index.html' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!physics3d.js' ':!server.js'
+          git diff --exit-code 83ec9d5db9e337058507c74eb8bd3feabe1f9445 HEAD -- . ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html'
           node --check server.js
           node --check physics3d.js
           node --check public/client.js
           node --check public/leviathan-pull.js
           node --check test_rc1180_leviathan.cjs
+          git diff --exit-code b3bca5209446bdd77ababa55f306ed85a97d92ec HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!.github/workflows/forge-zero-visual.yml'
           node --check test_rc1181_fortress.cjs
+          node --check test_rc1183_fox.cjs
+          node --check labs/forge-zero/scripts/verify-rc1183-fox.mjs
           node --check labs/forge-zero/scripts/verify-rc1156-gate.mjs
           node --check public/colosseum-layout.js
           node --check public/combat-readability.js
@@ -375,6 +378,7 @@ jobs:
       - run: node test_rc1141_timeline.cjs
       - run: node test_rc1180_leviathan.cjs
       - run: node test_rc1181_fortress.cjs
+      - run: node test_rc1183_fox.cjs
       - run: node scripts/copy-three.js
       - run: npm install --prefix labs/forge-zero --no-audit --no-fund
       - name: Existing Chrome and recording component
@@ -385,9 +389,12 @@ jobs:
           cd labs/forge-zero
           npx playwright install ffmpeg
       - run: node labs/forge-zero/scripts/verify-rc1156-gate.mjs
+      - run: node labs/forge-zero/scripts/verify-rc1183-fox.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rc1177-cast-steel
-          path: captures-nextgen/rc1177/
+          path: |
+            captures-nextgen/rc1177/
+            captures-nextgen/rc1183/
           retention-days: 7
