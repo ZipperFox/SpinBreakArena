@@ -1,0 +1,52 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {TOPS,PARTS}=require('./server'),{init,makeEngine}=require('./physics3d');
+const members=['behemoth','raptor','golem','behemoth'].map((top,i)=>({id:i?'bot'+(i-1):'P1',top,name:top,bot:!!i,build:{ratchet:'wide7',bit:'taper',core:'alloy'},launch:{power:85,angle:0,lane:0}}));
+const close=(a,b,tol=1e-5)=>assert(Math.abs(a-b)<tol,a+' != '+b);
+const scope={code:'FIXED',round:1,host:'P1',arena:'colosseum',status:'playing',age:3,chaos:false,players:[members[0]],bots:3};
+function fixture(kind,on){
+ const events=[];let r;
+ const read=p=>{const v=p.body.linvel(),w=p.body.angvel();return {id:p.id,v:[v.x,v.y,v.z],w:[w.x,w.y,w.z],energy:p.spinEnergy,armed:p.fortressArmed,used:p.fortressUsed};};
+ const e=makeEngine(TOPS,PARTS,{event:(room,kind,msg,id,amount,extra)=>events.push({kind,id,amount,...extra,round:room.round,at:room.age,seq:'e'+events.length,actors:room.fighters.map(read)}),ko:(r,p)=>{p.alive=false;p.body.setEnabled(false);},finish:r=>{r.status='results';}});
+ r={...scope};r.fighters=e.create(r,members);
+ try{
+  const positions=kind==='wall'?[[4.8,0.9,0,6,0],[0,0,-3,0,0],[0,0,3,0,0],[-3,0,0,0,0]]:kind==='ai'?[[0,0,3,0,0],[-.8,0,0,5,0],[.8,0,0,-5,0],[-3,0,-3,0,0]]:[[-.8,0,0,3,0],[.8,0,0,-6,0],[0,0,3.8,0,0],[0,0,-3.8,0,0]];
+  r.fighters.forEach((p,i)=>{const [x,_,z,vx,vz]=positions[i];p.body.setTranslation({x,y:.39,z},true);p.body.setLinvel({x:vx,y:0,z:vz},true);p.body.setRotation({x:0,y:0,z:0,w:1},true);p.body.setAngvel({x:0,y:p.initialSpin,z:0},true);p.aiTimer=999;});
+  e.snapshot(r);const p=r.fighters[0],initial=r.fighters.map(read);
+  assert(e.skill(r,p,false,on));assert.equal(p.fortressArmed,on);assert.equal(p.fortressUsed,on);assert.equal(p.cool,10);close(initial[0].energy-p.spinEnergy,2.8);
+  const armed=e.snapshot(r).fighters[0];
+  if(kind==='k'){assert(e.counter(r,p));r.fighters[1].chargeUntil=r.age+1;}
+  const castState=r.fighters.map(read);let hit=null;
+  for(let i=0;i<20;i++){
+   e.tick(r,1/30);
+   hit=events.find(x=>kind==='wall'?x.kind==='wall'&&x.id==='P1':kind==='ai'?x.kind==='hit'&&[x.id,x.otherId].includes('bot0')&&[x.id,x.otherId].includes('bot1'):x.kind==='hit'&&[x.id,x.otherId].includes('P1')&&[x.id,x.otherId].includes('bot0'));
+   if(hit)break;
+  }
+  assert(hit,kind+' physical contact missing');const receipts=events.filter(x=>x.fortressHit);
+  const after=e.snapshot(r).fighters[0],remain=p.fortressArmed;
+  if(on){p.cool=0;assert.equal(e.skill(r,p,false,true),false,'once per round');assert.equal(e.skill(r,p,false,false),false,'cannot bypass once per round by omitting flag');}
+  const old=r.fighters;r.round++;r.fighters=e.create(r,members);assert(r.fighters.every(f=>!f.fortressArmed&&!f.fortressUsed&&!f.fortressQuad));assert(old!==r.fighters);
+  return {kind,on,initial,castState,armed,hit,receipts,remain,after};
+ }finally{e.free(r);}
+}
+function visualTests(on,off,wall,ai,k){
+ const code=fs.readFileSync('public/client.js','utf8'),start=code.indexOf('let fortressMark=null;'),end=code.indexOf('\nfunction ',code.indexOf('ctx.restore();return {seq:h.seq,owner:h.owner',start));
+ assert(start>=0&&end>start);const calls=[],ctx=new Proxy({}, {get:(o,k)=>k in o?o[k]:(...a)=>calls.push([k,...a])});
+ let enabled=true;const sandbox={room:{...scope},ownId:'P1',fortressQuadTrial:()=>enabled,productDuel:()=>false,ctx,CX:500,CY:310,W:1000,H:620};
+ vm.createContext(sandbox);vm.runInContext(code.slice(start,end)+'\nthis.accept=acceptFortressHit;this.draw=drawFortressHit;this.clear=()=>{fortressMark=null;};',sandbox);
+ for(const rec of [off,wall,ai,k]){sandbox.clear();sandbox.accept(rec.hit);assert.equal(sandbox.draw({time:rec.hit.at+.1}),null);assert.equal(calls.length,0);}
+ sandbox.accept(on.hit);const mark=sandbox.draw({time:on.hit.at+.1});assert(mark&&mark.owner==='P1');assert(calls.some(c=>c[0]==='stroke'));assert(calls.some(c=>c[0]==='clip'&&c[1]==='evenodd'));calls.length=0;enabled=false;assert.equal(sandbox.draw({time:on.hit.at+.1}),null);enabled=true;sandbox.room.round=2;assert.equal(sandbox.draw({time:on.hit.at+.1}),null);sandbox.room.round=1;assert.equal(sandbox.draw({time:on.hit.at+.37}),null);assert.equal(calls.length,0);
+ assert(code.includes("p.fortressQuad===true")&&code.includes("me.fortressUsed"));assert(/<input id="fortressQuadTrial" type="checkbox">/.test(fs.readFileSync('public/index.html','utf8')));
+ return mark;
+}
+(async()=>{
+ await init();const off=fixture('hit',false),on=fixture('hit',true),wall=fixture('wall',true),ai=fixture('ai',true),k=fixture('k',true);
+ assert.deepEqual(off.initial,on.initial);assert.deepEqual(off.castState.map(({armed,used,...x})=>x),on.castState.map(({armed,used,...x})=>x));
+ assert(!off.receipts.length);assert.equal(on.receipts.length,1);const h=on.hit.fortressHit;assert(h?.quad&&h.owner==='P1'&&h.attacker==='bot0'&&h.trim>.05&&!on.remain);
+ const dot=v=>v[0]*h.normal[0]+v[2]*h.normal[1],get=(rec,id)=>rec.hit.actors.find(x=>x.id===id);
+ close(dot(get(off,'P1').v),h.rawRetreat);close(dot(get(on,'P1').v),h.retreat);close(h.rawRetreat-h.trim,h.retreat);close(h.trim,.5*Math.min(Math.max(0,h.rawRetreat),Math.max(0,h.rawRetreat-h.priorRetreat)));
+ assert.deepEqual(get(off,'bot0'),get(on,'bot0'),'opponent reaction and energy unchanged at contact');close(get(off,'P1').energy,get(on,'P1').energy);assert.equal(off.hit.amount,on.hit.amount);
+ assert(wall.remain&&!wall.receipts.length);assert(ai.remain&&!ai.receipts.length);assert(k.remain&&!k.receipts.length&&k.hit.counterBy==='P1');
+ const paint=visualTests(on,off,wall,ai,k);
+ console.log('RC1181_FIXED '+JSON.stringify({off:{retreat:dot(get(off,'P1').v),hit:off.hit},on:{receipt:h,hit:on.hit},wall:{remain:wall.remain,kind:wall.hit.kind},ai:{remain:ai.remain,pair:[ai.hit.id,ai.hit.otherId]},k:{remain:k.remain,counterBy:k.hit.counterBy},paint,crossRound:true,once:true}));console.log('RC1181_PASS');
+})().catch(e=>{console.error(e);process.exitCode=1;});
