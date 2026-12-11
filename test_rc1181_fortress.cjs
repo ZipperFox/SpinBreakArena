@@ -16,17 +16,20 @@ function fixture(kind,on){
   assert(e.skill(r,p,false,on));assert.equal(p.fortressArmed,on);assert.equal(p.fortressUsed,on);assert.equal(p.cool,10);close(initial[0].energy-p.spinEnergy,2.8);
   const armed=e.snapshot(r).fighters[0];
   if(kind==='k'){assert(e.counter(r,p));r.fighters[1].chargeUntil=r.age+1;}
-  const castState=r.fighters.map(read);let hit=null;
+  const castState=r.fighters.map(read);let hit=null,guardWitness=null;
+  if(kind==='wall'){const phy=r.physics,drain=phy.queue.drainContactForceEvents.bind(phy.queue);phy.queue.drainContactForceEvents=fn=>drain(c=>{const a=c.collider1(),b=c.collider2(),owner=phy.byCollider.get(a)||phy.byCollider.get(b);if(owner==='P1'&&(phy.guardColliders.has(a)||phy.guardColliders.has(b))&&(c.maxForceMagnitude?.()||0)>=38&&!guardWitness)guardWitness={kind:'guard-force',id:'P1',at:r.age,round:r.round,force:c.maxForceMagnitude(),handles:[a,b]};fn(c);});}
   for(let i=0;i<20;i++){
    e.tick(r,1/30);
    hit=events.find(x=>kind==='wall'?x.kind==='wall'&&x.id==='P1':kind==='ai'?x.kind==='hit'&&[x.id,x.otherId].includes('bot0')&&[x.id,x.otherId].includes('bot1'):x.kind==='hit'&&[x.id,x.otherId].includes('P1')&&[x.id,x.otherId].includes('bot0'));
-   if(hit)break;
+   if(kind==='wall'&&guardWitness){hit=hit||guardWitness;break;}
+   if(kind!=='wall'&&hit)break;
   }
+  if(kind==='wall'){console.log('RC1181_WALL_WITNESS '+JSON.stringify({guardWitness,events:events.map(({actors,...x})=>x),final:r.fighters.map(p=>({id:p.id,pos:p.body.translation(),v:p.body.linvel()}))}));assert(guardWitness,'real guard force required');}
   assert(hit,kind+' physical contact missing');const receipts=events.filter(x=>x.fortressHit);
   const after=e.snapshot(r).fighters[0],remain=p.fortressArmed;
   if(on){p.cool=0;assert.equal(e.skill(r,p,false,true),false,'once per round');assert.equal(e.skill(r,p,false,false),false,'cannot bypass once per round by omitting flag');}
   const old=r.fighters;r.round++;r.fighters=e.create(r,members);assert(r.fighters.every(f=>!f.fortressArmed&&!f.fortressUsed&&!f.fortressQuad));assert(old!==r.fighters);
-  return {kind,on,initial,castState,armed,hit,receipts,remain,after};
+  return {kind,on,initial,castState,armed,hit,receipts,remain,after,guardWitness};
  }finally{e.free(r);}
 }
 function visualTests(on,off,wall,ai,k){
@@ -48,5 +51,5 @@ function visualTests(on,off,wall,ai,k){
  assert.deepEqual(get(off,'bot0'),get(on,'bot0'),'opponent reaction and energy unchanged at contact');close(get(off,'P1').energy,get(on,'P1').energy);assert.equal(off.hit.amount,on.hit.amount);
  assert(wall.remain&&!wall.receipts.length);assert(ai.remain&&!ai.receipts.length);assert(k.remain&&!k.receipts.length&&k.hit.counterBy==='P1');
  const paint=visualTests(on,off,wall,ai,k);
- console.log('RC1181_FIXED '+JSON.stringify({off:{retreat:dot(get(off,'P1').v),hit:off.hit},on:{receipt:h,hit:on.hit},wall:{remain:wall.remain,kind:wall.hit.kind},ai:{remain:ai.remain,pair:[ai.hit.id,ai.hit.otherId]},k:{remain:k.remain,counterBy:k.hit.counterBy},paint,crossRound:true,once:true}));console.log('RC1181_PASS');
+ console.log('RC1181_FIXED '+JSON.stringify({off:{retreat:dot(get(off,'P1').v),hit:off.hit},on:{receipt:h,hit:on.hit},wall:{remain:wall.remain,kind:wall.hit.kind,guardWitness:wall.guardWitness},ai:{remain:ai.remain,pair:[ai.hit.id,ai.hit.otherId]},k:{remain:k.remain,counterBy:k.hit.counterBy},paint,crossRound:true,once:true}));console.log('RC1181_PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
