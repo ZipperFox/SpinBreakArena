@@ -12,21 +12,54 @@
   <meta name="description" content="SPIN//BREAK ARENA：免費的即時多人戰鬥陀螺競技遊戲，12 款陀螺、5 大競技場、必殺技與房間對戰。" />
   <title>SPIN//BREAK ARENA | 戰鬥陀螺競技場</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/style.css?v=10.7" />
-  <script src="/sync.js?v=10.7" defer></script>
-  <script src="/audio.js?v=10.7" defer></script>
-  <script src="/client.js?v=10.7" defer></script>
-  <script type="module" src="/arena3d.js?v=10.7"></script>
+  <link rel="stylesheet" href="/style.css?v=11.0-rc1.168" />
+  <script src="/perf.js?v=11.0-rc1.138" defer></script>
+  <script src="/render-diagnostics.js?v=11.0-rc1.138" defer></script>
+  <script src="/boot.js?v=11.0-rc1.138" defer></script>
+  <script src="/sync.js?v=11.0-rc1.138" defer></script>
+  <script src="/audio.js?v=11.0-rc1.142" defer></script>
+  <script src="/colosseum-layout.js?v=11.0-rc1.177" defer></script>
+  <script src="/combat-readability.js?v=11.0-rc1.172" defer></script>
+  <script src="/leviathan-pull.js?v=11.0-rc1.180" defer></script>
+  <script src="/client.js?v=11.0-rc1.184" defer></script>
+  <script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/":"/vendor/addons/"}}</script>
+  <script type="module" src="/forge-audio.mjs?v=11.0-rc1.142"></script>
+  <script type="module" src="/arena3d.js?v=11.0-rc1.138"></script>
+  <!-- RC1.178: opt-in cast-steel landscape layout only; no world or input changes. -->
+  <style id="rc1178-landscape">
+@media (orientation:landscape) and (min-width:650px) and (min-height:320px) and (max-height:520px){
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(172px,23%);grid-template-rows:auto auto minmax(0,1fr) auto;gap:4px 6px;align-items:stretch}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col > .stage-frame{grid-column:1;grid-row:1/5;height:100%;min-height:0;justify-self:center;align-self:stretch!important;box-sizing:border-box}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col > .stage-header{grid-column:2;grid-row:1;min-height:28px;gap:4px;align-items:center}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-header .eyebrow,body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-title span{display:none}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-title{font-size:13px;line-height:1.15}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-timer{min-width:0}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-timer strong{font-size:18px;white-space:nowrap}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .arena-roster-status{max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col > .stage-top-fighters{grid-column:2;grid-row:2;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;align-content:start}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col > .stage-top-fighters .hud-card{padding:3px;min-width:0}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col > .stage-top-fighters .hud-nums{flex-wrap:wrap;gap:1px 3px}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col > .combat-status-strip{grid-column:2;grid-row:3;align-self:start;min-height:0;height:auto;max-height:40px;flex-wrap:wrap;overflow:hidden}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col > .touch-controller.active{grid-column:2;grid-row:4;display:grid!important;grid-template-columns:minmax(0,1fr);gap:4px;align-self:end;padding:4px;box-sizing:border-box}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .touch-controller .target-zone{width:100%;min-width:0}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .touch-controller .target-zone .target-switch{min-width:48px;min-height:48px;box-sizing:border-box}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .touch-controller .touch-actions{grid-template-columns:repeat(3,minmax(48px,1fr));gap:3px;width:100%}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .touch-controller .touch-actions button{min-width:48px!important;min-height:48px!important;font-size:12px;padding:2px}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .touch-controller #touchGuard{touch-action:none}
+body.touch-device.round-playing:has(#castSteelOption:not([hidden]) #castSteelTrial:checked):not([data-rc1178-baseline]) .stage-col > .practice-panel{display:none!important}
+}
+  </style>
 </head>
 <body>
   <div class="background-fx" aria-hidden="true"></div>
   <header class="site-header">
     <div class="brand"><div class="brand-mark"><span class="mark-disc"></span><span class="mark-core"></span></div><div><div class="brand-title">SPIN<span>//</span>BREAK</div><div class="brand-sub">ARENA · 次世代陀螺競技</div></div></div>
-    <div class="header-right"><div class="live-tag"><span class="live-dot" id="netDot"></span><span id="netState">正在連線</span></div><label class="graphics-select-label" for="graphicsQuality">畫質 <select id="graphicsQuality" aria-label="遊戲畫質"><option value="auto">自動</option><option value="low">流暢</option><option value="medium">標準</option><option value="high">精緻</option></select></label><span id="graphicsFps" class="graphics-fps" aria-live="off">— FPS</span><label class="volume-control" title="音效音量">音量 <input id="effectsVolume" type="range" min="0" max="100" step="5" value="50" aria-label="音效音量"></label><button id="btnSound" class="icon-btn" title="開啟或關閉戰鬥音效（無背景循環音樂）">♫ <span id="soundText">音效關</span></button><span class="version">V10.7 · FIVE WORLDS & SFX</span></div>
+    <div class="header-right"><div class="live-tag"><span class="live-dot" id="netDot"></span><span id="netState">正在連線</span></div><details class="settings-fold"><summary>設定</summary><div class="settings-body"><label class="graphics-select-label" for="graphicsQuality">畫質 <select id="graphicsQuality" aria-label="遊戲畫質"><option value="auto">自動</option><option value="low">流暢</option><option value="medium">標準</option><option value="high">精緻</option></select></label><label class="combat-text-control"><input type="checkbox" id="combatText"> 顯示戰況文字</label><label id="readableTrialOption" class="combat-text-control" hidden><input id="readableTrial" type="checkbox"> 實戰畫面 A/B · 清晰競技鏡</label><label id="quadTrialOption" class="combat-text-control" hidden><input id="quadTrial" type="checkbox"> 四方局 A/B · 自己的真重擊</label><label id="castSteelOption" class="combat-text-control" hidden><input id="castSteelTrial" type="checkbox"> FORGE ZERO 場景 A/B · 鑄鋼競技台</label><label id="leviathanPullOption" class="combat-text-control" hidden style="display:none"><input id="leviathanPullTrial" type="checkbox"> 海龍 J A/B · 牽引回饋</label><label id="fortressQuadOption" class="combat-text-control" hidden style="display:none"><input id="fortressQuadTrial" type="checkbox"> 巨獸 J A/B · 絕對要塞</label><label id="foxCutOption" class="combat-text-control" hidden style="display:none"><input id="foxCutTrial" type="checkbox"> 九尾 J A/B · 殘像切步</label><label id="ringBreakOption" class="combat-text-control" hidden style="display:none"><input id="ringBreakTrial" type="checkbox"> 單挑 A/B · 外環爆裂</label><span id="graphicsFps" class="graphics-fps" aria-live="off">— FPS</span><button type="button" id="renderDiagToggle" class="icon-btn render-diag-toggle" aria-controls="renderDiagPanel" aria-expanded="false">效能診斷</button><label class="volume-control" title="音效音量">音量 <input id="effectsVolume" type="range" min="0" max="100" step="5" value="50" aria-label="音效音量"></label><label class="volume-control" title="背景音樂">音樂 <input id="musicVolume" type="range" min="0" max="100" step="5" value="32" aria-label="背景音樂音量"></label><button id="btnSound" class="icon-btn" title="開啟或關閉戰鬥音效與背景音樂">♫ <span id="soundText">音效關</span></button></div></details><span class="version">V11.0 · FORGE RC1.138</span></div>
   </header>
-  <div class="marquee"><div class="marquee-inner"><span>IGNITE YOUR SPIRIT <b>✦</b> 超越極限的碰撞 <b>✦</b> 576 種物理改造組合 <b>✦</b> 5 大決戰舞台 <b>✦</b> <strong>LET IT RIP</strong> <b>✦</b> 引爆你的鬥志 <b>✦</b> </span><span aria-hidden="true">IGNITE YOUR SPIRIT <b>✦</b> 超越極限的碰撞 <b>✦</b> 576 種物理改造組合 <b>✦</b> 5 大決戰舞台 <b>✦</b> <strong>LET IT RIP</strong> <b>✦</b> 引爆你的鬥志 <b>✦</b> </span></div></div>
+  <aside id="renderDiagPanel" class="render-diag-panel" aria-label="效能診斷" hidden><div class="render-diag-heading"><strong>渲染診斷</strong><button type="button" id="renderDiagClose" class="icon-btn">關閉</button></div><pre id="renderDiagText">診斷尚未就緒</pre><div class="cadence-probe"><strong>前景節奏對照</strong><p>僅在大廳執行。正常畫面／不提交 3D 與車庫，各量測 6 秒；兩段皆顯示相同的 2D 移動點。全程約 15 秒，可隨時停止。</p><div class="cadence-actions"><button type="button" id="cadenceRun" class="icon-btn" disabled>開始對照</button><button type="button" id="cadenceStop" class="icon-btn" disabled>停止並恢復</button></div><div id="cadenceTrack" class="cadence-track" hidden aria-label="獨立 2D 更新動畫"><span id="cadenceDot"></span></div><pre id="cadenceResult">尚未執行</pre></div></aside>
+  <div class="marquee" hidden><div class="marquee-inner"><span>IGNITE YOUR SPIRIT <b>✦</b> 超越極限的碰撞 <b>✦</b> 1,728 種物理改造組合 <b>✦</b> 5 大決戰舞台 <b>✦</b> <strong>LET IT RIP</strong> <b>✦</b> 引爆你的鬥志 <b>✦</b> </span><span aria-hidden="true">IGNITE YOUR SPIRIT <b>✦</b> 超越極限的碰撞 <b>✦</b> 1,728 種物理改造組合 <b>✦</b> 5 大決戰舞台 <b>✦</b> <strong>LET IT RIP</strong> <b>✦</b> 引爆你的鬥志 <b>✦</b> </span></div></div>
   <main class="layout">
-    <aside class="left-col">
+    <aside class="left-col"><details class="roster-fold"><summary>陀螺圖鑑與能力</summary>
       <div class="section-heading"><div><div class="eyebrow">01 / YOUR WEAPON</div><h2>選擇戰鬥陀螺</h2></div><span class="micro-num">12 TYPES</span></div>
       <div class="type-filters" id="typeFilters"><button class="filter active" data-filter="全部">全部</button><button class="filter" data-filter="攻擊">攻擊</button><button class="filter" data-filter="防禦">防禦</button><button class="filter" data-filter="速度">速度</button><button class="filter" data-filter="平衡">平衡</button></div>
       <div class="roster" id="roster"><div class="loading-text">載入戰鬥裝備中…</div></div>
@@ -37,38 +70,42 @@
         <div class="stats" id="topStats"></div>
         <div class="balance-foot"><span>刀刃與改造組合</span><strong id="statTotal">20 / 20</strong></div>
       </div>
-    </aside>
+    </details></aside>
     <section class="stage-col">
-      <div class="stage-header"><div><div class="eyebrow">LIVE COMBAT FEED / 實況戰鬥</div><div class="stage-title" id="stageTitle">王者競技場 <span>· COLOSSEUM</span></div></div><div class="stage-timer"><span id="roundState">STANDBY</span><small id="arenaRosterStatus" class="arena-roster-status" aria-live="polite"></small><strong id="gameTimer">01:30</strong></div></div>
-      <div class="stage-frame" id="stageFrame">
+      <div class="stage-header"><div><div class="eyebrow">FORGE ZERO / COMPETITION</div><div class="stage-title" id="stageTitle">王者競技場 <span>· COLOSSEUM</span></div></div><div class="stage-timer"><small id="shortScoreBoard" hidden aria-live="polite"></small><span id="roundState">STANDBY</span><small id="arenaRosterStatus" class="arena-roster-status" aria-live="polite"></small><strong id="gameTimer">01:30</strong></div></div>
+      <div class="forge-camera"><span>鏡位</span><select id="cameraMode" aria-label="戰場視角"><option value="arena">競技</option><option value="top">俯視</option><option value="low">低角度</option></select></div>
+      <div class="stage-top-fighters" id="fightHud"></div>
+      <div class="combat-status-strip"><div id="duelCause" class="duel-cause" aria-live="polite"></div><div class="anomaly-status" id="anomalyStatus" aria-live="polite"></div><div class="impact-banner" id="impactBanner" aria-live="polite"></div></div>
+      <div class="rotate-hint" id="rotateHint" hidden><span>建議橫放手機，戰場視野更寬</span><button id="continuePortrait" type="button">繼續直向</button></div>
+      <div id="duelRouteDock" class="duel-route-dock" hidden></div><div class="stage-frame" id="stageFrame" tabindex="-1" aria-label="戰鬥競技場">
         <canvas id="stage" width="1000" height="740" aria-label="戰鬥陀螺競技場畫面"></canvas>
-        <div class="corner-mark tl"></div><div class="corner-mark tr"></div><div class="corner-mark bl"></div><div class="corner-mark br"></div>
-        <div class="stage-top-fighters" id="fightHud"></div>
-        <div class="center-overlay" id="centerOverlay"><div class="overlay-label">SPIN//BREAK ARENA</div><div class="overlay-heading">準備好<br/><em>燃燒鬥志</em>了嗎？</div><div class="overlay-sub">建立房間即可與 AI 對戰，或邀請朋友加入 2～4 人競技</div><button id="overlayPlay" class="primary-btn big-btn">立即開始對戰 <span>↗</span></button></div>
-        <div class="anomaly-status" id="anomalyStatus" aria-live="polite"></div><div class="impact-banner" id="impactBanner"></div>
+        <canvas id="combatCues" aria-hidden="true"></canvas><div class="corner-mark tl"></div><div class="corner-mark tr"></div><div class="corner-mark bl"></div><div class="corner-mark br"></div>
         <div class="event-toast" id="eventToast"></div>
         
       </div>
-      <div class="touch-controller" id="touchController"><div class="target-zone"><button id="touchTarget" class="target-switch" type="button">◎ 切換鎖定目標</button><span>點擊場上的對手也可以鎖定</span></div><div class="touch-actions"><button class="touch-counter" id="touchCounter">反擊 <small>PARRY</small></button><button class="touch-guard" id="touchGuard">衝鋒 <small>CHARGE</small></button><button class="touch-burst" id="touchBurst">必殺 <small>SKILL</small></button></div></div>
-      <div class="stage-foot"><div class="controls-keyboard"><span class="control-caption">操作方式</span><div class="key-group"><kbd>SPACE</kbd><span>鎖定衝鋒</span></div><div class="key-group"><kbd>K</kbd><span>反擊</span></div><div class="key-group"><kbd>J</kbd><span>必殺技</span></div><div class="key-group"><kbd>TAB</kbd><span>切換目標</span></div></div><div class="battle-tip">不需要控制移動！陀螺會自主巡航。看準時機按「衝鋒」撞飛對手，保留轉速再使用必殺技。</div></div>
-      <div class="bottom-strap"><div class="strap-number">12<span>款獨特陀螺</span></div><div class="strap-divider"></div><div class="strap-number">05<span>座特殊競技場</span></div><div class="strap-divider"></div><div class="strap-number">04<span>人即時混戰</span></div><div class="strap-divider"></div><div class="strap-word">NO LIMITS. ONLY VICTORY.</div></div>
+      <div class="touch-controller" id="touchController"><div class="target-zone"><button id="touchTarget" class="target-switch" type="button">◎ 切換鎖定目標</button><span>點對手鎖定；衝鋒鍵拖曳切入</span></div><div class="touch-actions"><button class="touch-counter" id="touchCounter">反擊 <small>PARRY</small></button><button class="touch-guard" id="touchGuard">衝鋒 <small>CHARGE</small></button><button class="touch-burst" id="touchBurst">必殺 <small>SKILL</small></button></div></div>
+      <div class="center-overlay match-command" id="centerOverlay"><div class="overlay-heading">王者競技場</div><div class="overlay-sub">選擇陀螺，進入實戰。</div><button id="overlayPlay" class="primary-btn big-btn">建立對戰房</button></div>
+      <div class="stage-foot"><div class="controls-keyboard"><span class="control-caption">操作方式</span><div class="key-group"><kbd>SPACE</kbd><span id="chargeKeyText">衝鋒</span></div><div class="key-group"><kbd>K</kbd><span id="counterKeyText">反擊</span></div><div class="key-group"><kbd>J</kbd><span id="burstKeyText">必殺技</span></div><div class="key-group"><kbd>TAB</kbd><span id="targetKeyText">最近對手</span></div></div><div class="battle-tip" id="battleTip">SPACE 直追；WASD／方向鍵＋SPACE 定向切入。手機點按衝鋒直追，拖曳方向後放開切入；槽內方向＋衝鋒可預備一次。</div></div>
+      <section class="practice-panel" id="practicePanel" aria-labelledby="practiceTitle"><div class="practice-copy"><strong id="practiceTitle">發射路線練習</strong><p id="practiceStatus" aria-live="polite">固定配裝，練習後可直接進入一般對戰。</p><p id="practiceReport"></p><small id="practiceIntro">可選擇跳過；正常建立房間流程不變。</small></div><div class="practice-controls" id="practiceRoutes"><button type="button" class="secondary-btn" id="practiceCentral" disabled>中央切入</button><button type="button" class="secondary-btn" id="practiceSide" disabled>導槽回場練習</button><button type="button" class="secondary-btn" id="practiceAngle" disabled>等位置</button><button type="button" class="secondary-btn" id="practiceReady" disabled>冷卻即撞</button></div><div class="practice-controls" id="practiceActions" hidden><button type="button" class="secondary-btn" id="practiceRetry">重試此路線</button><button type="button" class="secondary-btn" id="practiceExit">跳過／進一般房</button></div></section><div class="bottom-strap"><div class="strap-number">12<span>款獨特陀螺</span></div><div class="strap-divider"></div><div class="strap-number">05<span>座特殊競技場</span></div><div class="strap-divider"></div><div class="strap-number">04<span>人即時混戰</span></div><div class="strap-divider"></div><div class="strap-word">NO LIMITS. ONLY VICTORY.</div></div>
     </section>
     <aside class="right-col">
       <div class="section-heading"><div><div class="eyebrow">02 / ONLINE BATTLE</div><h2>多人連線大廳</h2></div></div>
       <div class="panel room-panel">
         <div class="panel-kicker">PLAYER IDENTITY / 玩家資訊</div>
+        <details class="connection-fold"><summary>連線與載入資訊</summary><section id="startupStatus" class="startup-status" aria-label="載入狀態"><div class="startup-heading">連線與資源載入</div><div id="startupNetwork">伺服器：等待連線</div><div id="startupCatalog">陀螺選單：等待資料</div><div id="startupRenderer">3D：準備中</div><p id="startupDetail" role="status">正在初始化遊戲。</p><button id="startupRetry" type="button" class="secondary-btn" hidden>重試</button></section></details>
         <label class="field-label" for="playerName">暱稱</label><input id="playerName" maxlength="16" autocomplete="off" value="挑戰者" placeholder="輸入你的戰鬥名稱" />
-        <div class="customize-panel"><div class="panel-kicker">V9 · CUSTOM GARAGE / 3D 零件車庫 · 576 種組合</div>
-          <canvas id="garage3d" class="garage-3d" width="500" height="280" aria-label="3D 零件爆炸視圖，可檢查不同刀刃形狀"></canvas>
-          <div class="garage-hint">3D 爆炸視圖｜刀刃、棘輪、軸心逐層組裝</div>
+        <details class="workshop-fold"><summary>配裝與發射設定</summary><div class="customize-panel"><div class="panel-kicker">MECHANICAL WORKSHOP · 1,728 種組合</div>
+          <canvas id="garage3d" class="garage-3d" width="500" height="280" aria-label="3D 陀螺機械工坊，拖曳觀察"></canvas><div class="garage-tools"><button type="button" id="garageExplode">拆解</button><small>拖曳旋轉 · 攻擊環／配重環／核心／軸尖</small></div>
+          <div class="garage-hint">四層機械構造｜攻擊環、配重、核心、軸尖</div>
           <label for="bladeSelect" class="field-label">① 刀刃 Blade · 撞擊形狀</label><select id="bladeSelect"></select>
           <label for="ratchetSelect" class="field-label">② 棘輪 Ratchet · 重量與重心</label><select id="ratchetSelect"></select>
-          <label for="bitSelect" class="field-label">③ 軸心 Bit · 移動／抓地／軌道</label><select id="bitSelect"></select>
+          <label for="coreSelect" class="field-label">③ 核心 Core · 轉動慣量與穩定</label><select id="coreSelect"></select>
+          <label for="bitSelect" class="field-label">④ 軸心 Bit · 移動／抓地／軌道</label><select id="bitSelect"></select>
           <label class="field-label" for="paintSelect">④ 陀螺主色塗裝 Paint</label>
           <div class="paint-row"><input id="paintSelect" type="color" value="#ff613f" aria-label="選擇主色"/><button id="paintReset" type="button" class="secondary-btn">恢復原色</button></div>
           <div id="buildInfo" class="build-info">正在載入改造零件…</div>
           <div class="garage-presets"><label class="field-label" for="presetSelect">我的配裝預設（儲存在此裝置）</label><div class="preset-row"><select id="presetSelect" aria-label="配裝預設"><option value="0">配裝 1</option><option value="1">配裝 2</option><option value="2">配裝 3</option></select><button id="presetSave" type="button" class="secondary-btn">儲存</button><button id="presetLoad" type="button" class="secondary-btn">套用</button></div></div>
-          <div class="launch-panel"><div class="panel-kicker">V8 · LAUNCH TACTICS / 發射戰術</div>
+          <div class="launch-panel"><div class="panel-kicker">LAUNCH TACTICS / 發射戰術</div>
             <label class="field-label" for="launchPower">發射力度 <output id="launchPowerValue">85%</output></label>
             <input id="launchPower" type="range" min="55" max="100" step="1" value="85" />
             <label class="field-label" for="launchAngle">發射角度 <output id="launchAngleValue">0°</output></label>
@@ -77,10 +114,10 @@
             <select id="launchLane"><option value="-1">偏左弧線</option><option value="0" selected>中央切入</option><option value="1">偏右弧線</option></select>
             <div class="launch-hint">發射設定會改變開場剛體位置、速度方向與初始轉速；開戰後不可更改。</div>
           </div>
-        </div>
-        <button class="primary-btn" id="btnCreate">一鍵建立房間 <span>＋</span></button>
+        </div></details>
+        <button class="primary-btn" id="btnCreate" disabled>一鍵建立房間 <span>＋</span></button>
         <div class="or-line"><span>或使用房間代碼加入</span></div>
-        <div class="join-row"><input id="roomInput" maxlength="5" autocapitalize="characters" placeholder="例如：AB3CD" aria-label="房間代碼"/><button id="btnJoin" class="secondary-btn">加入</button></div>
+        <div class="join-row"><input id="roomInput" maxlength="5" autocapitalize="characters" placeholder="例如：AB3CD" aria-label="房間代碼"/><button id="btnJoin" disabled class="secondary-btn">加入</button></div>
         <div class="room-message" id="roomMessage">不需註冊。用手機「分享邀請」傳網址，朋友一鍵加入。公開網址須先部署或啟用臨時連線。</div>
       </div>
       <div class="panel lobby-panel" id="lobbyPanel">
@@ -90,6 +127,9 @@
         <div class="arena-picker"><label class="field-label" for="arenaSelect">決戰場地 / ARENA</label><select id="arenaSelect" disabled><option>王者競技場</option></select><div class="arena-description" id="arenaDescription">每座競技場都有不同的戰鬥規則。</div></div>
         <div class="chaos-picker"><label class="field-label" for="chaosSelect">隨機場地異變 / ARENA EVENTS</label><select id="chaosSelect" disabled><option value="on">開啟 · 黑洞、碎片雨與風暴</option><option value="off">關閉 · 純競技</option></select><p>開啟後會有預警再發生異變；不會直接判定淘汰。</p></div>
         <div class="bots-picker"><div><label class="field-label" for="botCount">電腦對手 / AI RIVALS</label><small>可單人練習，最多 4 人同場</small></div><select id="botCount" disabled><option value="1">1 位</option></select></div>
+        <div class="arena-picker hidden" id="openingPacePanel"><label class="field-label" for="openingPace">深淵 1V1 · 開場節奏（A/B）</label><select id="openingPace" disabled><option value="original">A · 原速</option><option value="read">B · 看線開場</option></select></div>
+        <div class="arena-picker hidden" id="duelExchangePanel"><label class="combat-text-control"><input type="checkbox" id="duelExchange" disabled> 首次蓄力攻防（測試）</label></div>
+        <div id="launchRouteHome" hidden></div><div class="arena-picker hidden" id="launchRoutePanel"><label class="field-label" for="launchRoute">王者競技場 · 起手路線</label><select id="launchRoute"><option value="custom">自訂發射</option><option value="central">中央切入 · +35°</option><option value="side">側導槽迴旋 · −30°</option></select><div class="duel-opening hidden" id="duelOpeningChoices"><button type="button" data-route="central" aria-pressed="false"><strong>中央切入</strong><small>+35° · 直接爭取接觸</small></button><button type="button" data-route="side" aria-pressed="false"><strong>側槽迴旋</strong><small>−30° · 外側回場角度</small></button></div><div class="arena-description" id="launchRouteHint">發射前選擇路線；碰撞與回場仍由實際物理決定。</div><label id="launchObserveOption" hidden class="combat-text-control"><input type="checkbox" id="launchObserve"> 先觀察對手，再發射（最多 2 秒）</label><label id="shortScoreOption" hidden class="combat-text-control"><input type="checkbox" id="shortScoreMode"> 私人 AI 預覽 · 爆旋重擊／反震架勢（2D 流暢模式限定／預設關閉） · 20 秒（單挑搶分／雙對手淘汰）</label><div id="shortOpponentOption" hidden><label class="field-label" for="shortOpponent">私人短局 · 對手</label><select id="shortOpponent"><option value="pursuit">A · 烈焰機神／主動追撞（原版）</option><option value="sentinel">B · 堡壘機神／中央巡防</option><option value="dual">A+B · 雙對手／20 秒淘汰與轉速判定</option></select><label id="centerTrialOption" hidden class="combat-text-control"><input type="checkbox" id="centerTrial"> 中央制霸 · 獨占累計／爭奪暫停（20 秒，存活者比較占領時間）</label><label id="coarseCutTrialOption" hidden class="combat-text-control"><input type="checkbox" id="coarseCutTrial"> 鳳凰粗瞄切入 · 雙對手方向衝鋒一次修正</label><label id="holdCutTrialOption" hidden class="combat-text-control"><input type="checkbox" id="holdCutTrial"> 桌面 Space 按住準備、放開出手（鳳凰雙對手）</label><label id="forgeGateTrialOption" hidden class="combat-text-control"><input type="checkbox" id="forgeGateTrial"> 鍛門終局 · 東西護欄後段開啟（私人 1v1）</label><label id="survivalTrialOption" hidden class="combat-text-control"><input type="checkbox" id="survivalTrial"> 停轉勝負 · 單方確認停轉，另一方仍在場即勝（私人 1v1）</label></div></div>
         <button class="start-btn" id="btnStart" disabled>LET IT RIP! <small>開始戰鬥</small><span>➤</span></button>
         <button class="secondary-btn full hidden" id="btnAgain">重新選角 / 再戰一場</button>
         <button class="leave-btn hidden" id="btnLeave">離開房間</button>

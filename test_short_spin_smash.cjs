@@ -1,0 +1,10 @@
+'use strict';
+const assert=require('node:assert/strict'),S=require('./short-spin-smash.cjs');
+const d=S.impulse(3,4,1,0,8);
+assert(Math.hypot(d.x,d.z)<=d.budget+1e-9);assert(4+d.z>0&&4+d.z<4);assert(3+d.x>3);
+assert.equal(S.impulse(1,2,0,0,8),null);
+const make=()=>[{id:'P1',chargeUntil:.75,railTimer:0,spinSmash:{at:0,nx:1,nz:0,requestId:'1:1'}},{id:'bot0',chargeUntil:0,railTimer:0}];
+const test=(f,heavy=true)=>S.contact(f[0],f[1],.15,[1,0],{x:8,z:0},{x:-2,z:0},{approach:10,rebound:12},heavy,null);
+let f=make();assert.equal(test(f).owner,'P1');assert.equal(test(f),null);
+f=make();S.cancel(f[0],'barrier');assert.equal(test(f),null);f=make();f[1].railTimer=.5;assert.equal(test(f),null);f=make();assert.equal(test(f,false),null);f=make();f[0].spinSmash.nx=-1;assert.equal(test(f),null);
+console.log('RC1104_SMASH_UNIT PASS');

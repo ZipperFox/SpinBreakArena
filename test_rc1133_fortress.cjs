@@ -1,0 +1,43 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict'),{TOPS,PARTS,validBuild,validLaunch}=require('./server'),old=require('./physics3d.rc1127-test.js'),current=require('./physics3d'),SHORT=require('./short-score.cjs');
+const out='captures-nextgen/rc1133';fs.mkdirSync(out,{recursive:true});
+function run(mod,{top='behemoth',press=true,normal=false,expire=false,wall=false,miss=false}={}){
+ let n=133;const rand=Math.random;Math.random=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+ const members=[{id:'P1',name:'Player',top,build:validBuild({ratchet:'wide7',bit:'taper',core:'alloy'}),launch:validLaunch({power:85,angle:0,lane:0}),bot:false},{id:'bot0',name:'Rival',top:'raptor',build:validBuild({ratchet:'heavy5',bit:'rush'}),launch:validLaunch({power:78,angle:-16,lane:-1}),bot:true}];
+ const r={arena:'colosseum',status:'playing',age:1,round:1,chaos:false,shortMode:!normal,players:[members[0]],bots:1};
+ const events=[],frames=[],contacts=[];let seq=0;
+ const e=mod.makeEngine(TOPS,PARTS,{event:(r,kind,msg,id,amount,extra={})=>{const ev={kind,id,amount,at:r.age,seq:String(++seq),...extra};events.push(ev);SHORT.observe(r.shortScore,ev);if(kind==='hit')contacts.push({ev,actors:r.fighters.map(snap),score:SHORT.publicState(r.shortScore)});},ko:(r,p,reason,obs={})=>{p.alive=false;p.koReason=reason;p.body.setEnabled(false);events.push({kind:'ko',id:p.id,at:r.age,reason,...obs});},finish:r=>{r.status='results';}});
+ function snap(p){return {pos:p.body.translation(),v:p.body.linvel(),w:p.body.angvel(),energy:p.spinEnergy,cool:p.cool,hitAt:p.lastHitAt,hitSpeed:p.lastHitSpeed,contact:p.lastContact,alive:p.alive};}
+ try{r.fighters=e.create(r,members);r.shortScore=normal?null:SHORT.create(members.map(x=>x.id));const [a,b]=r.fighters;
+ const place=()=>{a.body.setTranslation({x:wall?3.3:0,y:.39,z:wall?3.3:0},true);a.body.setRotation({x:0,y:0,z:0,w:1},true);a.body.setLinvel({x:wall?6:0,y:0,z:wall?6:0},true);
+ b.body.setTranslation({x:wall?-3:miss?4:1.9,y:.39,z:wall?-2:0},true);b.body.setRotation({x:0,y:0,z:0,w:1},true);b.body.setLinvel({x:wall||miss?0:-8,y:0,z:0},true);
+ // Disable autonomous opening thrust in this fixed physical fixture, not in normal rooms.
+ if(b.arcadeOpening)b.arcadeOpening.ended=true;e.snapshot(r);};
+ place();const before=r.fighters.map(snap),accepted=press?e.skill(r,a):null,after=r.fighters.map(snap),shieldAtCast=e.snapshot(r).fighters[0].shield;
+ if(expire){r.age+=2.1;place();}
+ // Run actual collision solver; stop immediately after first qualifying hit
+ // for paired comparison. For expiry/miss/wall preserve the relevant window.
+ const max=miss?65:wall?30:35;
+ for(let i=0;i<max&&r.status==='playing';i++){e.tick(r,1/30);const st=e.snapshot(r);frames.push({at:r.age,actors:r.fighters.map(snap),shield:st.fighters[0].shield});if(contacts.length&&!wall&&!miss)break;}
+ const first=contacts[0]||null,afterShield=e.snapshot(r).fighters[0].shield;
+ return {top,press,normal,expire,wall,miss,before,after,accepted,shieldAtCast,afterShield,events,contacts,frames,first,firstArenaContact:r.physics.firstArenaContact};
+ }finally{e.free(r);Math.random=rand;}
+}
+(async()=>{await old.init();await current.init();
+ const a=run(old),b=run(current),expired=run(current,{expire:true}),noCast=run(current,{press:false}),wall=run(current,{wall:true}),miss=run(current,{miss:true}),phoenixA=run(old,{top:'phoenix'}),phoenixB=run(current,{top:'phoenix'}),normalA=run(old,{normal:true}),normalB=run(current,{normal:true});
+ const cases={a,b,expired,noCast,wall,miss,phoenixA,phoenixB,normalA,normalB};
+ fs.writeFileSync(out+'/fixed.json',JSON.stringify(cases,null,2));
+ console.log('RC1133_FIXED '+JSON.stringify(Object.fromEntries(Object.entries(cases).map(([k,x])=>[k,{accepted:x.accepted,shieldAtCast:x.shieldAtCast,afterShield:x.afterShield,first:x.first,events:x.events.map(e=>({kind:e.kind,id:e.id,at:e.at,fortressHit:e.fortressHit})),arena:x.firstArenaContact,last:x.frames.at(-1)?.at}]))));
+ assert(a.first&&b.first&&b.first.ev.fortressHit,'real physical contact required');
+ const h=b.first.ev.fortressHit;assert(h.owner==='P1'&&h.trim>.05&&h.retreat>0&&h.retreat<h.rawRetreat&&h.trim<=h.rawRetreat*.50001);
+ assert.deepEqual(a.before,b.before);assert.deepEqual(a.after,b.after,'original cast unchanged');
+ assert.deepEqual(a.first.actors[1],b.first.actors[1],'other body unchanged at contact');
+ const aa=a.first.actors[0],bb=b.first.actors[0];assert.deepEqual(aa.pos,bb.pos);assert.deepEqual(aa.w,bb.w);assert.equal(aa.v.y,bb.v.y);assert.equal(aa.energy,bb.energy);assert.equal(aa.hitSpeed,bb.hitSpeed);assert.deepEqual(aa.contact,bb.contact);assert.deepEqual(a.first.score,b.first.score);assert.deepEqual(a.first.ev.chargedIds,b.first.ev.chargedIds);assert.equal(a.first.ev.force,b.first.ev.force);
+ assert(b.shieldAtCast&&!b.afterShield&&b.events.filter(e=>e.fortressHit).length===1);
+ assert(expired.first&&!expired.first.ev.fortressHit&&!expired.afterShield);
+ assert(noCast.first&&!noCast.first.ev.fortressHit);
+ assert(wall.firstArenaContact?.kind==='arena'&&wall.frames.some(f=>f.actors[0].v.x<-3&&f.actors[0].v.z<-3)&&!wall.events.some(e=>e.fortressHit)&&wall.afterShield);
+ assert(!miss.events.some(e=>e.fortressHit)&&!miss.afterShield);
+ assert.deepEqual(phoenixA,phoenixB);assert.deepEqual(normalA,normalB);
+ console.log('RC1133_FIXED_PASS');
+})().catch(e=>{console.error(e);process.exitCode=1;});

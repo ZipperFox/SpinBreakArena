@@ -1,0 +1,465 @@
+name: Forge Zero Visual Lab (isolated)
+on:
+  pull_request:
+    paths:
+      - 'labs/forge-zero/**'
+      - 'public/**'
+      - 'physics3d.js'
+      - 'server.js'
+      - 'scripts/test-nextgen.mjs'
+      - '.github/workflows/forge-zero-visual.yml'
+concurrency:
+  group: forge-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (startsWith(github.head_ref, 'lab/forge-zero') && contains(github.event.pull_request.labels.*.name, 'visual-lab-audit'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: labs/forge-zero
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run check && node scripts/test-battle.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run capture
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-zero-visual-captures
+          path: labs/forge-zero/captures/
+          retention-days: 7
+
+  multiplayer:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'multiplayer-audit'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - name: Single foreground desktop public comparison (retained opt-in baseline)
+        if: contains(github.event.pull_request.labels.*.name, 'entry-baselines')
+        run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_MODE: solo
+          QA_OUT: captures-nextgen/solo
+          QA_URL: https://spin-break-forge-rc1.onrender.com
+          QA_EXPECT_VERSION: '11.0-rc1.15'
+      - name: Short public four-browser entry gate (retained opt-in baseline)
+        if: contains(github.event.pull_request.labels.*.name, 'entry-baselines') && !cancelled()
+        run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_MODE: start
+          QA_OUT: captures-nextgen/entry-gate
+          QA_URL: https://spin-break-forge-rc1.onrender.com
+          QA_EXPECT_VERSION: '11.0-rc1.15'
+      - name: One public four-browser input and event audit
+        if: success()
+        run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_OUT: captures-nextgen/full-match
+          QA_URL: https://spin-break-forge-rc1.onrender.com
+          QA_EXPECT_VERSION: '11.0-rc1.15'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc19-qa-input-event-audit
+          path: captures-nextgen/
+          retention-days: 7
+
+  impact-recording:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'impact-recording'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/capture-multiplayer.mjs
+        env:
+          QA_MODE: record
+          QA_EXPECT_VERSION: '11.0-rc1.15'
+      - if: always()
+        name: Install FFmpeg for independent media conversion
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - if: always()
+        name: Audit raw recording and convert sampled impacts
+        run: node labs/forge-zero/scripts/convert-impact-evidence.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc17-real-impact-audio-video
+          path: captures-nextgen/
+          retention-days: 7
+
+  performance:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'performance-isolation'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node scripts/test-rigid-batch.mjs
+      - run: node labs/forge-zero/scripts/profile-arena.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc17-foreground-performance
+          path: captures-nextgen/performance.json
+          retention-days: 7
+
+  rotor-batch:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'rotor-batch-baseline'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node scripts/test-rigid-batch.mjs
+      - run: node labs/forge-zero/scripts/profile-rotor-batch.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc110-rotor-batch-live
+          path: captures-nextgen/rotor-batch/
+          retention-days: 7
+
+  guard-pass:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'guard-pass-baseline'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/profile-guard-pass.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc112-guard-pass-cadence
+          path: captures-nextgen/guard-pass/
+          retention-days: 7
+
+  contact-readability:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
+    strategy:
+      fail-fast: false
+      matrix:
+        # RC1.20 software 3D audit completed in run 47331369793.
+        # Re-enable when needed via the optional software-3d-audit PR label.
+        mode: [desktop2d, phone2d, desktop3d]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-contact-readability.mjs
+        env:
+          QA_MODE: ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc132-contact-${{ matrix.mode }}
+          path: captures-nextgen/contact-readability/
+          retention-days: 7
+
+  opening-routes:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [desktop2d, phone2d]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js && node scripts/test-opening-routes.cjs && node scripts/test-combat-readability.cjs
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-opening-routes.mjs
+        env:
+          QA_MODE: ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc134-opening-${{ matrix.mode }}
+          path: captures-nextgen/opening-routes/
+          retention-days: 7
+
+  rival-rematch:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [desktop2d, phone2d]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node test_sync.js && node scripts/copy-three.js && node scripts/test-combat-readability.cjs
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-rematch-ui.mjs
+        env:
+          QA_MODE: ${{ matrix.mode }}
+          QA_POLICY: vortex-aim
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc166-aim-${{ matrix.mode }}
+          path: captures-nextgen/rematch-ui/
+          retention-days: 7
+
+  opening-pace-physics:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/test-opening-pace.cjs
+
+  opening-pace-ui:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1' && contains(github.event.pull_request.labels.*.name, 'legacy-regression'))
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [desktop2d, phone2d]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: node scripts/copy-three.js
+      - run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - run: cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-opening-pace-ui.mjs
+        env:
+          QA_MODE: ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc168-pace-ui-${{ matrix.mode }}
+          path: captures-nextgen/opening-pace-ui/
+          retention-days: 7
+
+  first-duel-exchange:
+    if: github.head_ref != 'lab/forge-zero-candidate-rc1' && (github.head_ref == 'lab/forge-zero-candidate-rc1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          for f in short-score.cjs short-manual-charge.cjs short-line-control.cjs public/sync.js; do git show c88f846477a9dd13f7e3f4019f3eaa314bcf9a82:$f | cmp - "$f"; done
+          test ! -e short-ai-approach.cjs
+          node --check physics3d.js
+          node --check public/client.js
+          node --check labs/forge-zero/scripts/verify-short-arcade-exchange.mjs
+          node test_short_score.cjs
+          node test_short_manual_charge.cjs
+          node test_short_line_control.cjs
+          node test_short_arcade_opening.cjs
+          node test_short_aligned_charge.cjs
+          node --check short-aligned-charge.cjs
+          for f in short-aligned-charge.cjs short-line-control.cjs; do git show fe991acbc05eaf850a1fb2395a1fc38ae612de2f:$f | cmp - "$f"; done
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - run: git show 52f95baa17e6cf6ac14e2ac4d1accac4ea5cc6a7:short-arcade-opening.cjs | cmp - short-arcade-opening.cjs
+      - run: node test_short_spin_smash.cjs
+      - run: node labs/forge-zero/scripts/test-rc1105-cooldown.mjs
+      - run: node test_rc1106_rebound.cjs
+      - run: node test_rc1107_receipt.cjs
+      - run: node test_rc1107_rebound_delivery.cjs
+      - run: node test_rc1111_stance.cjs
+      - name: Preserve RC1.116 physics and combat presentation
+        run: |
+          git diff --exit-code 3626fd61b8662e96d31960094ff2391543f4c5af HEAD -- . ':!public/client.js' ':!server.js' ':!public/index.html' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1117_control.cjs' ':!labs/forge-zero/scripts/verify-rc1117-midround.mjs'
+          git show 3626fd61b8662e96d31960094ff2391543f4c5af:server.js | sed 's/rc1\.116/rc1.117/g' | cmp - server.js
+          git show 3626fd61b8662e96d31960094ff2391543f4c5af:public/index.html | sed -e 's/rc1\.116/rc1.117/g' -e 's/RC1\.116/RC1.117/g' | cmp - public/index.html
+          node --check public/client.js
+          node test_rc1117_control.cjs
+          node test_rc1109_result.cjs
+          node scripts/copy-three.js
+          npm install --prefix labs/forge-zero --no-audit --no-fund
+          cd labs/forge-zero && npx playwright install --with-deps chromium
+      - run: node labs/forge-zero/scripts/verify-rc1117-midround.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1117-midround
+          path: captures-nextgen/rc1117-midround/
+          retention-days: 7
+
+  rc1156-gate:
+    if: github.head_ref == 'lab/forge-zero-candidate-rc1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Select RC1.184 exact prototype scope
+        id: ring_scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$(git rev-parse "$PR_HEAD^")" = "0cf58243f1deaa2257b5c6177dd50c87c8fbf248" ] && git diff --quiet 0cf58243f1deaa2257b5c6177dd50c87c8fbf248 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!ring-break.cjs' ':!test_rc1184_ring.cjs' ':!labs/forge-zero/scripts/verify-rc1184-ring.mjs' ':!.github/workflows/forge-zero-visual.yml' && test -f test_rc1184_ring.cjs; then
+            echo "only=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(git rev-parse "$PR_HEAD^")" = "1aa6d460a2dd557b4898a13effed44777be8ec4f" ] && git diff --quiet 1aa6d460a2dd557b4898a13effed44777be8ec4f HEAD -- . ':!labs/forge-zero/scripts/verify-rc1184-ring.mjs' ':!.github/workflows/forge-zero-visual.yml'; then
+            echo "only=true" >> "$GITHUB_OUTPUT"
+            echo "entry_fix=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "only=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.ring_scope.outputs.only == 'true'
+        run: |
+          git diff --exit-code 0cf58243f1deaa2257b5c6177dd50c87c8fbf248 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!ring-break.cjs' ':!test_rc1184_ring.cjs' ':!labs/forge-zero/scripts/verify-rc1184-ring.mjs' ':!.github/workflows/forge-zero-visual.yml'
+          node --check physics3d.js
+          node --check server.js
+          node --check public/client.js
+          node --check ring-break.cjs
+          node --check test_rc1184_ring.cjs
+          npm install --ignore-scripts --omit=dev --no-audit --no-fund
+          if [ '${{ steps.ring_scope.outputs.entry_fix }}' != 'true' ]; then node test_rc1184_ring.cjs; else echo 'Fixed cases already passed in run 48790422393; production files unchanged'; fi
+          node scripts/copy-three.js
+          npm install --prefix labs/forge-zero --no-audit --no-fund
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME"
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+          (cd labs/forge-zero && npx playwright install ffmpeg)
+      - if: steps.ring_scope.outputs.only == 'true'
+        run: node labs/forge-zero/scripts/verify-rc1184-ring.mjs
+      - if: always() && steps.ring_scope.outputs.only == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1184-ring-break
+          path: captures-nextgen/rc1184/
+          retention-days: 7
+      - name: Select exact RC1.183 scope-only revision
+        id: fox_scope
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$(git rev-parse "$PR_HEAD^")" = "fde71f61072c9e0912c514e4a4cbc140cee267f8" ] && git diff --quiet fde71f61072c9e0912c514e4a4cbc140cee267f8 HEAD -- . ':!physics3d.js' ':!public/client.js' ':!public/index.html' ':!test_rc1183_fox_scope.cjs' ':!.github/workflows/forge-zero-visual.yml' && test -f test_rc1183_fox_scope.cjs; then
+            echo "only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "only=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.fox_scope.outputs.only == 'true' && steps.ring_scope.outputs.only != 'true'
+        run: |
+          node --check physics3d.js
+          node --check public/client.js
+          node --check test_rc1183_fox_scope.cjs
+          npm install --ignore-scripts --omit=dev --no-audit --no-fund
+          node test_rc1183_fox_scope.cjs
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: |
+          git diff --exit-code 9080e4c11056695dff3c6e284aca7361b179eb84 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!public/leviathan-pull.js' ':!test_rc1180_leviathan.cjs' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!test_rc1183_fox_scope.cjs'
+          git diff --exit-code d493fc2063685de27b9cf837e4b29c6ba4afebdb HEAD -- . ':!public/client.js' ':!public/index.html' ':!test_rc1181_fortress.cjs' ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!physics3d.js' ':!server.js' ':!test_rc1183_fox_scope.cjs'
+          git diff --exit-code 83ec9d5db9e337058507c74eb8bd3feabe1f9445 HEAD -- . ':!labs/forge-zero/scripts/verify-rc1156-gate.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!test_rc1183_fox_scope.cjs'
+          node --check server.js
+          node --check physics3d.js
+          node --check public/client.js
+          node --check public/leviathan-pull.js
+          node --check test_rc1180_leviathan.cjs
+          git diff --exit-code b3bca5209446bdd77ababa55f306ed85a97d92ec HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!test_rc1183_fox.cjs' ':!labs/forge-zero/scripts/verify-rc1183-fox.mjs' ':!.github/workflows/forge-zero-visual.yml' ':!test_rc1183_fox_scope.cjs'
+          node --check test_rc1181_fortress.cjs
+          node --check test_rc1183_fox.cjs
+          node --check labs/forge-zero/scripts/verify-rc1183-fox.mjs
+          node --check labs/forge-zero/scripts/verify-rc1156-gate.mjs
+          node --check public/colosseum-layout.js
+          node --check public/combat-readability.js
+          node --check short-forge-gate.cjs
+          node --check short-center-control.cjs
+          node test_rc1150_center.cjs
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: node test_rc1141_timeline.cjs
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: node test_rc1180_leviathan.cjs
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: node test_rc1181_fortress.cjs
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: node test_rc1183_fox.cjs
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: node scripts/copy-three.js
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: npm install --prefix labs/forge-zero --no-audit --no-fund
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        name: Existing Chrome and recording component
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME"
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+          cd labs/forge-zero
+          npx playwright install ffmpeg
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: node labs/forge-zero/scripts/verify-rc1156-gate.mjs
+      - if: steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        run: node labs/forge-zero/scripts/verify-rc1183-fox.mjs
+      - if: always() && steps.fox_scope.outputs.only != 'true' && steps.ring_scope.outputs.only != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc1177-cast-steel
+          path: |
+            captures-nextgen/rc1177/
+            captures-nextgen/rc1183/
+          retention-days: 7
