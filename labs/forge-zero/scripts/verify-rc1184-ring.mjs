@@ -18,7 +18,8 @@ try{
  await p.selectOption('#botCount','1');await p.selectOption('#chaosSelect','off');await p.selectOption('#arenaSelect','colosseum');
  await p.locator('.settings-fold summary').click();await p.locator('#graphicsQuality').selectOption({label:'流暢'});await p.locator('#combatText').uncheck();assert(!await p.locator('#ringBreakTrial').isChecked());await p.locator('#ringBreakTrial').check();await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room?.ringBreakTrial===true);await p.locator('.settings-fold summary').click();
  // Existing central preset, not a new launch or scripted foe.
- await p.selectOption('#launchRoute','central');
+ await tap('#duelOpeningChoices button[data-route="central"]');
+ await wait(()=>{const l=window.SPINBREAK_3D_BRIDGE.getMeta().room?.players?.[0]?.launch;return l?.power===100&&l.angle===35&&l.lane===0;});
  const initial=await p.evaluate(()=>window.SPINBREAK_3D_BRIDGE.getMeta().room);assert.equal(initial.bots,1);assert.equal(initial.chaos,false);assert(!initial.shortMode);assert(initial.ringBreakTrial);report.room=initial.code;report.player=initial.players[0];
  await tap('#dynamicOverlayBtn');
  await wait(()=>window.SPINBREAK_3D_BRIDGE.getMeta().latest?.fighters?.length===2);

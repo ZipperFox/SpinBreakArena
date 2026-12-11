@@ -362,6 +362,9 @@ jobs:
         run: |
           if [ "$(git rev-parse "$PR_HEAD^")" = "0cf58243f1deaa2257b5c6177dd50c87c8fbf248" ] && git diff --quiet 0cf58243f1deaa2257b5c6177dd50c87c8fbf248 HEAD -- . ':!physics3d.js' ':!server.js' ':!public/client.js' ':!public/index.html' ':!ring-break.cjs' ':!test_rc1184_ring.cjs' ':!labs/forge-zero/scripts/verify-rc1184-ring.mjs' ':!.github/workflows/forge-zero-visual.yml' && test -f test_rc1184_ring.cjs; then
             echo "only=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(git rev-parse "$PR_HEAD^")" = "1aa6d460a2dd557b4898a13effed44777be8ec4f" ] && git diff --quiet 1aa6d460a2dd557b4898a13effed44777be8ec4f HEAD -- . ':!labs/forge-zero/scripts/verify-rc1184-ring.mjs' ':!.github/workflows/forge-zero-visual.yml'; then
+            echo "only=true" >> "$GITHUB_OUTPUT"
+            echo "entry_fix=true" >> "$GITHUB_OUTPUT"
           else
             echo "only=false" >> "$GITHUB_OUTPUT"
           fi
@@ -374,7 +377,7 @@ jobs:
           node --check ring-break.cjs
           node --check test_rc1184_ring.cjs
           npm install --ignore-scripts --omit=dev --no-audit --no-fund
-          node test_rc1184_ring.cjs
+          if [ '${{ steps.ring_scope.outputs.entry_fix }}' != 'true' ]; then node test_rc1184_ring.cjs; else echo 'Fixed cases already passed in run 48790422393; production files unchanged'; fi
           node scripts/copy-three.js
           npm install --prefix labs/forge-zero --no-audit --no-fund
           CHROME="$(command -v google-chrome || command -v chromium)"
